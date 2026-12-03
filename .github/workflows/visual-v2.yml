@@ -1,0 +1,26 @@
+name: Build Visual V2 harbor
+
+on:
+  push:
+    branches: [visual/v2]
+  pull_request:
+    branches: [visual/v2]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix gnev-glubin-3d install --no-audit --no-fund
+      - run: npm --prefix gnev-glubin-3d run build:visual-v2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gnev-glubin-visual-v2
+          path: gnev-glubin-3d/dist/visual-v2/
+          if-no-files-found: error
