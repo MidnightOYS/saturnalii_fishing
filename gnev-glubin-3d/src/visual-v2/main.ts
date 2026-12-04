@@ -15,6 +15,9 @@ import { createCloudPass } from './clouds/render';
 import './fauna/panel.css';
 import './clouds/panel.css';
 import './style.css';
+import './studio.css';
+import { studioIcon } from './studio-icons';
+import { initStudioSettings } from './studio-settings';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -295,11 +298,20 @@ const waterControls = {
 const foamColor = element<HTMLInputElement>('foam-color');
 
 settings.addEventListener('submit', event => event.preventDefault());
+const editorPanel = element<HTMLElement>('vegetation-editor');
+const editorToggle = element<HTMLButtonElement>('vegetation-toggle');
+settings.classList.add('studio-panel');
+settingsToggle.insertAdjacentHTML('afterbegin', studioIcon('sliders'));
+editorToggle.insertAdjacentHTML('afterbegin', studioIcon('leaf'));
+editorToggle.disabled = true;
 function showSettings(show: boolean) {
+  if (show && !editorPanel.hidden) editorToggle.click();
   settings.hidden = !show;
   settingsToggle.setAttribute('aria-expanded', String(show));
-  if (!show) viewport.focus({ preventScroll: true });
+  if (!show) settingsToggle.focus({ preventScroll: true });
 }
+settings.addEventListener('click', event => { if ((event.target as Element).closest('[data-studio-close]')) showSettings(false); });
+editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
 settingsToggle.addEventListener('click', () => showSettings(settings.hidden));
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape' && !settings.hidden) showSettings(false);
@@ -482,12 +494,13 @@ async function start() {
     coast,
     screenPoint: event => screenPoint(event),
   });
+  editorToggle.disabled = false;
   spriteScene.add(vegetation.root);
 
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
     if (!directions[event.code] || event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement) return;
+        event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement || (event.target instanceof Element && !!event.target.closest('.studio-panel'))) return;
     event.preventDefault();
     keys.add(event.code);
   });
@@ -701,6 +714,7 @@ async function start() {
   frame(performance.now());
 }
 
+initStudioSettings(settings);
 start().catch(error => {
   status.textContent = 'Гавань не загрузилась. Обновите страницу и проверьте, доступен ли WebGL.';
   status.hidden = false;

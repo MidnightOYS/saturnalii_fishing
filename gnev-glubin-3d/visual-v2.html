@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#100d0b">
+  <link rel="icon" href="data:,">
   <title>Гнев глубин · Гавань затонувшего лика</title>
   <script type="module" src="/src/visual-v2/main.ts"></script>
 </head>
@@ -16,10 +17,11 @@
       <p id="status" role="status" hidden></p>
     </div>
 
-    <button id="settings-toggle" type="button"
-      title="Настройки (O)" aria-expanded="false" aria-controls="settings">Настройки</button>
-    <button id="vegetation-toggle" type="button" title="Редактор растительности">Растительность</button>
-    <aside id="vegetation-editor" aria-label="Редактор растительности" hidden></aside>
+    <nav id="studio-dock" aria-label="Инструменты разработчика">
+      <button id="vegetation-toggle" type="button" aria-controls="vegetation-editor" aria-expanded="false" title="Открыть редактор спрайтов">Спрайты</button>
+      <button id="settings-toggle" type="button" title="Настройки (O)" aria-expanded="false" aria-controls="settings">Настройки</button>
+    </nav>
+    <aside id="vegetation-editor" class="studio-panel" aria-label="Редактор спрайтов" hidden></aside>
 
     <form id="settings" aria-label="Настройки гавани" hidden>
       <div id="cloud-settings"></div>

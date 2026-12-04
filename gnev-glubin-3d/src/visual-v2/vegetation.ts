@@ -4,6 +4,8 @@ import {
 import type { Point } from './navigation';
 import type { MapView } from './map-view';
 
+import { studioIcon as ic } from './studio-icons';
+
 const DB_NAME = 'gnev-glubin-vegetation';
 const DB_VERSION = 1;
 const MAP_ID = 'sunken-face-harbor';
@@ -112,6 +114,9 @@ export class VegetationEditor {
   private selectedAsset = '';
   private tool: PlantTool = 'select';
   private activeTab: 'plants' | 'brushes' | 'groups' = 'plants';
+  private page: 'library'|'layers'|'inspect' = 'library';
+  private listLimit = 60;
+  private readonly markers = document.createElement('div');
   private activeBrush = '';
   private activeGroup = '';
   private brushRadius = 75;
@@ -143,7 +148,14 @@ export class VegetationEditor {
     gradient.addColorStop(0, 'rgba(13, 10, 8, .42)'); gradient.addColorStop(1, 'rgba(13, 10, 8, 0)'); shadowContext.fillStyle = gradient; shadowContext.fillRect(0, 0, 64, 32);
     this.shadowTexture = new CanvasTexture(shadowCanvas); this.shadowTexture.colorSpace = SRGBColorSpace;
     this.cursorPreview.className = 'veg-cursor-preview'; this.cursorPreview.hidden = true; document.body.append(this.cursorPreview);
-    this.toggle.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden)); });
+    this.markers.className = 'veg-markers'; this.markers.setAttribute('aria-hidden','true'); this.map.append(this.markers);
+    this.toggle.addEventListener('click', () => {
+      this.panel.hidden = !this.panel.hidden; this.testMode = false; this.cursorPreview.hidden = true;
+      this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden)); this.renderPanel();
+      if (this.panel.hidden) this.toggle.focus({preventScroll:true});
+      else this.panel.querySelector<HTMLElement>('[data-page][aria-selected="true"]')?.focus({preventScroll:true});
+    });
+    this.map.addEventListener('pointerleave', () => { this.cursorPreview.hidden = true; });
     this.buildPanel(); this.installInput();
     void this.restore();
   }
@@ -151,6 +163,7 @@ export class VegetationEditor {
   get editing() { return !this.panel.hidden && !this.testMode; }
   setTestMode(test: boolean) { this.testMode = test; this.renderPanel(); }
   setBoatY(y: number, beforeBoat: boolean) {
+    if (!beforeBoat) this.positionMarkers();
     for (const plant of this.runtime.values()) {
       const visible = plant.instance.visible && !this.hidden && (beforeBoat ? y >= plant.instance.y : y < plant.instance.y);
       plant.mesh.visible = visible; plant.shadow.visible = visible && plant.shadowMaterial.opacity > 0;
@@ -221,38 +234,68 @@ export class VegetationEditor {
   }
 
   private buildPanel() {
-    this.panel.innerHTML = `<header class="veg-head"><div><strong>Растительность</strong><small id="veg-status"></small></div><button type="button" data-action="close" aria-label="Закрыть">×</button></header>
-      <div class="veg-actions"><button type="button" data-action="undo" title="Отменить (⌘/Ctrl+Z)">Отменить</button><button type="button" data-action="redo">Повторить</button><button type="button" data-action="visibility">Скрыть растения</button><button type="button" data-action="test">Плейтест</button></div>
-      <div class="veg-tabs"><button data-tab="plants">Растения</button><button data-tab="brushes">Кисти</button><button data-tab="groups">Группы</button></div>
-      <nav class="veg-tools" aria-label="Инструменты"><button data-tool="select">Выбрать</button><button data-tool="place">Поставить</button><button data-tool="brush">Кисть</button><button data-tool="group">Группа</button><button data-tool="eraser">Ластик</button></nav>
-      <div class="veg-toolbar"><input id="veg-search" type="search" placeholder="Поиск" aria-label="Поиск"><select id="veg-category" aria-label="Категория"><option value="">Все категории</option>${CATEGORIES.map(x => `<option>${x}</option>`).join('')}</select><button data-action="import-assets">Добавить PNG</button><input id="veg-files" type="file" accept="image/png" multiple hidden><input id="veg-archive" type="file" accept=".zip,application/zip" hidden></div>
-      <div id="veg-palette" class="veg-palette"></div><section id="veg-props" class="veg-props"></section>
-      <section class="veg-list"><h3>На карте</h3><div id="veg-list"></div></section>
-      <footer class="veg-footer"><span id="veg-save"></span><button data-action="export">Экспорт ZIP</button><button data-action="import-scene">Импорт</button><button data-action="clear">Очистить сцену</button></footer>`;
+    this.panel.innerHTML = `<header class="studio-head"><div class="studio-title-block"><small class="studio-kicker"><i></i>Мастерская карты</small><h2>Спрайты</h2></div><div class="studio-head-actions"><button type="button" class="studio-square" data-action="undo" aria-label="Отменить" title="Отменить (⌘/Ctrl+Z)">${ic('undo')}</button><button type="button" class="studio-square" data-action="redo" aria-label="Повторить" title="Повторить (⌘/Ctrl+Shift+Z)">${ic('redo')}</button><button type="button" class="studio-square" data-action="close" aria-label="Закрыть редактор" title="Закрыть редактор">${ic('close')}</button></div></header>
+      <nav class="veg-pages studio-segments" role="tablist" aria-label="Разделы редактора">${([['library','Палитра'],['layers','Слои'],['inspect','Инспектор']] as const).map(([k,v])=>`<button role="tab" id="veg-tab-${k}" aria-controls="veg-page-${k}" data-page="${k}">${v}${k==='layers'?'<span id="veg-count" class="veg-count"></span>':''}</button>`).join('')}</nav>
+      <div class="veg-scroll"><section id="veg-page-library" role="tabpanel" aria-labelledby="veg-tab-library" class="veg-page">
+        <div class="veg-section-heading"><h3>Библиотека</h3><button data-action="import-assets" class="veg-add">${ic('add')} PNG</button></div>
+        <div class="veg-tabs" aria-label="Тип библиотеки"><button data-tab="plants">Растения</button><button data-tab="brushes">Кисти</button><button data-tab="groups">Группы</button></div>
+        <div class="veg-toolbar"><label class="veg-search">${ic('search')}<input id="veg-search" type="search" placeholder="Найти в палитре" aria-label="Поиск по палитре"></label><select id="veg-category" aria-label="Категория"><option value="">Все виды</option>${CATEGORIES.map(x => `<option>${x}</option>`).join('')}</select></div>
+        <input id="veg-files" type="file" accept="image/png" multiple hidden><input id="veg-archive" type="file" accept=".zip,application/zip,.json,application/json" hidden>
+        <div id="veg-palette" class="veg-palette"></div><p id="veg-selection" class="veg-selection" hidden></p></section>
+        <section id="veg-page-layers" role="tabpanel" aria-labelledby="veg-tab-layers" class="veg-page" hidden><div class="veg-section-heading"><h3>Объекты на карте</h3><button data-action="visibility" class="veg-add"></button></div><p class="veg-note">Выбери слой, чтобы открыть его свойства. ⌘/Ctrl + клик добавит к выделению.</p><div id="veg-list"></div></section>
+        <section id="veg-page-inspect" role="tabpanel" aria-labelledby="veg-tab-inspect" class="veg-page" hidden><div id="veg-props" class="veg-props"></div></section>
+      </div>
+      <section class="veg-deck"><div class="veg-section-heading"><h3>Инструмент</h3><small id="veg-mode"></small></div><nav class="veg-tools" aria-label="Инструменты">${([['select','Выбор','V'],['place','Спрайт','P'],['brush','Кисть','B'],['group','Группа','G'],['eraser','Ластик','E']] as const).map(([k,v,hot])=>`<button data-tool="${k}" title="${v} (${hot})">${ic(k)}<span>${v}</span></button>`).join('')}</nav><p id="veg-status" class="veg-hint"></p></section>
+      <footer class="veg-footer"><span id="veg-save" role="status"></span><details class="veg-project"><summary title="Импорт и экспорт сцены">${ic('folder')}<span>Файл</span></summary><div class="veg-project-menu"><button data-action="export">Экспорт ZIP</button><button data-action="import-scene">Импорт сцены…</button><button data-action="clear" class="danger">Очистить сцену…</button></div></details><button data-action="test" class="veg-test"></button></footer>`;
     this.status = this.panel.querySelector('#veg-status')!;
-    this.panel.addEventListener('click', event => { const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action],[data-tool],[data-tab],[data-instance],[data-asset],[data-preset]'); if (!target) return; void this.onClick(target); });
-    this.panel.addEventListener('input', event => { const input = event.target as HTMLInputElement | HTMLSelectElement; if (input.id === 'veg-files') return; if (input.id === 'veg-search' || input.id === 'veg-category') this.renderPalette(); else if (input.dataset.prop) this.updateProperty(input.dataset.prop, input); });
-    this.panel.addEventListener('focusin', event => { if ((event.target as HTMLElement).dataset.prop) this.commit(); });
-    this.panel.addEventListener('change', event => { const input = event.target as HTMLInputElement; if (input.id === 'veg-files' && input.files) void this.importAssets([...input.files]); if (input.id === 'veg-archive' && input.files?.[0]) void this.importArchive(input.files[0]); });
+    this.panel.addEventListener('click', event => { const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action],[data-tool],[data-page],[data-tab],[data-instance],[data-asset],[data-preset]'); if (!target) return; void this.onClick(target, event.metaKey || event.ctrlKey); });
+    this.panel.addEventListener('input', event => { const input = event.target as HTMLInputElement | HTMLSelectElement; if (input.id === 'veg-files') return; if (input.id === 'veg-search' || input.id === 'veg-category') this.renderPalette(); else if (input.dataset.prop && !(input instanceof HTMLInputElement && input.type==='number')) this.updateProperty(input.dataset.prop, input); });
+    this.panel.addEventListener('focusin', event => { if ((event.target as HTMLElement).dataset.prop) { this.commit(); this.panel.querySelector<HTMLButtonElement>('[data-action=undo]')!.disabled=false;this.panel.querySelector<HTMLButtonElement>('[data-action=redo]')!.disabled=true; } });
+    this.panel.addEventListener('change', event => { const input = event.target as HTMLInputElement; if(input.matches('.veg-number')) this.confirmNumber(input); if (input.id === 'veg-files' && input.files) void this.importAssets([...input.files]); if (input.id === 'veg-archive' && input.files?.[0]) void this.importArchive(input.files[0]); });
+    this.panel.addEventListener('keydown', event => {
+      const field=event.target as HTMLInputElement;
+      if(field.matches('.veg-number')){
+        if(event.key==='Enter'){event.preventDefault();this.confirmNumber(field);field.blur();}
+        if(event.key==='Escape'){event.preventDefault();field.value=field.closest('label')!.querySelector<HTMLInputElement>('[type=range]')!.value;field.blur();}
+        return;
+      }
+      const current = (event.target as HTMLElement).closest<HTMLElement>('[data-page]');
+      if (!current) return;
+      const pages = Array.from(this.panel.querySelectorAll<HTMLButtonElement>('[data-page]'));
+      let n = pages.indexOf(current as HTMLButtonElement);
+      if (event.key === 'ArrowRight') n=(n+1)%pages.length;
+      else if(event.key==='ArrowLeft') n=(n+pages.length-1)%pages.length;
+      else if(event.key==='Home') n=0; else if(event.key==='End') n=pages.length-1; else return;
+      event.preventDefault(); event.stopPropagation(); pages[n].click(); pages[n].focus();
+    });
     this.toggle.setAttribute('aria-expanded', 'false');
     this.renderPanel();
   }
 
-  private async onClick(target: HTMLElement) {
+  private async onClick(target: HTMLElement, additive=false) {
+    if(target.dataset.page){ this.page=target.dataset.page as typeof this.page; this.renderPanel(); return; }
+    if(target.dataset.action==='more-layers'){ this.listLimit+=60; this.renderList(); return; }
     const action = target.dataset.action;
-    if (action === 'close') { this.panel.hidden = true; this.toggle.setAttribute('aria-expanded', 'false'); return; }
+    if (action === 'close') { this.toggle.click(); return; }
     if (action === 'undo') return this.undo(); if (action === 'redo') return this.redo();
     if (action === 'visibility') { this.hidden = !this.hidden; this.syncVisibility(); this.renderPanel(); return; }
     if (action === 'test') { this.testMode = !this.testMode; this.renderPanel(); return; }
     if (action === 'import-assets') { this.panel.querySelector<HTMLInputElement>('#veg-files')!.click(); return; }
     if (action === 'import-scene') { this.panel.querySelector<HTMLInputElement>('#veg-archive')!.click(); return; }
+    if(action==='export'||action==='import-scene'||action==='clear') this.panel.querySelector<HTMLDetailsElement>('.veg-project')!.open=false;
     if (action === 'export') return this.exportArchive();
     if (action === 'clear') { if (confirm('Удалить все растения и пользовательские пресеты на этой карте?')) { this.commit(); this.data.instances = []; this.data.brushes = []; this.data.groups = []; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); } return; }
-    if (target.dataset.tool) { this.tool = target.dataset.tool as PlantTool; this.renderPanel(); return; }
-    if (target.dataset.tab) { this.activeTab = target.dataset.tab as typeof this.activeTab; this.renderPanel(); return; }
-    if (target.dataset.asset) { this.selectedAsset = target.dataset.asset; this.tool = 'place'; this.renderPanel(); return; }
-    if (target.dataset.preset) { if (this.activeTab === 'brushes') { this.activeBrush = target.dataset.preset; this.tool = 'brush'; } else { this.activeGroup = target.dataset.preset; this.tool = 'group'; } this.renderPanel(); return; }
-    if (target.dataset.instance) { this.selectInstance(target.dataset.instance, true); return; }
+    if (target.dataset.tool) {
+      this.tool = target.dataset.tool as PlantTool;
+      if(this.tool === 'place' || this.tool === 'brush' || this.tool === 'group') {
+        this.page='library'; this.activeTab=this.tool==='place'?'plants':this.tool==='brush'?'brushes':'groups';
+      }
+      this.renderPanel(); return;
+    }
+    if (target.dataset.tab) { this.activeTab = target.dataset.tab as typeof this.activeTab; this.panel.querySelector<HTMLInputElement>('#veg-search')!.value=''; this.renderPanel(); return; }
+    if (target.dataset.asset) { this.selectedAsset = target.dataset.asset; this.selected.clear(); this.tool = 'place'; this.renderPanel(); return; }
+    if (target.dataset.preset) { if (this.activeTab === 'brushes') { this.activeBrush = target.dataset.preset; const preset=this.data.brushes.find(b=>b.id===this.activeBrush); if(preset){this.brushRadius=preset.radius;this.brushDensity=preset.density;} this.tool = 'brush'; } else { this.activeGroup = target.dataset.preset; this.tool = 'group'; } this.renderPanel(); return; }
+    if (target.dataset.instance && !action) { this.tool='select'; if(!additive) this.page='inspect'; this.selectInstance(target.dataset.instance, additive); return; }
     if (action === 'save-brush') return this.saveBrush();
     if (action === 'save-group') return this.saveGroup();
     if (action === 'duplicate') return this.duplicateSelected();
@@ -260,7 +303,7 @@ export class VegetationEditor {
     if (action === 'reset-instance') return this.resetSelected();
     if (action === 'toggle-lock' || action === 'toggle-instance') {
       const id = target.dataset.instance;
-      if (id) { this.selectInstance(id); this.mutateSelected(item => { if (action === 'toggle-instance') item.visible = !item.visible; else item.locked = !item.locked; }); }
+      if (id) {const item=this.find(id); if(!item) return; this.commit(); if(action==='toggle-instance') item.visible=!item.visible; else item.locked=!item.locked; this.scheduleSave(); this.renderPanel();}
     }
   }
 
@@ -273,7 +316,7 @@ export class VegetationEditor {
       else if (this.tool === 'group' && this.activeGroup) this.placeGroup(point);
       else if (this.tool === 'brush') { this.brushDown = true; this.lastBrush = point; this.beginBrush(point); }
       else if (this.tool === 'eraser') { this.brushDown = true; this.lastBrush = point; this.eraseAt(point); }
-      else { const found = this.hitTest(point); if (found) { if (event.metaKey || event.ctrlKey) this.selected.has(found.id) ? this.selected.delete(found.id) : this.selected.add(found.id); else this.selectInstance(found.id); const item = this.selected.has(found.id) ? found : undefined; if (item && !item.locked) { this.commit(); const initial = new Map<string, Point>(); for (const id of this.selected) { const selected = this.find(id); if (selected && !selected.locked) initial.set(id, { x: selected.x, y: selected.y }); } this.drag = { start: point, initial, pointerId: event.pointerId }; } } else { this.selected.clear(); this.renderPanel(); } }
+      else { const found = this.hitTest(point); if (found) { if (event.metaKey || event.ctrlKey) this.selected.has(found.id) ? this.selected.delete(found.id) : this.selected.add(found.id); else { this.page='inspect'; this.selectInstance(found.id); } const item = this.selected.has(found.id) ? found : undefined; if (item && !item.locked) { this.commit(); const initial = new Map<string, Point>(); for (const id of this.selected) { const selected = this.find(id); if (selected && !selected.locked) initial.set(id, { x: selected.x, y: selected.y }); } this.drag = { start: point, initial, pointerId: event.pointerId }; } } else { this.selected.clear(); this.renderPanel(); } }
       this.map.setPointerCapture(event.pointerId);
     }, true);
     this.map.addEventListener('pointermove', event => {
@@ -294,7 +337,13 @@ export class VegetationEditor {
       if (!this.editing || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
       const mod = event.metaKey || event.ctrlKey;
       if (mod && event.code === 'KeyZ') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo(); }
-      else if (event.code === 'Escape') { this.tool = 'select'; this.selected.clear(); this.renderPanel(); }
+      else if (event.code === 'Escape') {
+        if (this.selected.size || this.tool !== 'select') {this.tool='select'; this.selected.clear(); this.renderPanel();}
+        else this.toggle.click();
+      } else if (!mod && !event.altKey && !event.repeat && ['KeyV','KeyP','KeyB','KeyG','KeyE'].includes(event.code)) {
+        const k=({KeyV:'select',KeyP:'place',KeyB:'brush',KeyG:'group',KeyE:'eraser'} as Record<string,string>)[event.code];
+        this.panel.querySelector<HTMLButtonElement>(`[data-tool="${k}"]`)?.click();
+      }
       else if (event.code === 'Delete' || event.code === 'Backspace') { event.preventDefault(); this.deleteSelected(); }
     });
   }
@@ -312,7 +361,7 @@ export class VegetationEditor {
         this.data.assets.push(asset); this.selectedAsset = asset.id; this.images.set(asset.id, image);
       } catch (error) { this.message(`Не удалось загрузить ${file.name}: ${String(error)}`); }
     }
-    await this.persistNow(); this.tool = 'place'; this.renderPanel();
+    await this.persistNow(); this.tool = 'place'; this.activeTab='plants'; this.selected.clear(); this.page='library'; this.renderPanel();
   }
 
   private async installAsset(asset: PlantAsset) { this.images.set(asset.id, await imageFromUrl(asset.dataUrl)); }
@@ -339,7 +388,7 @@ export class VegetationEditor {
     const preset = this.data.brushes.find(x => x.id === this.activeBrush);
     const assets = preset?.assets.length ? preset.assets : this.selectedAsset ? [{ assetId: this.selectedAsset, weight: 1 }] : [];
     if (!assets.length) { this.message('Выбери растение перед мазком.'); return; }
-    const radius = preset?.radius ?? this.brushRadius; const density = preset?.density ?? this.brushDensity;
+    const radius = this.brushRadius; const density = this.brushDensity;
     const area = Math.PI * radius * radius; const count = clamp(Math.round(area * density), 1, 45);
     const minDistance = preset?.minDistance ?? 22; const made: PlantInstance[] = [];
     const seed = Math.floor((point.x * 17 + point.y * 43 + this.data.instances.length * 101) * 1000) >>> 0;
@@ -382,6 +431,14 @@ export class VegetationEditor {
     this.commit(); const x = members.reduce((n, item) => n + item.x, 0) / members.length; const y = members.reduce((n, item) => n + item.y, 0) / members.length;
     const preset: PlantGroupPreset = { id: uid('group'), name, members: members.map(item => ({ ...clone(item), x: item.x - x, y: item.y - y })) };
     this.data.groups.push(preset); this.activeGroup = preset.id; this.activeTab = 'groups'; this.tool = 'group'; this.scheduleSave(); this.renderPanel();
+  }
+
+  private confirmNumber(field:HTMLInputElement) {
+    const slider=field.closest('label')?.querySelector<HTMLInputElement>('[type=range]');
+    if(!slider || !field.dataset.prop) return;
+    if(!Number.isFinite(field.valueAsNumber)){field.value=slider.value;return;}
+    // The native range supplies clamping and step normalization, as on keyboard input.
+    slider.value=field.value; field.value=slider.value; this.updateProperty(field.dataset.prop,field);
   }
 
   private updateProperty(key: string, input: HTMLInputElement | HTMLSelectElement) {
@@ -454,25 +511,56 @@ export class VegetationEditor {
   private async persistNow() { try { await saveScene(clone(this.data)); this.storageStatus = 'Сохранено в этом браузере'; } catch (error) { this.storageStatus = `Автосохранение недоступно: ${String(error)}`; } this.renderStatus(); }
   private message(text: string) { this.storageStatus = text; this.renderStatus(); }
 
+  private positionMarkers() {
+    if (!this.editing || !this.markers.childElementCount) return;
+    for(const node of Array.from(this.markers.children) as HTMLElement[]){
+      const item=this.find(node.dataset.id!); const asset=this.data.assets.find(a=>a.id===item?.assetId); if(!item || !asset) continue;
+      const w=asset.baseSize*item.scale*this.view.scale;
+      const h=w*asset.height/asset.width; const x=(item.x-this.view.left)*this.view.scale; const y=(item.y-this.view.top)*this.view.scale;
+      node.style.transform=`translate3d(${x-w*asset.anchorX}px,${y-h*asset.anchorY}px,0)`;
+      node.style.width=`${w}px`;node.style.height=`${h}px`;node.hidden=!item.visible||this.hidden;
+    }
+  }
   private renderPanel() {
     if (!this.panel.isConnected) return;
     this.panel.querySelectorAll<HTMLElement>('[data-tool]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.tool === this.tool)));
     this.panel.querySelectorAll<HTMLElement>('[data-tab]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.tab === this.activeTab)));
-    const test = this.panel.querySelector<HTMLElement>('[data-action="test"]'); if (test) test.textContent = this.testMode ? 'Вернуться в редактор' : 'Плейтест';
-    const visibility = this.panel.querySelector<HTMLElement>('[data-action="visibility"]'); if (visibility) visibility.textContent = this.hidden ? 'Показать растения' : 'Скрыть растения';
+    const tabs=Array.from(this.panel.querySelectorAll<HTMLButtonElement>('[data-page]'));
+    tabs.forEach((b,i)=>{const active=b.dataset.page===this.page; b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active)b.parentElement!.style.setProperty('--segment',String(i));});
+    this.panel.querySelectorAll<HTMLElement>('[role="tabpanel"]').forEach(p=>p.hidden=p.id!=='veg-page-'+this.page);
+    this.panel.querySelector<HTMLElement>('#veg-count')!.textContent=String(this.data.instances.length);
+    this.panel.querySelector<HTMLElement>('#veg-mode')!.textContent=this.testMode?'Просмотр':this.toolLabel();
+    const test = this.panel.querySelector<HTMLButtonElement>('[data-action="test"]')!;
+    test.innerHTML=ic(this.testMode?'select':'play')+(this.testMode?'К правке':'Плейтест'); test.setAttribute('aria-pressed',String(this.testMode));
+    const visibility=this.panel.querySelector<HTMLButtonElement>('[data-action="visibility"]')!; visibility.innerHTML=ic('eye')+(this.hidden?'Показать':'Скрыть'); visibility.setAttribute('aria-pressed',String(this.hidden));
+    this.panel.querySelector<HTMLButtonElement>('[data-action="undo"]')!.disabled=!this.undoStack.length;
+    this.panel.querySelector<HTMLButtonElement>('[data-action="redo"]')!.disabled=!this.redoStack.length;
+    this.panel.querySelector<HTMLSelectElement>('#veg-category')!.hidden=this.activeTab!=='plants';
+    this.panel.dataset.playtest=String(this.testMode);
+    for(const element of this.panel.querySelectorAll<HTMLElement>('.veg-pages,.veg-scroll,.veg-deck')) element.hidden=this.testMode;
+    if(this.testMode) this.panel.querySelector<HTMLDetailsElement>('.veg-project')!.removeAttribute('open');
+    const selectedIds=this.editing?[...this.selected].slice(0,40):[];
+    this.markers.replaceChildren(...selectedIds.map(id=>{const el=document.createElement('i');el.dataset.id=id;return el;})); this.positionMarkers();
     this.renderPalette(); this.renderProperties(); this.renderList(); this.renderStatus();
+  }
+  private shortLabel(name:string) { const short=name.replace(/^Временн(?:ый|ые|ая) /i,''); return short.charAt(0).toUpperCase()+short.slice(1); }
+  private compositionPreview(ids:string[],fallback:string) {
+    const assets=ids.slice(0,3).map(id=>this.data.assets.find(a=>a.id===id)).filter((a):a is PlantAsset=>!!a);
+    return `<span class="veg-preview veg-composition">${assets.length?assets.map((a,i)=>`<img style="--sprite-index:${i}" alt="" src="${this.escape(a.dataUrl)}">`).join(''):ic(fallback)}</span>`;
   }
   private renderPalette() {
     const host = this.panel.querySelector<HTMLElement>('#veg-palette'); if (!host) return;
-    const search = this.panel.querySelector<HTMLInputElement>('#veg-search')?.value.toLowerCase() ?? ''; const category = this.panel.querySelector<HTMLSelectElement>('#veg-category')?.value ?? '';
-    if (this.activeTab === 'plants') host.innerHTML = this.data.assets.filter(asset => (!category || asset.category === category) && asset.name.toLowerCase().includes(search)).map(asset => `<button class="veg-card" data-asset="${asset.id}" aria-pressed="${asset.id === this.selectedAsset}"><img src="${asset.dataUrl}" alt=""><span>${this.escape(asset.name)}</span><small>${asset.category}</small></button>`).join('') || '<p class="veg-empty">Добавь прозрачные PNG деревьев, кустов и цветов.</p>';
-    else if (this.activeTab === 'brushes') host.innerHTML = this.data.brushes.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeBrush}"><span class="veg-preview">◌</span><span>${this.escape(item.name)}</span><small>${item.assets.length} вида</small></button>`).join('') || '<p class="veg-empty">Сохрани кисть из выбранных растений.</p>';
-    else host.innerHTML = this.data.groups.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeGroup}"><span class="veg-preview">♧</span><span>${this.escape(item.name)}</span><small>${item.members.length} растения</small></button>`).join('') || '<p class="veg-empty">Выбери несколько растений и сохрани группу.</p>';
+    const search = this.panel.querySelector<HTMLInputElement>('#veg-search')?.value.trim().toLowerCase() ?? ''; const category = this.panel.querySelector<HTMLSelectElement>('#veg-category')?.value ?? '';
+    const selectedName = this.activeTab==='plants'?this.data.assets.find(x=>x.id===this.selectedAsset)?.name:this.activeTab==='brushes'?this.data.brushes.find(x=>x.id===this.activeBrush)?.name:this.data.groups.find(x=>x.id===this.activeGroup)?.name;
+    const caption=this.panel.querySelector<HTMLElement>('#veg-selection')!; caption.hidden=!selectedName; caption.textContent=selectedName?'Выбрано: '+selectedName:'';
+    if (this.activeTab === 'plants') host.innerHTML = this.data.assets.filter(asset => (!category || asset.category === category) && asset.name.toLowerCase().includes(search)).map(asset => `<button class="veg-card" data-asset="${this.escape(asset.id)}" aria-pressed="${asset.id === this.selectedAsset}"><img src="${this.escape(asset.dataUrl)}" alt=""><span class="veg-card-name" title="${this.escape(asset.name)}">${this.escape(this.shortLabel(asset.name))}</span><small>${this.escape(asset.category)}</small></button>`).join('') || `<p class="veg-empty">${search||category?'Ничего не найдено. Измени запрос или категорию.':'Добавь прозрачный PNG, чтобы начать.'}</p>`;
+    else if (this.activeTab === 'brushes') host.innerHTML = this.data.brushes.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeBrush}">${this.compositionPreview(item.assets.map(a=>a.assetId),'brush')}<span>${this.escape(item.name)}</span><small>${item.assets.length} вида</small></button>`).join('') || '<p class="veg-empty">Сохрани кисть из выбранных растений.</p>';
+    else host.innerHTML = this.data.groups.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeGroup}">${this.compositionPreview(item.members.map(a=>a.assetId),'group')}<span>${this.escape(item.name)}</span><small>${item.members.length} растения</small></button>`).join('') || '<p class="veg-empty">Выбери несколько растений и сохрани группу.</p>';
   }
   private renderProperties() {
     const host = this.panel.querySelector<HTMLElement>('#veg-props'); if (!host) return;
     const item = this.selected.size === 1 ? this.find([...this.selected][0]) : undefined;
-    if (this.tool === 'brush') { const preset = this.data.brushes.find(x => x.id === this.activeBrush); host.innerHTML = `<h3>Кисть</h3><label>Радиус карты <input data-brush="radius" type="number" min="10" max="300" value="${preset?.radius ?? this.brushRadius}"></label><label>Плотность <input data-brush="density" type="number" min="0.0003" max="0.01" step="0.0002" value="${preset?.density ?? this.brushDensity}"></label><button data-action="save-brush">Сохранить кисть</button>`; host.querySelectorAll<HTMLInputElement>('[data-brush]').forEach(input => input.addEventListener('input', () => { if (input.dataset.brush === 'radius') this.brushRadius = clamp(input.valueAsNumber, 10, 300); else this.brushDensity = clamp(input.valueAsNumber, .0003, .01); })); return; }
+    if (this.tool === 'brush') { host.innerHTML = `<h3>Кисть</h3><label>Радиус карты <input data-brush="radius" type="number" min="10" max="300" value="${this.brushRadius}"></label><label>Плотность <input data-brush="density" type="number" min="0.0003" max="0.01" step="0.0002" value="${this.brushDensity}"></label><button data-action="save-brush">Сохранить кисть</button>`; host.querySelectorAll<HTMLInputElement>('[data-brush]').forEach(input => input.addEventListener('input', () => { if(!Number.isFinite(input.valueAsNumber)) return; if (input.dataset.brush === 'radius') this.brushRadius = clamp(input.valueAsNumber, 10, 300); else this.brushDensity = clamp(input.valueAsNumber, .0003, .01); })); return; }
     if (this.tool === 'group') { host.innerHTML = `<h3>Группа</h3><p>Клик по карте ставит выбранную композицию целиком.</p><button data-action="save-group">Сохранить выделение как группу</button>`; return; }
     if (!item) {
       const asset = this.data.assets.find(x => x.id === this.selectedAsset);
@@ -493,19 +581,29 @@ export class VegetationEditor {
     this.cursorPreview.style.left = `${event.clientX - width * asset.anchorX}px`; this.cursorPreview.style.top = `${event.clientY - width * asset.anchorY * image.height / image.width}px`;
     this.cursorPreview.style.backgroundImage = `url("${asset.dataUrl}")`; this.cursorPreview.hidden = false;
   }
-  private range(key: string, label: string, min: number, max: number, step: number, value: number) { return `<label class="veg-range"><span>${label}</span><input data-prop="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><output>${Number(value.toFixed(2))}</output><input data-prop="${key}" class="veg-number" type="number" min="${min}" max="${max}" step="${step}" value="${Number(value.toFixed(2))}"></label>`; }
+  private range(key: string, label: string, min: number, max: number, step: number, value: number) { return `<label class="veg-range"><span>${label}</span><input aria-label="${label}: ползунок" data-prop="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><output>${Number(value.toFixed(2))}</output><input aria-label="${label}: точное значение" data-prop="${key}" class="veg-number" type="number" min="${min}" max="${max}" step="${step}" value="${Number(value.toFixed(2))}"></label>`; }
   private renderList() {
     const host = this.panel.querySelector<HTMLElement>('#veg-list'); if (!host) return;
-    host.innerHTML = this.data.instances.slice().reverse().slice(0, 120).map(item => `<div class="veg-row ${this.selected.has(item.id) ? 'is-selected' : ''}"><button data-instance="${item.id}">${this.escape(this.data.assets.find(a => a.id === item.assetId)?.name ?? 'Неизвестный ассет')} · ${Math.round(item.x)}, ${Math.round(item.y)}</button><button data-action="toggle-instance" data-instance="${item.id}" title="Показать или скрыть">${item.visible ? '◉' : '○'}</button><button data-action="toggle-lock" data-instance="${item.id}" title="Заблокировать">${item.locked ? '▣' : '□'}</button></div>`).join('') || '<p class="veg-empty">Растений ещё нет.</p>';
+    const rows=this.data.instances.slice().reverse().slice(0,this.listLimit);
+    host.innerHTML=rows.map(item=>{
+      const asset=this.data.assets.find(a=>a.id===item.assetId), name=this.escape(asset?.name??'Спрайт');
+      return `<div class="veg-row ${this.selected.has(item.id)?'is-selected':''}"><button data-instance="${this.escape(item.id)}" aria-label="Свойства: ${name}">${asset?`<img alt="" src="${this.escape(asset.dataUrl)}">`:''}<span>${name}<small>X ${Math.round(item.x)} · Y ${Math.round(item.y)}</small></span></button><button data-action="toggle-instance" data-instance="${this.escape(item.id)}" aria-label="Слой виден: ${name}" aria-pressed="${item.visible}" title="Видимость слоя">${ic('eye')}</button><button data-action="toggle-lock" data-instance="${this.escape(item.id)}" aria-label="Слой заблокирован: ${name}" aria-pressed="${item.locked}" title="Заблокировать слой">${ic('lock')}</button></div>`;
+    }).join('') || '<p class="veg-empty">Пока пусто. Выбери спрайт в палитре и поставь его на карту.</p>';
+    if(rows.length<this.data.instances.length) host.insertAdjacentHTML('beforeend',`<button data-action="more-layers">Ещё слои · ${this.data.instances.length-rows.length}</button>`);
+
   }
-  private renderStatus() { const label = this.panel.querySelector<HTMLElement>('#veg-save'); if (label) label.textContent = this.storageStatus; if (this.status) this.status.textContent = `${this.toolLabel()} · ${this.storageStatus}`; }
+  private renderStatus() {
+    const label=this.panel.querySelector<HTMLElement>('#veg-save');
+    if(label){label.textContent=this.storageStatus==='Сохранено в этом браузере'?'Сохранено':this.storageStatus;label.title=this.storageStatus;}
+    if(this.status) this.status.textContent=this.testMode?'Плейтест: карта снова управляет лодкой.':({select:'Выбери спрайт на карте или открой список слоёв.',place:this.selectedAsset?'Нажми на карту, чтобы поставить спрайт.':'Выбери спрайт в палитре.',brush:'Проведи кистью по суше. Размер меняется в инспекторе.',group:'Выбери группу и нажми на свободный участок суши.',eraser:'Проведи по растениям, созданным кистью.'})[this.tool];
+  }
   private toolLabel() { return ({ select:'Выбрать', place:'Поставить', brush:'Кисть', group:'Группа', eraser:'Ластик' } as const)[this.tool]; }
   private escape(text: string) { return text.replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]!)); }
 
   private async exportArchive() {
     try {
       const files: Array<{ name: string; data: Uint8Array }> = [];
-      const exportData = clone(this.data); exportData.assets = exportData.assets.map((asset, index) => { const fileName = `assets/${asset.id}-${index}.png`; const [meta, base64] = asset.dataUrl.split(','); const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0)); files.push({ name: fileName, data: bytes }); return { ...asset, dataUrl: fileName }; });
+      const exportData = clone(this.data); exportData.assets = exportData.assets.map((asset, index) => { const fileName = `assets/${asset.id}-${index}.png`; const [, base64] = asset.dataUrl.split(','); const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0)); files.push({ name: fileName, data: bytes }); return { ...asset, dataUrl: fileName }; });
       files.unshift({ name: 'vegetation.json', data: new TextEncoder().encode(JSON.stringify(exportData, null, 2)) });
       files.push({ name: 'README.txt', data: new TextEncoder().encode('Visual V2 vegetation export\n\nFor the editor, import this ZIP through «Растительность» → «Импорт».\nFor a game build, copy vegetation.json and assets/ to visual-v2-public/visual-v2/vegetation/; the build reads vegetation.json automatically.\n') });
       const blob = zipStored(files); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'gnev-glubin-vegetation.zip'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000); this.message(`Экспортировано: ${this.data.instances.length} растений, ${this.data.assets.length} PNG.`);
@@ -519,7 +617,7 @@ export class VegetationEditor {
       const incoming = JSON.parse(new TextDecoder().decode(jsonBytes)) as SceneData;
       if (incoming.version !== 1 || incoming.mapId !== MAP_ID || !Array.isArray(incoming.instances) || !Array.isArray(incoming.assets)) throw new Error('Формат или карта архива не совпадает');
       const assets: PlantAsset[] = [];
-      for (const asset of incoming.assets) { const bytes = archive.get(asset.dataUrl); if (!bytes) throw new Error(`В архиве отсутствует ${asset.dataUrl}`); assets.push({ ...asset, dataUrl: `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}` }); }
+      for (const asset of incoming.assets) { const bytes = archive.get(asset.dataUrl); if (!bytes) throw new Error(`В архиве отсутствует ${asset.dataUrl}`); assets.push({ ...asset, dataUrl: await fileAsDataUrl(new File([bytes.slice().buffer as ArrayBuffer], asset.id+'.png', {type:'image/png'})) }); }
       incoming.assets = assets; return this.importJson(incoming);
     } catch (error) { this.message(`Импорт не выполнен: ${String(error)}`); }
   }

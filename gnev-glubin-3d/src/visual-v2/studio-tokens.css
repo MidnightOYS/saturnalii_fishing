@@ -1,0 +1,12 @@
+/* Visual V2 developer surfaces. Opt in with .studio-ui, .studio-panel or #studio-dock. Gameplay is deliberately untouched. */
+:where(.studio-ui,.studio-panel,#studio-dock) {
+  --studio-surface:#222327; --studio-raised:#2d2e33; --studio-deep:#191a1d; --studio-line:#3b3d42;
+  --studio-text:#f8f8fa; --studio-sub:#b2b4bc; --studio-dim:#a0a4ad; --studio-mint:#a7e1b4;
+  --studio-active:#f4f4f4; --studio-on-active:#202124; --studio-focus:#a6c9ff;
+  --studio-radius-panel:24px; --studio-radius-card:14px; --studio-radius-control:10px; --studio-radius-pill:999px;
+  --studio-gap-1:4px; --studio-gap-2:8px; --studio-gap-3:12px; --studio-gap-4:16px; --studio-gap-5:20px;
+  --studio-width:392px; --studio-dock-height:46px; --studio-mobile-height:62dvh;
+  --studio-quick:150ms; --studio-move:180ms; --studio-ease:cubic-bezier(.2,.8,.2,1);
+  --studio-font:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --studio-shadow:0 20px 70px #0005,0 3px 12px #0004;
+}
