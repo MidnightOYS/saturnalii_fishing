@@ -190,7 +190,11 @@
         <div class="range-label"><label for="speed">Скорость лодки</label><output id="speed-value" for="speed">100%</output></div>
         <input id="speed" type="range" min="40" max="200" value="100" step="5">
         <div class="range-label"><label for="size">Размер лодки</label><output id="size-value" for="size">100%</output></div>
-        <input id="size" type="range" min="55" max="155" value="100" step="5">
+        <input id="size" type="range" min="55" max="300" value="100" step="5">
+        <div class="range-label"><label for="boat-acceleration">Время разгона</label><output id="boat-acceleration-value" for="boat-acceleration">650 мс</output></div>
+        <input id="boat-acceleration" type="range" min="0" max="3000" step="50" value="650">
+        <div class="range-label"><label for="boat-braking">Время торможения</label><output id="boat-braking-value" for="boat-braking">500 мс</output></div>
+        <input id="boat-braking" type="range" min="0" max="3000" step="50" value="500">
         <p id="size-status" class="notice" role="status" hidden></p>
         <label class="checkbox"><input id="debug" type="checkbox"> Показать коллизии</label>
         <button id="reset-boat" type="button">Вернуть лодку к причалу</button>

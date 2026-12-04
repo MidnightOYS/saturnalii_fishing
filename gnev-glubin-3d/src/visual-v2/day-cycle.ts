@@ -41,7 +41,25 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
   let rate = 1;
   registerSettingsSection('dayCycle', () => ({
     durationsSeconds: { ...durations }, playing, rate, elapsedSeconds: Number(elapsed.toFixed(3)), phase: current(),
-  }));
+  }), preset => {
+    for (const phase of phases) {
+      const bound = settingsLimits[phase];
+      durations[phase] = Math.min(bound.max, Math.max(bound.min, Math.round(preset.durationsSeconds[phase])));
+      const input = document.getElementById('day-cycle-' + phase) as HTMLInputElement;
+      const output = document.getElementById('day-cycle-' + phase + '-value') as HTMLOutputElement;
+      input.valueAsNumber = durations[phase];
+      output.value = input.value + ' с';
+    }
+    if ([...speed.options].some(option => Number(option.value) === preset.rate)) {
+      rate = preset.rate;
+      speed.value = String(rate);
+    }
+    elapsed = Math.max(0, Math.min(total() - .001, preset.elapsedSeconds));
+    playing = preset.playing;
+    updatePlayback();
+    updateTimeline();
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(durations)); } catch { /* Storage is optional. */ }
+  });
 
   function total() { return durations.day + durations.evening + durations.night; }
   function offset(phase: Phase) {

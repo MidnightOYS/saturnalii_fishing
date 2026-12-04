@@ -1,0 +1,345 @@
+{
+  "format": "gnev-glubin.visual-v2.settings",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-04T19:04:25.650Z",
+  "settings": {
+    "boat": {
+      "speedPercent": 100,
+      "sizePercent": 155
+    },
+    "camera": {
+      "zoomPercent": 100,
+      "showCollisions": false
+    },
+    "cameraEasing": {
+      "enabled": true,
+      "delay": 250,
+      "releaseDuration": 400,
+      "resistance": 90,
+      "closeStart": 346,
+      "closeRelease": 391,
+      "openStart": 120,
+      "useCrownThreshold": true
+    },
+    "clouds": {
+      "fogEnabled": true,
+      "fogOpacity": 26,
+      "fogDensity": 94,
+      "fogScale": 106,
+      "fogLength": 184,
+      "fogWidth": 117,
+      "fogDetail": 45,
+      "fogSoftness": 143,
+      "fogProtection": 81,
+      "fogHighlight": "#fcedd0",
+      "fogMidtone": "#b0b3a5",
+      "fogShadow": "#4f616b",
+      "fogX": 0,
+      "fogY": 0,
+      "fogDrift": 130,
+      "fogWindSpeed": 98,
+      "fogWindAngle": -28,
+      "fogFreeze": false,
+      "northWestEnabled": true,
+      "northWestX": 0,
+      "northWestY": 0,
+      "northWestScale": 100,
+      "northWestOpacity": 100,
+      "northEastEnabled": true,
+      "northEastX": 0,
+      "northEastY": 0,
+      "northEastScale": 100,
+      "northEastOpacity": 100,
+      "bayEnabled": true,
+      "bayX": 0,
+      "bayY": 0,
+      "bayScale": 100,
+      "bayOpacity": 100,
+      "wreckEnabled": true,
+      "wreckX": 0,
+      "wreckY": 0,
+      "wreckScale": 100,
+      "wreckOpacity": 100,
+      "crownEnabled": true,
+      "crownOpacity": 100,
+      "crownDensity": 46,
+      "crownReach": 67,
+      "crownHeight": 170,
+      "crownThickness": 102,
+      "crownSwells": 96,
+      "crownClumpSize": 147,
+      "crownDetail": 120,
+      "crownSoftness": 95,
+      "crownHighlight": "#f7e5c4",
+      "crownShadow": "#7d8a88",
+      "crownLight": 85,
+      "crownShadowDepth": 100,
+      "crownLightAzimuth": -151,
+      "crownLightElevation": 47,
+      "crownAnchor": "overview",
+      "crownNorth": 90,
+      "crownEast": 119,
+      "crownSouth": 79,
+      "crownWest": 88,
+      "crownNorthOffset": -7,
+      "crownEastOffset": -1,
+      "crownSouthOffset": -3,
+      "crownWestOffset": -3,
+      "crownX": 0,
+      "crownY": 2,
+      "crownClearCenter": 49,
+      "crownWindSpeed": 294,
+      "crownWindAngle": -88,
+      "crownDrift": 4,
+      "crownFreeze": false,
+      "crownTravel": 25,
+      "crownFullZoom": 104,
+      "crownHideZoom": 130,
+      "crownEnter": 108,
+      "crownExit": 8,
+      "crownVariation": true,
+      "crownSeed": 275,
+      "crownResolution": 80,
+      "crownMotionResolution": 80,
+      "crownSamples": 23,
+      "crownLightSamples": 2,
+      "crownMaxBuffer": 768,
+      "crownRenderFps": 30
+    },
+    "cloudShadows": {
+      "enabled": true,
+      "strengthPercent": 50,
+      "smallPercent": 75,
+      "speedPercent": 25
+    },
+    "dayCycle": {
+      "durationsSeconds": {
+        "day": 180,
+        "evening": 120,
+        "night": 120
+      },
+      "playing": true,
+      "rate": 4,
+      "elapsedSeconds": 41.291,
+      "phase": "day"
+    },
+    "fauna": {
+      "version": 1,
+      "global": {
+        "enabled": true,
+        "opacity": 88,
+        "density": 100,
+        "cap": 2,
+        "tempo": 35,
+        "separation": 290,
+        "refraction": 200,
+        "waterTint": 100,
+        "seed": 35619,
+        "mix": "spread",
+        "guides": false
+      },
+      "effects": {
+        "silver-cloud": {
+          "enabled": true,
+          "size": 100,
+          "opacity": 86,
+          "depth": 41,
+          "members": 100,
+          "spread": 100,
+          "sizeJitter": 15,
+          "opacityJitter": 10,
+          "count": 3,
+          "interval": 5.5,
+          "chance": 88,
+          "weight": 100,
+          "lifetime": 28,
+          "fadeIn": 2,
+          "fadeOut": 2.5,
+          "timingJitter": 20,
+          "speed": 100,
+          "animation": 100,
+          "pathScale": 100,
+          "speedJitter": 15,
+          "zones": {
+            "west": 100,
+            "channel": 70,
+            "east": 25,
+            "deep": 15
+          }
+        },
+        "striped-current": {
+          "enabled": true,
+          "size": 100,
+          "opacity": 91,
+          "depth": 54,
+          "members": 100,
+          "spread": 100,
+          "sizeJitter": 15,
+          "opacityJitter": 10,
+          "count": 3,
+          "interval": 7,
+          "chance": 88,
+          "weight": 100,
+          "lifetime": 28,
+          "fadeIn": 2,
+          "fadeOut": 2,
+          "timingJitter": 20,
+          "speed": 100,
+          "animation": 100,
+          "pathScale": 100,
+          "speedJitter": 15,
+          "zones": {
+            "west": 40,
+            "channel": 95,
+            "east": 90,
+            "deep": 50
+          }
+        },
+        "coral-garden": {
+          "enabled": true,
+          "size": 30,
+          "opacity": 94,
+          "depth": 35,
+          "members": 100,
+          "spread": 100,
+          "sizeJitter": 15,
+          "opacityJitter": 10,
+          "count": 2,
+          "interval": 10,
+          "chance": 88,
+          "weight": 100,
+          "lifetime": 39,
+          "fadeIn": 3,
+          "fadeOut": 4,
+          "timingJitter": 20,
+          "speed": 100,
+          "animation": 100,
+          "pathScale": 100,
+          "speedJitter": 15,
+          "zones": {
+            "west": 45,
+            "channel": 20,
+            "east": 100,
+            "deep": 80
+          }
+        }
+      }
+    },
+    "fishingSpot": {
+      "scanSpeed": 45,
+      "centerSize": 40,
+      "centerBrightness": 145,
+      "centerPulse": 150,
+      "centerPulseRate": 140,
+      "edgeBrightness": 100,
+      "edgeContrast": 100,
+      "edgeSpeed": 10,
+      "normalColor": "#9ccdd1",
+      "specialColor": "#cdb6ff",
+      "lightColor": "#ffb63d",
+      "enabled": true,
+      "testSpots": true,
+      "mode": "center"
+    },
+    "nightStorm": {
+      "downpour": {
+        "enabled": true,
+        "strength": 41,
+        "density": 95,
+        "speed": 174
+      },
+      "silver": {
+        "enabled": false,
+        "strength": 100,
+        "density": 62,
+        "speed": 180
+      },
+      "waves": {
+        "enabled": true,
+        "strength": 135,
+        "speed": 50,
+        "foam": 39
+      },
+      "glass": {
+        "enabled": true,
+        "strength": 100,
+        "count": 17,
+        "flow": 50,
+        "smallSize": 50,
+        "largeSize": 98,
+        "largeShare": 35,
+        "speed": 42,
+        "hold": 15,
+        "distance": 90,
+        "bend": 102,
+        "trail": 50,
+        "trailWidth": 129,
+        "trailLife": 86,
+        "refraction": 106,
+        "bokehCount": 7,
+        "bokehSize": 66,
+        "bokehStrength": 56,
+        "dispersion": 100
+      },
+      "bolt": {
+        "enabled": true,
+        "brightness": 100,
+        "interval": 20.5
+      },
+      "distant": {
+        "enabled": true,
+        "brightness": 78,
+        "interval": 23
+      },
+      "syncLightning": false
+    },
+    "spriteEditor": {
+      "tool": "select",
+      "brushRadius": 75,
+      "brushDensity": 0.0015,
+      "showPlants": true
+    },
+    "stormSprites": {
+      "enabled": true,
+      "mode": "swell",
+      "strength": 61,
+      "speed": 110
+    },
+    "vignette": {
+      "strengthPercent": 56,
+      "color": "#000000",
+      "areaPercent": 18,
+      "softnessPercent": 100,
+      "centerXPercent": 50,
+      "centerYPercent": 50
+    },
+    "wake": {
+      "glide": {
+        "enabled": false,
+        "scale": 55,
+        "opacity": 70
+      },
+      "foam": {
+        "enabled": false,
+        "scale": 90,
+        "opacity": 35
+      },
+      "oars": {
+        "enabled": true,
+        "scale": 75,
+        "opacity": 25
+      }
+    },
+    "water": {
+      "variant": 1,
+      "strengthPercent": 90,
+      "speedPercent": 60,
+      "waveScalePercent": 135,
+      "distortionPercent": 200,
+      "glintsPercent": 130,
+      "foamPercent": 85,
+      "foamWidthPercent": 95,
+      "foamColor": "#90eeb9"
+    }
+  }
+}

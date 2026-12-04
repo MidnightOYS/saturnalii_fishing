@@ -130,3 +130,9 @@
 #settings.ss-ready .ss-export small {color:var(--ss-low);font-size:11px;line-height:1.25}
 /* A disabled slider's exact editor is the same unavailable setting. */
 #settings.ss-ready .ss-number:has(.ss-exact:disabled) {opacity:.55}
+
+#settings.ss-ready .ss-preset-list { display:grid; gap:var(--studio-gap-2); }
+#settings.ss-ready .ss-preset-card { display:grid; gap:var(--studio-gap-2); padding:var(--studio-gap-3); background:var(--studio-raised); border-radius:var(--studio-radius-card); }
+#settings.ss-ready .ss-preset-actions { display:flex; flex-wrap:wrap; gap:var(--studio-gap-2); }
+#settings.ss-ready .ss-preset-actions button { min-height:44px; }
+#settings.ss-ready .ss-presets-status { min-height:2em; }

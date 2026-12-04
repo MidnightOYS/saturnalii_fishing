@@ -4,6 +4,8 @@ Requires Pillow, numpy, and opencv-python-headless. Replace the master path
 with the 7680×4320 harbor source and run from any working directory.
 """
 
+from harbor_waterlines import repair as repair_waterlines
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -289,6 +291,7 @@ def main():
         surfaced, submerged, _, silhouettes = prepare_sprites(source, outlines["props"])
         land = prepare_coast(source, outlines, surfaced, submerged)
         write_tiles(clean_plate(source, silhouettes, land))
+    repair_waterlines(outlines, OUTPUT)
 
 
 if __name__ == "__main__":

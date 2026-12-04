@@ -26,7 +26,7 @@ export type RainSettings = StormSettings['downpour'];
 export type GlassSettings = StormSettings['glass'];
 export type LightningSettings = StormSettings['bolt'];
 
-function normalize(raw: unknown) {
+export function normalizeStormSettings(raw: unknown) {
   const values = {} as Record<string, Record<string, boolean | number>>;
   const stored = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   for (const [layer, fields] of Object.entries(settingsSpec)) {
@@ -47,10 +47,10 @@ function normalize(raw: unknown) {
   return { ...values, syncLightning: stored.syncLightning === true } as StormSettings;
 }
 
-export function stormDefaults() { return normalize(undefined); }
+export function stormDefaults() { return normalizeStormSettings(undefined); }
 
 export function readStormSettings() {
-  try { return normalize(JSON.parse(localStorage.getItem(storageKey) ?? 'null')); }
+  try { return normalizeStormSettings(JSON.parse(localStorage.getItem(storageKey) ?? 'null')); }
   catch { return stormDefaults(); }
 }
 

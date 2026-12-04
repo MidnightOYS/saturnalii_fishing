@@ -42,6 +42,7 @@ def run(browser, mobile):
         p.route('**/day-cycle/evening/tiles/0-0.webp', lambda route: route.abort())
     p.goto(url, wait_until='domcontentloaded'); p.locator('#settings-toggle').wait_for()
     p.keyboard.press('o'); expect(p.locator('#s-tab-view')).to_be_focused()
+    p.keyboard.press('ArrowRight'); expect(p.locator('#s-tab-presets')).to_be_focused()
     p.keyboard.press('ArrowRight'); expect(p.locator('#s-tab-water')).to_be_focused()
     p.locator('#s-tab-day-cycle').click()
     duration = p.locator('#day-cycle-day'); exact = field(p,'day-cycle-day')

@@ -58,7 +58,16 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
       field('cloud-shadows-'+id,base.cloudShadows[k]);
     for(const [phase,v] of Object.entries(base.dayCycle.durationsSeconds)) field('day-cycle-'+phase,v);
     field('day-cycle-speed',String(base.dayCycle.rate));
-    for (const [k,v] of Object.entries(base.clouds)) field('cloud-'+k,v);
+    for (const [k,v] of Object.entries(base.clouds)) {
+      if (k === 'crownEnterCurve' || k === 'crownExitCurve') {
+        assert(Array.isArray(v) && v.length===4 && v.every(n=>n>=0 && n<=1), 'Export the editable Bezier tuple');
+        assert.equal(await css('#cloud-'+k.replace('Curve','')+'-point-1').count(),1);
+      } else field('cloud-'+k, ['crownEnter','crownExit'].includes(k) ? v/100 : v);
+    }
+    if(base.boatInertia) {
+      field('boat-acceleration',base.boatInertia.accelerationMs);
+      field('boat-braking',base.boatInertia.brakingMs);
+    }
     function eachLeaf(prefix, obj) {
       for (const [k,v] of Object.entries(obj)) {
         const id=prefix+'-'+k;

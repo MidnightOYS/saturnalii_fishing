@@ -127,6 +127,10 @@ export function mountFishingSpotSettings(host: HTMLElement) {
     persist();
   });
   sync();
-  registerSettingsSection("fishingSpot", () => ({ ...state }));
+  registerSettingsSection("fishingSpot", () => ({ ...state }), preset => {
+    state = readFishingSpotSettings(preset);
+    sync();
+    persist();
+  });
   return { get value() { return state; } };
 }

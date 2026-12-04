@@ -1,0 +1,47 @@
+// Optical regression against the actual game shader and map textures, not a mock.
+// Run against npm run dev:visual-v2 (Vite dev modules); never instruments the shipped build.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const url = process.env.GG_QA_URL || 'http://127.0.0.1:5173/visual-v2.html';
+assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
+(async()=>{
+const b=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+try {
+const p=await b.newPage({viewport:{width:720,height:405}});
+const errors=[]; p.on('pageerror',e=>errors.push(e.message));
+p.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,400))});
+await p.route('**/src/visual-v2/main.ts*',async r=>{
+let res=await r.fetch(),s=await res.text(),three=s.match(/from "(\/node_modules\/\.vite\/deps\/three[^"]*)"/)?.[1];if(!three)throw Error('three import');
+s='import { WebGLRenderTarget as TestTarget } from "'+three+'";\n'+s;
+let needle='water.render(renderer, waterTime, waterView, waterSettings);';if(!s.includes(needle))throw Error('water hook');
+s=s.replace(needle,needle+`
+window.qaWater = (x,y,w,h,phase,distortion,variant,time) => {
+ const target = new TestTarget(200,148); const previous=renderer.getRenderTarget(); renderer.setRenderTarget(target); renderer.clear();
+ water.setPhase(mapArt,{from:phase,to:phase,mix:0});water.setFauna(null,0,0);
+ water.render(renderer,time,waterView.clone().set(x/2048,y/1152,w/2048,h/1152),{...waterSettings,variant,distortion,strength:1,waveScale:1.35,foam:0,glints:0});
+ const pixels=new Uint8Array(200*148*4); renderer.readRenderTargetPixels(target,0,0,200,148,pixels);renderer.setRenderTarget(previous);target.dispose();
+ return pixels;
+};
+window.qaPhasesReady=mapArt.night!==atlas && mapArt.evening!==atlas;
+window.qaNavigation=()=>{
+ const under= navigation.canOccupy({x:268,y:167},0,.65);
+ const base= navigation.canOccupy({x:268,y:226},0,.65);
+ const dockGap= navigation.canOccupy({x:952,y:184},0,.3);
+ const spawn155= navigation.canOccupy({x:1035,y:272},0,1.55);
+ return {under,base,dockGap,spawn155};
+};`);
+await r.fulfill({response:res,body:s});
+});
+await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
+assert.deepEqual(await p.evaluate(()=>qaNavigation()),{under:true,base:false,dockGap:false,spawn155:true});
+const reps=await p.evaluate(()=>{const out=[];
+for(const [name,x,y,w,h] of [['face',1471,293,70,43],['wreck',414,826,53,28],['dry rock',245,160,29,25],['dry pier',931,168,26,12],['dry red sail',248,815,20,19]]){
+for(const phase of ['day','evening','night'])for(const variant of [0,1]){
+const a=qaWater(x,y,w,h,phase,0,variant,5),b=qaWater(x,y,w,h,phase,2,variant,5);let changed=0,avg=0;
+for(let i=0;i<a.length;i+=4){let d=0; for(let j=0;j<3;j++)d+=Math.abs(a[i+j]-b[i+j]);avg+=d/3; if(d>0)changed++;}
+out.push({name,phase,variant,pct:+(changed*400/a.length).toFixed(2),MAE:+(avg*4/a.length).toFixed(2)});}
+}return out});console.log(JSON.stringify(reps));
+for(const r of reps){if (['face','wreck'].includes(r.name)&&r.pct<55)throw Error('Weak refraction '+JSON.stringify(r));if(r.name.startsWith('dry'))assert.equal(r.pct,0,'Dry control distorted: '+JSON.stringify(r));}
+assert.deepEqual(errors,[]);
+}finally{await b.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

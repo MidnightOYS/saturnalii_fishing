@@ -216,7 +216,12 @@ export function mountFaunaPanel(host, {initial = loadFaunaSettings(), onChange, 
   host.replaceChildren(menu);
   refresh();
 
+  const weatherNote = element('p', 'Во время шторма фауна скрыта. После шторма вернётся выбранный микс.', 'ss-help');
+  weatherNote.hidden = true;
+  menu.prepend(weatherNote);
   return {
+    apply(value) { commit(value); },
+    setStorm(active) { weatherNote.hidden = !active; },
     showSnapshot(snapshot) {
       const key = JSON.stringify(snapshot);
       if (key === snapshotKey) return;

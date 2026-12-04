@@ -130,6 +130,16 @@ export class BoatNavigation {
     return this.route[this.route.length - 1]?.point ?? null;
   }
 
+  get remainingTravel() {
+    let length = 0, from = this.position;
+    for (let i = this.routeIndex; i < this.route.length; i++) {
+      const to = this.route[i].point;
+      length += distance(from, to);
+      from = to;
+    }
+    return length;
+  }
+
   get footprint() {
     return this.projectHull(this.position, this.heading, this.scale);
   }

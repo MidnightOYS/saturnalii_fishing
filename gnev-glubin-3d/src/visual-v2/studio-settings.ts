@@ -21,7 +21,7 @@ export function initStudioSettings(form: HTMLFormElement) {
   const allIds = new Map(Array.from(form.querySelectorAll<HTMLElement>('[id]')).map(x => [x.id, x]));
   const origin = (id: string) => allIds.get(id)!;
 
-  form.classList.add('ss-ready');
+  form.classList.add('ss-ready','studio-ui');
   const top = el('header','ss-head');
   const heading = el('div','ss-heading');
   const kicker = el('div','ss-eyebrow','Инспектор сцены');
@@ -206,7 +206,10 @@ export function initStudioSettings(form: HTMLFormElement) {
     const input=origin(id);
     const row=el('div','ss-choice'); row.append(form.querySelector('label[for="'+id+'"]')!,input); parent.append(row);
   }
-  const camera = tab('view','Вид'), waves = tab('water','Вода'), vessel = tab('boat','Лодка'), life = tab('fauna','Фауна');
+  const camera = tab('view','Вид');
+  const presets = tab('presets','Пресеты');
+  group(presets,'Общие пресеты','Снимок параметров всех разделов. Пресет 1 содержит настройки из исходного JSON; новые параметры, которых в нём не было, остаются как есть.').id = 'general-presets';
+  const waves = tab('water','Вода'), vessel = tab('boat','Лодка'), life = tab('fauna','Фауна');
   const cameraBasic = group(camera,'Камера');
   range(cameraBasic,'map-zoom',true);
   action(cameraBasic,'reset-view');
@@ -228,6 +231,9 @@ export function initStudioSettings(form: HTMLFormElement) {
   const optic = details(flow,'Свет и искажения'); range(optic,'distortion'); range(optic,'glints');
   const coast=group(waves,'Береговая пена','Цвет и ширина полосы базового шейдера. Пена исчезает вместе с ним.'); range(coast,'foam'); range(coast,'foam-width'); color(coast,'foam-color');
   const hull = group(vessel,'Лодка'); range(hull,'speed'); range(hull,'size'); hull.append(origin('size-status')); action(hull,'reset-boat');
+  const inertia = group(vessel,'Инерция','Отклик при разгоне и торможении. При 0 мс лодка реагирует сразу.');
+  range(inertia,'boat-acceleration',false,'мс');
+  range(inertia,'boat-braking',false,'мс');
   const trail=group(vessel,'След лодки','Слои видны, когда лодка движется вперёд. Можно включить несколько сразу.');
   for(const key of ['glide','foam','oars']) {
     const c=origin('wake-'+key+'-enabled'), originalLayer=c.closest<HTMLElement>('.wake-layer')!;

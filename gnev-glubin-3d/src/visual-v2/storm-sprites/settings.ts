@@ -36,7 +36,14 @@ export function mountStormSpriteSettings(host: HTMLFieldSetElement) {
   const status = host.querySelector<HTMLElement>('#storm-sprites-status')!;
   const reset = host.querySelector<HTMLButtonElement>('#storm-sprites-reset')!;
   const values = loadSettings();
-  registerSettingsSection('stormSprites', () => values);
+  registerSettingsSection('stormSprites', () => values, preset => {
+    values.enabled = preset.enabled;
+    values.mode = preset.mode === 'breaker' ? 'breaker' : 'swell';
+    values.strength = limit(preset.strength, defaults.strength, 0, 100);
+    values.speed = limit(preset.speed, defaults.speed, 25, 175);
+    sync();
+    persist();
+  });
   let unavailable = false;
   function dependencies() {
     enabled.disabled = reset.disabled = unavailable;

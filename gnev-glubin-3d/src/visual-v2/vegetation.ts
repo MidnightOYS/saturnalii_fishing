@@ -161,7 +161,15 @@ export class VegetationEditor {
     registerSettingsSection('spriteEditor', () => ({
       tool: this.tool, brushRadius: this.brushRadius, brushDensity: this.brushDensity,
       showPlants: !this.hidden,
-    }));
+    }), preset => {
+      if (['select','place','brush','group','eraser'].includes(preset.tool)) this.tool = preset.tool;
+      this.brushRadius = clamp(preset.brushRadius, 10, 300);
+      this.brushDensity = clamp(preset.brushDensity, .0003, .01);
+      this.hidden = !preset.showPlants;
+      this.cursorPreview.hidden = true;
+      this.syncVisibility();
+      this.renderPanel();
+    });
     void this.restore();
   }
 

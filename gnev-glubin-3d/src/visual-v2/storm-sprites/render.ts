@@ -68,13 +68,12 @@ void main() {
   vec3 mask = texture2D(u_mask, vec2(v_map.x, 1.0 - v_map.y)).rgb;
   float water = 1.0 - smoothstep(5.0 / 255.0, 76.0 / 255.0, mask.b);
   if (water <= .001) discard;
-  float feature = 1.0 - .95 * smoothstep(8.0 / 255.0, 68.0 / 255.0, mask.g);
   vec4 art;
   if (v_style.z < .5) art = interpolate(u_swell, 6.0);
   else if (v_style.z < 1.5) art = interpolate(u_breaker, 6.0);
   else if (v_style.z < 2.5) art = interpolate(u_foam, 4.0);
   else art = interpolate(u_spindrift, 4.0);
-  gl_FragColor = vec4(art.rgb, art.a * v_style.x * water * feature * u_weight);
+  gl_FragColor = vec4(art.rgb, art.a * v_style.x * water * u_weight);
   #include <colorspace_fragment>
 }
 `;

@@ -1,3 +1,5 @@
+import { normalizeCurve, smoothCurve, type CloudCurve } from './easing';
+
 const range = <K extends string>(key: K, label: string, value: number, min: number, max: number, unit = '%', step = 1) =>
   ({ kind: 'range', key, label, value, min, max, unit, step } as const);
 const toggle = <K extends string>(key: K, label: string, value: boolean) =>
@@ -45,6 +47,7 @@ export const cloudGroups = [
   { layer: 'fog', title: 'Дымка у кораблекрушения', controls: zoneControls('wreck') },
   { layer: 'crown', title: 'Внешний вид и объём', controls: [
     toggle('crownEnabled', 'Показывать венец', true),
+    select('crownShape', 'Форма облаков', 'vignette', [['vignette', 'Округлая виньетка'], ['banks', 'Четыре гряды']]),
     range('crownOpacity', 'Непрозрачность', 100, 0, 100),
     range('crownDensity', 'Плотность объёма', 83, 0, 200),
     range('crownReach', 'Заполнение периметра', 100, 30, 210),
@@ -83,8 +86,8 @@ export const cloudGroups = [
     range('crownTravel', 'Глубина захода из-за кадра', 25, 0, 60),
     range('crownFullZoom', 'Полный венец до масштаба', 100, 100, 200),
     range('crownHideZoom', 'Венец исчезает при масштабе', 120, 101, 390),
-    range('crownEnter', 'Плавность появления', 90, 8, 300, ' с', 1),
-    range('crownExit', 'Плавность ухода', 90, 8, 300, ' с', 1),
+    range('crownEnter', 'Время появления', 90, 8, 300, ' с', 1),
+    range('crownExit', 'Время ухода', 90, 8, 300, ' с', 1),
     toggle('crownVariation', 'Новый рисунок при каждом полном возвращении', true),
     range('crownSeed', 'Номер постоянного рисунка', 275, 1, 4093, ''),
   ] },
@@ -99,12 +102,16 @@ export const cloudGroups = [
 ] as const;
 
 export type CloudControl = typeof cloudGroups[number]['controls'][number];
-export type CloudSettings = {
+type ScalarSettings = {
   [C in CloudControl as C['key']]: C['kind'] extends 'range' ? number : C['kind'] extends 'toggle' ? boolean : string;
 };
-type Values = Record<keyof CloudSettings, number | boolean | string>;
+export type CloudSettings = ScalarSettings & { crownEnterCurve: CloudCurve; crownExitCurve: CloudCurve };
+type Values = Record<keyof ScalarSettings, number | boolean | string>;
 const controls: CloudControl[] = cloudGroups.flatMap(group => [...group.controls]) as CloudControl[];
-export const DEFAULT_CLOUD_SETTINGS = Object.fromEntries(controls.map(control => [control.key, control.value])) as CloudSettings;
+export const DEFAULT_CLOUD_SETTINGS: CloudSettings = {
+  ...Object.fromEntries(controls.map(control => [control.key, control.value])) as ScalarSettings,
+  crownEnterCurve: smoothCurve, crownExitCurve: smoothCurve,
+};
 const key = 'gnev-glubin-visual-v2-clouds-v1';
 
 export function normalizeCloudSettings(value: unknown): CloudSettings {
@@ -121,7 +128,10 @@ export function normalizeCloudSettings(value: unknown): CloudSettings {
     }
   }
   clean.crownHideZoom = Math.max(Number(clean.crownHideZoom), Number(clean.crownFullZoom) + 1);
-  return clean as CloudSettings;
+  // A v1 preset that specified a crown predates the shape selector. Preserve its
+  // silhouette; a fresh installation (and an explicit reset) gets the vignette.
+  if (!Object.hasOwn(source, 'crownShape') && controls.some(c => c.key.startsWith('crown') && Object.hasOwn(source, c.key))) clean.crownShape = 'banks';
+  return { ...clean as ScalarSettings, crownEnterCurve: normalizeCurve(source.crownEnterCurve), crownExitCurve: normalizeCurve(source.crownExitCurve) };
 }
 
 export function readCloudSettings(): CloudSettings {

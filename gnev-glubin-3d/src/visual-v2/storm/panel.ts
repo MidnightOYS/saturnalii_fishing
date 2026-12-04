@@ -1,4 +1,4 @@
-import { readStormSettings, saveStormSettings, settingsSpec, stormDefaults, type Layer } from './settings';
+import { normalizeStormSettings, readStormSettings, saveStormSettings, settingsSpec, stormDefaults, type Layer } from './settings';
 import { registerSettingsSection } from '../settings-export';
 import './panel.css';
 
@@ -21,7 +21,6 @@ const quantity = new Set(['count', 'bokehCount']);
 
 export function mountStormPanel(form: HTMLFormElement) {
   const values = readStormSettings();
-  registerSettingsSection('nightStorm', () => values);
   const host = document.createElement('fieldset');
   host.id = 'storm-settings';
   host.className = 'storm-panel';
@@ -148,6 +147,13 @@ export function mountStormPanel(form: HTMLFormElement) {
   actions.append(test, reset);
   host.append(actions);
   sync.forEach(update => update());
+  registerSettingsSection('nightStorm', () => values, preset => {
+    const next = normalizeStormSettings(preset);
+    for (const key of Object.keys(settingsSpec) as Layer[]) Object.assign(values[key], next[key]);
+    values.syncLightning = next.syncLightning;
+    sync.forEach(update => update());
+    saveStormSettings(values);
+  });
   form.append(host);
   return {
     values,

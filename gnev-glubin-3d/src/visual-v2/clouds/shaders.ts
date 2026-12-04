@@ -203,6 +203,7 @@ uniform vec3 uHighlight, uShadow, uLightDirection;
 uniform float uProgress, uSeed, uTravel, uReach, uHeight, uThickness, uClumpSize, uSwells;
 uniform float uDensity, uDetail, uSoftness, uLight, uShadowDepth, uClearCenter;
 uniform int uSamples, uLightSamples;
+uniform bool uRoundedVignette;
 const float elevationSine=.791285;
 const float cameraSlope=850.0/1100.0;
 float hash2(vec2 point) {
@@ -275,9 +276,31 @@ float bankField(float d, float t, float height, float side, float ratio, float i
   return smoothJoin(shelf, peaks, .33);
 }
 
+// One superelliptical volume around a clear opening. Sample a 2D noise
+// field on the direction vector, not four edge IDs or an angle with a seam.
+float vignetteField(vec2 uv, float height) {
+  vec2 p = (uv - .5) * 2.0;
+  vec2 ap = abs(p);
+  float radial = pow(pow(ap.x, 3.2) + pow(ap.y, 3.2), 1.0 / 3.2);
+  vec2 dir = p / max(length(p), .00001);
+  vec2 weight = dir * dir;
+  float ratio = dot(weight, vec2(p.x < 0.0 ? uRim.x : uRim.y, p.y < 0.0 ? uRim.z : uRim.w));
+  if (ratio < .001) return -3.0;
+  float inset = dot(weight, vec2(p.x < 0.0 ? uRimOffset.x : uRimOffset.y, p.y < 0.0 ? uRimOffset.z : uRimOffset.w));
+  float width = .135 * uReach * ratio;
+  float inside = .5 * (1.0 - radial) + (1.0 - uProgress) * uTravel - inset;
+  if (inside > width * 1.65 + .035) return -3.0;
+  vec2 q = dir * 3.4 / uClumpSize + vec2(fract(uSeed * .271), fract(uSeed * .119)) * 29.0 - uWindOffset * .17;
+  float swell = (cloudNoise(q) * .68 + cloudNoise(q * 2.5 + 13.0) * .32 - .5) * uSwells;
+  float shoulder = max(0.0, inside / width - swell * .42);
+  float rise = (height - (.153 + .036 * swell) * uHeight) / (.10 * uThickness);
+  return 1.0 + .48 * swell - shoulder * shoulder - rise * rise;
+}
+
 float cloudField(vec3 point) {
   vec2 plan = vec2(point.x, (point.y - .157 * uHeight * cameraSlope) * elevationSine);
   vec2 uv = (plan / vec2(1.0, .5625) + .5 - uBankView.xy - uCrownOffset) / uBankView.zw;
+  if (uRoundedVignette) return vignetteField(uv, point.z);
   float west = bankField(uv.x, uv.y, point.z, 0.0, uRim.x, uRimOffset.x);
   float east = bankField(1.0-uv.x, 1.0-uv.y, point.z, 1.0, uRim.y, uRimOffset.y);
   float north = bankField(uv.y, 1.0-uv.x, point.z, 2.0, uRim.z, uRimOffset.z);

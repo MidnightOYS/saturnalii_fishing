@@ -1,3 +1,4 @@
+import { makeCloudCurve } from './curve-editor';
 import {
   cloudGroups, DEFAULT_CLOUD_SETTINGS, normalizeCloudSettings, readCloudSettings, saveCloudSettings,
   type CloudControl, type CloudSettings,
@@ -7,6 +8,7 @@ export function mountCloudSettings(host: HTMLElement) {
   let current = readCloudSettings();
   let revision = 0;
   let layoutRequests = 0;
+  const curveSync: (() => void)[] = [];
   const elements = new Map<CloudControl['key'], {
     control: CloudControl;
     input: HTMLInputElement | HTMLSelectElement;
@@ -31,6 +33,7 @@ export function mountCloudSettings(host: HTMLElement) {
   }
 
   function sync() {
+    for (const refresh of curveSync) refresh();
     for (const [key, { control, input, output }] of elements) {
       const value = current[key];
       // A fixed layout seed is ignored whenever a new random crown is requested.
@@ -51,6 +54,12 @@ export function mountCloudSettings(host: HTMLElement) {
   }
 
   function makeInput(control: CloudControl, section: HTMLElement) {
+    if (control.key === 'crownEnter' || control.key === 'crownExit') {
+      const key = control.key, curveKey = key === 'crownEnter' ? 'crownEnterCurve' : 'crownExitCurve';
+      const chart = makeCloudCurve(key === 'crownEnter', curve => apply({ ...current, [curveKey]: curve }), duration => apply({ ...current, [key]: duration }));
+      curveSync.push(() => chart.sync(current[curveKey], current[key]));
+      section.append(chart.root); return;
+    }
     const id = `cloud-${control.key}`;
     const label = document.createElement('label');
     label.htmlFor = id;
@@ -211,8 +220,12 @@ export function mountCloudSettings(host: HTMLElement) {
       for (const section of groups) {
         for (const control of section.controls) Object.assign(next, { [control.key]: control.value });
       }
+      if (layer === 'crown') {
+        next.crownEnterCurve = DEFAULT_CLOUD_SETTINGS.crownEnterCurve;
+        next.crownExitCurve = DEFAULT_CLOUD_SETTINGS.crownExitCurve;
+        layoutRequests++;
+      }
       apply(next);
-      if (layer === 'crown') layoutRequests++;
     }));
     group.fields.append(actions);
     root.fields.append(group.panel);
@@ -221,6 +234,7 @@ export function mountCloudSettings(host: HTMLElement) {
   sync();
 
   return {
+    apply(value: unknown) { apply(value); },
     get value(): CloudSettings { return current; },
     get revision() { return revision; },
     get layoutRequests() { return layoutRequests; },

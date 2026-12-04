@@ -3,6 +3,7 @@ import {
   PlaneGeometry, RawShaderMaterial, Scene, Vector2, Vector3, Vector4, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import type { CloudPanel } from './panel';
+import { stepCrown } from './easing';
 import { fogZones } from './settings';
 import { cloudComposite, cloudVertex, crownFragment, fogFragment } from './shaders';
 
@@ -81,7 +82,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
     uHighlight: crownPalette[0], uShadow: crownPalette[1], uProgress: 0, uSeed: 275,
     uTravel: .25, uReach: 1, uHeight: 1, uThickness: 1, uClumpSize: 1, uSwells: 1,
     uDensity: 0, uDetail: 1, uSoftness: 1, uLight: 1, uShadowDepth: 1, uClearCenter: 0,
-    uSamples: 24, uLightSamples: 2,
+    uSamples: 24, uLightSamples: 2, uRoundedVignette: false,
   });
   const compositeUniforms = uniformsOf({ uVolume: target.texture, uOpacity: 0, uTimeTint: timeTint });
   const fog = pass(fogFragment, fogUniforms, true);
@@ -96,7 +97,6 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   let oldSeed = seed;
   let oldVariation = panel.value.crownVariation;
   let progress = 0;
-  let velocity = 0;
   let volumeKey = '';
   let lastViewKey = '';
   let lastDraw = -Infinity;
@@ -129,7 +129,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
       uClumpSize: pct(s.crownClumpSize), uSwells: pct(s.crownSwells), uDensity: pct(s.crownDensity),
       uDetail: pct(s.crownDetail), uSoftness: pct(s.crownSoftness), uLight: pct(s.crownLight),
       uShadowDepth: pct(s.crownShadowDepth), uClearCenter: pct(s.crownClearCenter),
-      uSamples: s.crownSamples, uLightSamples: s.crownLightSamples,
+      uSamples: s.crownSamples, uLightSamples: s.crownLightSamples, uRoundedVignette: s.crownShape === 'vignette',
     });
     compositeUniforms.uOpacity.value = pct(s.crownOpacity);
     revision = panel.revision;
@@ -159,23 +159,12 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
     const goal = resample ? 0 : desired;
     if (reduceMotion) {
       progress = goal;
-      velocity = 0;
       return false;
     }
 
-    // Critically damped motion keeps its speed through a reversal.
-    const response = 6.66 / pct(goal > progress ? s.crownEnter : s.crownExit);
-    const distance = progress - goal;
-    const carry = velocity + response * distance;
-    const decay = Math.exp(-response * dt);
-    const next = goal + (distance + carry * dt) * decay;
-    velocity = (velocity - response * carry * dt) * decay;
-    progress = unit(next);
-    if (next <= 0 || next >= 1 || (Math.abs(progress - goal) < .001 && Math.abs(velocity) < .008)) {
-      velocity = 0;
-      if (Math.abs(progress - goal) < .001) progress = goal;
-    }
-    return Math.abs(progress - goal) > .003 || Math.abs(velocity) > .008;
+    const entering = goal > progress;
+    progress = stepCrown(progress, goal, dt, pct(entering ? s.crownEnter : s.crownExit), entering ? s.crownEnterCurve : s.crownExitCurve);
+    return Math.abs(progress - goal) > .003;
   }
 
   return {

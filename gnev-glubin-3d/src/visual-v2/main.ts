@@ -6,6 +6,7 @@ import {
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
+import { BoatMotion, readBoatInertia, wakeBasis } from './boat-motion';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
 import { mountStormSpriteSettings } from './storm-sprites/settings';
@@ -60,26 +61,26 @@ interface WakeSetting {
 
 type WakeSettings = Record<(typeof WAKE_LAYERS)[number]['id'], WakeSetting>;
 
-function readWakeSettings(): WakeSettings {
+function normalizeWakeSettings(saved?: Partial<WakeSettings> | null): WakeSettings {
   const defaults = Object.fromEntries(WAKE_LAYERS.map(layer => [layer.id, {
     enabled: true, scale: layer.scale, opacity: layer.opacity,
   }])) as WakeSettings;
-  try {
-    const saved = JSON.parse(localStorage.getItem(WAKE_SAVE_KEY) ?? 'null') as Partial<WakeSettings> | null;
-    if (!saved) return defaults;
-    for (const layer of WAKE_LAYERS) {
-      const value = saved[layer.id];
-      if (!value || typeof value !== 'object') continue;
-      defaults[layer.id] = {
-        enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
-        scale: Number.isFinite(value.scale) ? Math.min(220, Math.max(40, value.scale)) : layer.scale,
-        opacity: Number.isFinite(value.opacity) ? Math.min(100, Math.max(0, value.opacity)) : layer.opacity,
-      };
-    }
-  } catch {
-    return defaults;
+  if (!saved) return defaults;
+  for (const layer of WAKE_LAYERS) {
+    const value = saved[layer.id];
+    if (!value || typeof value !== 'object') continue;
+    defaults[layer.id] = {
+      enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
+      scale: Number.isFinite(value.scale) ? Math.min(220, Math.max(40, value.scale)) : layer.scale,
+      opacity: Number.isFinite(value.opacity) ? Math.min(100, Math.max(0, value.opacity)) : layer.opacity,
+    };
   }
   return defaults;
+}
+
+function readWakeSettings(): WakeSettings {
+  try { return normalizeWakeSettings(JSON.parse(localStorage.getItem(WAKE_SAVE_KEY) ?? 'null')); }
+  catch { return normalizeWakeSettings(); }
 }
 
 function persistWakeSettings(value: WakeSettings) {
@@ -255,7 +256,9 @@ async function makeWakeLayers(waterMask: Texture) {
           vec3 mask = texture2D(u_mask, vec2(v_mapUv.x, 1.0 - v_mapUv.y)).rgb;
           float dry = smoothstep(0.025, 0.79, mask.b);
           float onWater = 1.0 - dry;
-          float alpha = sprite.a * u_opacity * u_motion * onWater;
+          // Do not allow antialiasing or a stray atlas pixel beyond the hull socket.
+          float sternCut = 1.0 - smoothstep(${((WAKE_STERN_X - 1) / WAKE_FRAME_WIDTH).toFixed(5)}, ${(WAKE_STERN_X / WAKE_FRAME_WIDTH).toFixed(5)}, v_spriteUv.x);
+          float alpha = sprite.a * u_opacity * u_motion * onWater * sternCut;
           if (alpha < 0.003) discard;
           gl_FragColor = vec4(sprite.rgb * u_light, alpha);
           #include <tonemapping_fragment>
@@ -267,7 +270,11 @@ async function makeWakeLayers(waterMask: Texture) {
       depthWrite: false,
       toneMapped: false,
     });
-    const mesh = new Mesh(new PlaneGeometry(WAKE_FRAME_WIDTH, WAKE_FRAME_HEIGHT), material);
+    // Position the atlas attachment pixel at the local origin, not its center.
+    const geometry = new PlaneGeometry(WAKE_FRAME_WIDTH, WAKE_FRAME_HEIGHT)
+      .translate(WAKE_FRAME_WIDTH / 2 - WAKE_STERN_X, 0, 0);
+    const mesh = new Mesh(geometry, material);
+    mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 0;
     scene.add(mesh);
     return { ...layer, mesh, material };
@@ -371,12 +378,37 @@ window.addEventListener('keydown', event => {
   }
 });
 for (const input of settings.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
-  if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-')) continue;
+  if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-') || input.id.startsWith('boat-')) continue;
   const output = element<HTMLOutputElement>(`${input.id}-value`);
   input.addEventListener('input', () => { output.value = `${input.value}%`; });
 }
 let wakeSettings = readWakeSettings();
-registerSettingsSection('wake', () => wakeSettings);
+registerSettingsSection('wake', () => wakeSettings, value => {
+  wakeSettings = normalizeWakeSettings(value);
+  renderWakeSettings();
+  persistWakeSettings(wakeSettings);
+});
+const inertiaKey = 'gd.visual-v2.boat-inertia.v1';
+const inertiaInputs = [['boat-acceleration','accelerationMs'], ['boat-braking','brakingMs']] as const;
+let boatInertia = readBoatInertia(null);
+try { boatInertia = readBoatInertia(JSON.parse(localStorage.getItem(inertiaKey) ?? 'null')); } catch { /* Optional storage. */ }
+function syncBoatInertia() {
+  for (const [id, key] of inertiaInputs) {
+    element<HTMLInputElement>(id).value = String(boatInertia[key]);
+    element<HTMLOutputElement>(id + '-value').value = boatInertia[key] + ' мс';
+  }
+}
+function applyBoatInertia(raw: unknown) {
+  boatInertia = readBoatInertia(raw);
+  syncBoatInertia();
+  try { localStorage.setItem(inertiaKey, JSON.stringify(boatInertia)); } catch { /* Optional storage. */ }
+}
+syncBoatInertia();
+for (const [id,key] of inertiaInputs) {
+  const input = element<HTMLInputElement>(id);
+  input.addEventListener('input', () => applyBoatInertia({ ...boatInertia, [key]: input.valueAsNumber }));
+}
+registerSettingsSection('boatInertia', () => boatInertia, applyBoatInertia);
 function renderWakeSettings() {
   for (const layer of WAKE_LAYERS) {
     const value = wakeSettings[layer.id];
@@ -443,7 +475,7 @@ async function start() {
   const mapView = new MapView(WIDTH, HEIGHT);
   const cloudPanel = mountCloudSettings(element('cloud-settings'));
   const clouds = createCloudPass(renderer, cloudPanel);
-  registerSettingsSection('clouds', () => cloudPanel.value);
+  registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
   const waterView = new Vector4();
   const cloudShadows = createCloudShadows();
   const cloudEnabled = element<HTMLInputElement>('cloud-shadows-enabled');
@@ -575,6 +607,7 @@ async function start() {
   const collisionOverlay = prepareCollisionOverlay(coast, obstacles);
   let boatScale = sizeInput.valueAsNumber / 100;
   let navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z);
+  const boatMotion = new BoatMotion();
   let previousWakePosition = { ...navigation.position };
 
   const boatScene = new Scene();
@@ -649,7 +682,12 @@ async function start() {
   let ease = { ...DEFAULT_CAMERA_EASE };
   try { ease = readCameraEase(JSON.parse(localStorage.getItem(easeKey) || 'null')); }
   catch { /* Defaults also work when storage is disabled or corrupt. */ }
-  registerSettingsSection('cameraEasing', () => ({ ...ease }));
+  registerSettingsSection('cameraEasing', () => ({ ...ease }), value => {
+    ease = readCameraEase(value);
+    syncEaseUI();
+    persistEase();
+    if (!ease.enabled || ease.delay === 0 || reducedMotion.matches) applyGoalImmediately();
+  });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   easeEnabled.checked = ease.enabled;
   const useCrownInput = element<HTMLInputElement>('camera-ease-use-crown');
@@ -802,6 +840,7 @@ async function start() {
     sizeStatus.hidden = true;
     rejected = undefined;
     wakeMotion = 0;
+    boatMotion.reset();
     previousWakePosition = { ...navigation.position };
   });
   element('reset-wake').addEventListener('click', () => {
@@ -864,7 +903,7 @@ async function start() {
       direction.x += directions[key].x;
       direction.y += directions[key].y;
     }
-    navigation.update(dt, BOAT_SPEED * speedInput.valueAsNumber / 100,
+    boatMotion.update(navigation, dt, BOAT_SPEED * speedInput.valueAsNumber / 100, boatInertia,
       direction.x || direction.y ? direction : undefined);
 
     const { x, y } = navigation.position;
@@ -875,22 +914,6 @@ async function start() {
     const targetWakeMotion = Math.min(1, Math.max(0, forwardSpeed / 65));
     const wakeResponse = targetWakeMotion > wakeMotion ? .12 : .4;
     wakeMotion += (targetWakeMotion - wakeMotion) * (1 - Math.exp(-dt / wakeResponse));
-    for (const layer of wakes.layers) {
-      const state = wakeSettings[layer.id];
-      layer.material.uniforms.u_opacity.value = state.enabled ? state.opacity / 100 : 0;
-      layer.material.uniforms.u_motion.value = wakeMotion;
-      layer.material.uniforms.u_frame.value = reducedMotion.matches
-        ? layer.frame
-        : (layer.frame + Math.floor(time * WAKE_FRAME_RATE)) % WAKE_ATLAS_FRAMES;
-      const worldPerPixel = BOAT_LENGTH * 1.6 / WAKE_FRAME_WIDTH * boatScale * state.scale / 100;
-      const sternX = x - Math.cos(navigation.heading) * 30 * boatScale;
-      const sternY = y - Math.sin(navigation.heading) * 30 * boatScale;
-      const centerX = sternX + Math.cos(navigation.heading) * (WAKE_STERN_X - WAKE_FRAME_WIDTH / 2) * worldPerPixel;
-      const centerY = sternY + Math.sin(navigation.heading) * (WAKE_STERN_X - WAKE_FRAME_WIDTH / 2) * worldPerPixel;
-      layer.mesh.scale.setScalar(state.scale / 100 * boatScale);
-      layer.mesh.position.set(centerX, HEIGHT - centerY, 1);
-      layer.mesh.rotation.z = -navigation.heading;
-    }
     const projectedHeight = Math.cos(ELEVATION);
     const bob = Math.sin(time * 2.6) * 1.5 * boatScale;
     const heading = navigation.heading;
@@ -898,6 +921,20 @@ async function start() {
     boat.position.set(x - WIDTH / 2, bob, (y - HEIGHT / 2 + bob * projectedHeight) / PROJECT_Z);
     boat.rotation.set(Math.sin(time * 1.8) * .014, bowAngle, Math.cos(time * 2.15) * .024, 'YXZ');
     boat.scale.setScalar(boatScale);
+    boat.updateMatrix();
+    const stern = wakeBasis(boat.matrix.elements, WIDTH, HEIGHT, PROJECT_Z, projectedHeight, BOAT_LENGTH / 2);
+    for (const layer of wakes.layers) {
+      const state = wakeSettings[layer.id];
+      layer.material.uniforms.u_opacity.value = state.enabled ? state.opacity / 100 : 0;
+      layer.material.uniforms.u_motion.value = wakeMotion;
+      layer.material.uniforms.u_frame.value = reducedMotion.matches
+        ? layer.frame
+        : (layer.frame + Math.floor(time * WAKE_FRAME_RATE)) % WAKE_ATLAS_FRAMES;
+      const k = BOAT_LENGTH * 1.6 / WAKE_FRAME_WIDTH * state.scale / 100;
+      layer.mesh.matrix.set(stern.xx*k, stern.yx*k, 0, stern.x,
+        stern.xy*k, stern.yy*k, 0, stern.y, 0, 0, 1, 1, 0, 0, 0, 1);
+      layer.mesh.matrixWorldNeedsUpdate = true;
+    }
 
     const { left, top, width, height } = mapView;
     const viewKey = `${left},${top},${width},${height}`;
@@ -909,7 +946,12 @@ async function start() {
     }
     const faunaView: [number, number, number, number] = [left, top, width, height];
     if (fauna) {
-      const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches);
+      const weather = stormPanel.values;
+      const activeWeather = stormWeight(blend) > .001 && (
+        [weather.downpour, weather.silver, weather.waves, weather.glass].some(v => v.enabled && v.strength > 0) ||
+        [weather.bolt, weather.distant].some(v => v.enabled && v.brightness > 0) ||
+        !!stormSprites && stormSpriteSettings.values.enabled && stormSpriteSettings.values.strength > 0);
+      const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches, activeWeather);
       water.setFauna(visible ? fauna.texture : null, fauna.refraction, fauna.waterTint);
     }
     const fromDarkness = fishingSpotDarkness[blend.from];

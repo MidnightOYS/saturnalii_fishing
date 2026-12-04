@@ -178,20 +178,29 @@ vec2 toTextureUv(vec2 mapUv) {
   return vec2(mapUv.x, 1.0 - mapUv.y);
 }
 
-// Keep the location's painted brush clusters and underwater bronze stationary
-// on average. This flow distorts only water and only by a few image pixels.
-vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float variant, float steady) {
+// G marks painted objects seen *through* the water (not opaque obstacles).
+// Bend the art sampling coordinates, not just its tint. Shorter crossing waves on
+// those objects make ribs, oars and facial details flex rather than slide as one.
+vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float variant, float submerged) {
   vec2 wavePoint = uv * vec2(38.0, 58.0) / u_waveScale;
   float primary = wavePoint.x * .69 + wavePoint.y * 1.17 - t * 1.65;
   float crosswave = wavePoint.x * 1.27 - wavePoint.y * .67 + t * 1.21;
   vec2 wave = vec2(sin(primary), .42 * cos(crosswave))
             + vec2(.36 * cos(crosswave * .79), .21 * sin(primary * 1.80));
-  vec2 statueDelta = (uv - vec2(.717, .358)) / vec2(.10, .134);
-  float statue = 1.0 - smoothstep(.53, 1.26, length(statueDelta));
-  float mobility = smoothstep(2.0, 23.0, shore) * (1.0 - statue * .62) * (1.0 - steady);
-  vec2 bent = clamp(uv + wave * (.0021 + variant * .0025) * mobility * u_distortion, 0.0, 1.0);
-  vec3 displacedMask = texture2D(u_coast, toTextureUv(bent)).rgb;
-  bent = mix(bent, uv, smoothstep(.02, .28, max(displacedMask.g, displacedMask.b)));
+  vec2 surfaceShift = wave * (.0021 + variant * .0025);
+  vec2 mapSize = vec2(2048.0, 1152.0);
+  vec2 p = uv * mapSize / u_waveScale;
+  float a = dot(p, vec2(.047, .093)) - t * 1.56;
+  float b = dot(p, vec2(-.063, .038)) + t * 1.12;
+  vec2 detailShift = vec2(sin(a + .48 * sin(b)) + .35 * sin(b),
+                          .55 * cos(b + .29 * sin(a))) * (2.15 + 1.25 * variant) / mapSize;
+  float mobility = smoothstep(0.5, 13.0, shore) * (1.0 - dry);
+  vec2 shift = mix(surfaceShift, detailShift, submerged) * mobility * u_distortion;
+  vec2 bent = clamp(uv + shift, 0.0, 1.0);
+  // Only solid silhouettes reject a displaced sample. Checking G here used
+  // to pin both the wreck and face to their original, undistorted UVs.
+  float displacedDry = texture2D(u_coast, toTextureUv(bent)).b;
+  bent = mix(bent, uv, smoothstep(.015, .24, displacedDry));
   vec3 painted = phaseArt(toTextureUv(bent)).rgb;
 
   // Baked shoreline highlights fade with the same control as the live wash.
@@ -202,10 +211,10 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   float removeFoam = bakedFoam * (.20 + .78 * (1.0 - min(u_foam, 1.0)));
   painted = mix(painted, water, removeFoam);
 
-  float loosePaint = (.075 + .15 * variant) * (1.0 - statue * .84) * (1.0 - steady * .94);
+  float loosePaint = (.075 + .15 * variant) * mix(1.0, .55, submerged);
   vec3 layered = mix(painted, water, loosePaint * (1.0 - bakedFoam * .52));
   float waveGlint = smoothstep(.31, .72, painted.g) * (.5 + .5 * sin(primary + .35 * cos(crosswave)));
-  layered += u_glints * vec3(.018, .11, .088) * u_timeFoam * waveGlint * (.28 + variant * .72) * (1.0 - statue * .35) * (1.0 - steady * .80);
+  layered += u_glints * vec3(.018, .11, .088) * u_timeFoam * waveGlint * (.28 + variant * .72) * mix(1.0, .76, submerged);
   return layered;
 }
 
@@ -214,7 +223,7 @@ ${fishingSpotComposite}
 
 void main() {
   vec2 uv = v_mapUv;
-  // R stores square-root encoded shore distance. G steadies submerged paint.
+  // R stores square-root encoded shore distance. G identifies submerged artwork.
   // B preserves painted surfaces above the water.
   vec3 mask = texture2D(u_coast, toTextureUv(uv)).rgb;
   float dry = smoothstep(.025, .79, mask.b);

@@ -97,28 +97,27 @@ void main() {
   float shore = mask.r * mask.r * 128.0;
   if (mask.b > 0.15) discard;
 
-  float clearWater = 1.0 - smoothstep(.015, .12, mask.g) * .91;
   float waterMask = 1.0 - smoothstep(.025, .15, mask.b);
   vec4 result = vec4(0.0);
   if (u_surf > .001) {
     if (u_openWater) {
       vec2 waves = rollingSwell(p, u_waveTime);
       float trough = waves.y * smoothstep(8.0, 72.0, shore);
-      result = over(result, vec3(.022, .052, .10), trough * .38 * u_surf * clearWater);
-      result = over(result, vec3(.13, .39, .55), waves.y * .22 * u_surf * clearWater);
-      result = over(result, vec3(.73, .90, .98), waves.x * .85 * u_surf * clearWater);
+      result = over(result, vec3(.022, .052, .10), trough * .38 * u_surf);
+      result = over(result, vec3(.13, .39, .55), waves.y * .22 * u_surf);
+      result = over(result, vec3(.73, .90, .98), waves.x * .85 * u_surf);
     }
     vec3 foam = rollingFoam(p, shore, u_waveTime);
-    result = over(result, vec3(.28, .54, .69), foam.x * .58 * u_surf * u_foam * clearWater);
-    result = over(result, vec3(.66, .84, .93), foam.y * .91 * u_surf * u_foam * clearWater);
+    result = over(result, vec3(.28, .54, .69), foam.x * .58 * u_surf * u_foam);
+    result = over(result, vec3(.66, .84, .93), foam.y * .91 * u_surf * u_foam);
   }
   if (u_rain.x > .001) {
     float splash = rainRipples(p, u_rainTime, 25.0);
-    result = over(result, vec3(.60, .82, .91), splash * .46 * u_rain.x * clearWater);
+    result = over(result, vec3(.60, .82, .91), splash * .46 * u_rain.x);
   }
   if (u_rain.y > .001) {
     float splash = rainRipples(p + vec2(12.7, 32.5), u_rainTime * 1.12, 20.0);
-    result = over(result, vec3(.62, .83, .91), splash * .46 * u_rain.y * clearWater);
+    result = over(result, vec3(.62, .83, .91), splash * .46 * u_rain.y);
   }
   gl_FragColor = vec4(result.rgb, result.a * waterMask);
 }
