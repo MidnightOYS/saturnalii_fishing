@@ -33,6 +33,11 @@ export function mountCloudSettings(host: HTMLElement) {
   function sync() {
     for (const [key, { control, input, output }] of elements) {
       const value = current[key];
+      // A fixed layout seed is ignored whenever a new random crown is requested.
+      if (key === 'crownSeed') input.disabled = current.crownVariation;
+      if (key === 'crownHideZoom' && input instanceof HTMLInputElement) {
+        input.min = String(current.crownFullZoom + 1);
+      }
       if (control.kind === 'toggle' && input instanceof HTMLInputElement) {
         input.checked = value === true;
       } else {
@@ -160,7 +165,7 @@ export function mountCloudSettings(host: HTMLElement) {
     }));
   }
   files.append(
-    button('Экспорт JSON', () => {
+    button('Экспорт облаков в JSON', () => {
       const text = JSON.stringify({ schema: 1, settings: current }, null, 2);
       const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'application/json' }));
       const anchor = document.createElement('a');
@@ -169,8 +174,8 @@ export function mountCloudSettings(host: HTMLElement) {
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }),
-    button('Импорт JSON', () => file.click()),
-    button('Сбросить всё', () => {
+    button('Импорт пресета облаков', () => file.click()),
+    button('Сбросить облака', () => {
       apply(DEFAULT_CLOUD_SETTINGS);
       layoutRequests++;
     }),
@@ -181,6 +186,11 @@ export function mountCloudSettings(host: HTMLElement) {
     const groups = cloudGroups.filter(item => item.layer === layer);
     for (const [index, section] of groups.entries()) {
       const block = details(section.title, index === 0);
+      if (section.controls.some(control => control.key === 'crownHideZoom')) {
+        const note = document.createElement('p'); note.className = 'ss-help';
+        note.textContent = 'При приближении венец уходит между двумя порогами. Порог исчезновения должен быть выше порога полного венца минимум на 1%. Для постоянного рисунка отключите случайный вариант.';
+        block.fields.append(note);
+      }
       for (const control of section.controls) makeInput(control, block.fields);
       group.fields.append(block.panel);
     }

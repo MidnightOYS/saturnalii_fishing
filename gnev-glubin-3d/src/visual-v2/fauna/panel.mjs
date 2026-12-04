@@ -124,6 +124,8 @@ export function mountFaunaPanel(host, {initial = loadFaunaSettings(), onChange, 
   function refresh() {
     for (const {input, path, output, unit} of fields) {
       const current = path.reduce((value, key) => value[key], config);
+      // In overlap mode the placement algorithm never reads group separation.
+      if (path[0] === 'global' && path[1] === 'separation') input.disabled = config.global.mix === 'overlap';
       if (input.type === 'checkbox') input.checked = current;
       else input.value = String(current);
       if (output) output.value = current.toLocaleString('ru-RU', {maximumFractionDigits: 2}) + unit;
@@ -152,6 +154,7 @@ export function mountFaunaPanel(host, {initial = loadFaunaSettings(), onChange, 
   const general = details('Общий микс', expandGeneral);
   select(general, 'Готовые пресеты', [['', 'Выбрать пресет…'], ...PRESETS], ['preset'], preset);
   select(general, 'Распределение по карте', MIX_MODES, ['global', 'mix']);
+  general.append(element('p','При свободном смешивании группы не учитывают дистанцию друг до друга.','ss-help'));
   for (const field of GLOBAL_FIELDS) buildField(general, ['global', field[0]], field);
   buildField(general, ['global', 'guides'], ['guides', 'Показать маршруты']);
   menu.append(general);
@@ -197,17 +200,17 @@ export function mountFaunaPanel(host, {initial = loadFaunaSettings(), onChange, 
     }
   });
   actions.append(
-    button('Перезапустить', () => {
+    button('Расставить группы заново', () => {
       onRestart?.();
       message.textContent = 'Группы расставлены заново.';
     }),
-    button('Сбросить', () => {
+    button('Сбросить настройки фауны', () => {
       commit(preset('balanced'));
       onRestart?.();
       message.textContent = 'Восстановлен исходный микс.';
     }),
-    button('Выгрузить JSON', exportConfig),
-    button('Загрузить JSON', () => file.click()),
+    button('Экспорт фауны в JSON', exportConfig),
+    button('Импорт пресета фауны', () => file.click()),
   );
   menu.append(actions, file, message);
   host.replaceChildren(menu);

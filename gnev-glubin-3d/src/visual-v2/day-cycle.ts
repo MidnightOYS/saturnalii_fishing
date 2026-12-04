@@ -1,3 +1,5 @@
+import { registerSettingsSection } from './settings-export';
+
 const SAVE_KEY = 'gnev-glubin-visual-v2-day-cycle';
 export const phases = ['day', 'evening', 'night'] as const;
 export type Phase = typeof phases[number];
@@ -37,6 +39,9 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
   let playing = true;
   let ready = false;
   let rate = 1;
+  registerSettingsSection('dayCycle', () => ({
+    durationsSeconds: { ...durations }, playing, rate, elapsedSeconds: Number(elapsed.toFixed(3)), phase: current(),
+  }));
 
   function total() { return durations.day + durations.evening + durations.night; }
   function offset(phase: Phase) {

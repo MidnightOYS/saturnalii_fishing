@@ -99,6 +99,12 @@ export function initStudioSettings(form: HTMLFormElement) {
       if(update && update.last!==update.input.value) {update.last=update.input.value;update.sync();}
     }
   });
+  const bindings = new WeakMap<HTMLInputElement,() => void>();
+  const availability = new MutationObserver(records => {
+    for (const {target} of records) {
+      bindings.get(target as HTMLInputElement)?.();
+    }
+  });
   function exactControl(input:HTMLInputElement, output:HTMLOutputElement, label:HTMLElement, unitText = '%', divisor = 1) {
     // 21st.dev / Origin UI Slider with Input (MIT): native range with a paired
     // exact value. Edits commit through the original input, not a second store.
@@ -107,13 +113,20 @@ export function initStudioSettings(form: HTMLFormElement) {
     exact.type='text'; exact.inputMode='decimal'; exact.autocomplete='off'; exact.spellcheck=false;
     const title = label.querySelector('label')?.textContent || input.id;
     exact.setAttribute('aria-label',title+': точное значение'+(unitText==='%'?', в процентах':unitText?' ('+unitText+')':''));
-    exact.title='Точное значение: '+ Number(input.min)/divisor+'–'+Number(input.max)/divisor+unitText;
+    const updateBounds=() => {
+      exact.disabled=input.disabled;
+      exact.title='Точное значение: '+ Number(input.min)/divisor+'–'+Number(input.max)/divisor+unitText;
+    };
     const unit=el('span','ss-unit',unitText); unit.setAttribute('aria-hidden','true');
     wrap.append(exact,unit); label.append(wrap); output.classList.add('ss-output');
     const width=Math.max(String(Number(input.min)/divisor).length,String(Number(input.max)/divisor).length,input.step.includes('.') || divisor!==1 ? 4 : 2);
     exact.style.width = width + '.25ch';
+    updateBounds();
+    bindings.set(input,updateBounds);
+    availability.observe(input,{attributes:true,attributeFilter:['disabled','min','max']});
+    let edited=false;
     const sync=(force = false) => {
-      if(force || document.activeElement!==exact) {
+      if(force || !edited || document.activeElement!==exact) {
         const value = Number((input.valueAsNumber/divisor).toFixed(4)).toLocaleString('ru-RU',{useGrouping:false,maximumFractionDigits:4});
         if(exact.value!==value) exact.value=value;
       }
@@ -125,7 +138,9 @@ export function initStudioSettings(form: HTMLFormElement) {
     function commit() {
       const value=exact.value.trim().replace(',','.');
       const number=Number(value)*divisor;
-      if (value !== '' && Number.isFinite(number) && number !== input.valueAsNumber) {
+      const apply=edited && !input.matches(':disabled');
+      edited=false;
+      if (apply && value !== '' && Number.isFinite(number) && number !== input.valueAsNumber) {
         const previous = input.value;
         // The native range sanitizes/clamps to min, max and step.
         input.value=String(number);
@@ -137,11 +152,11 @@ export function initStudioSettings(form: HTMLFormElement) {
       sync(true);
     }
     exact.addEventListener('focus',() => exact.select());
-    exact.addEventListener('input',e=>e.stopPropagation());
+    exact.addEventListener('input',e=>{edited=true; e.stopPropagation();});
     exact.addEventListener('change',e=>e.stopPropagation());
     exact.addEventListener('keydown',e => {
       if (e.key==='Enter') {e.preventDefault();e.stopPropagation();exact.blur();}
-      if (e.key==='Escape') {e.preventDefault();e.stopPropagation();sync(true);exact.blur();}
+      if (e.key==='Escape') {e.preventDefault();e.stopPropagation();edited=false;sync(true);exact.blur();}
     });
     exact.addEventListener('blur',commit);
     input.addEventListener('input',()=>sync());
@@ -166,7 +181,6 @@ export function initStudioSettings(form: HTMLFormElement) {
         if(files && presets){
           const head=el('p','ss-preset-label','Быстрые пресеты');fields.prepend(head,presets);
           const more=details(fields,'Файлы и сброс'); more.append(files);
-          for(const btn of files.querySelectorAll('button')) if(btn.textContent==='Сбросить всё')btn.textContent='Сбросить облака';
         }
       }
       for(const input of host.querySelectorAll<HTMLInputElement>('input[type=range]')) {
@@ -196,15 +210,25 @@ export function initStudioSettings(form: HTMLFormElement) {
   const cameraBasic = group(camera,'Камера');
   range(cameraBasic,'map-zoom',true);
   action(cameraBasic,'reset-view');
-  const lens = group(camera,'Виньетка'); range(lens,'vignette-strength'); color(lens,'vignette-color');
+  const zoomHelp = el('p','ss-help'); zoomHelp.id = 'camera-ease-hint'; cameraBasic.append(zoomHelp);
+  attachCheckbox(cameraBasic,'camera-ease-enabled');
+  range(cameraBasic,'camera-ease-delay',false,'мс');
+  range(cameraBasic,'camera-ease-release-duration',false,'мс');
+  range(cameraBasic,'camera-ease-resistance');
+  range(cameraBasic,'camera-ease-close-start');
+  range(cameraBasic,'camera-ease-close-release');
+  attachCheckbox(cameraBasic,'camera-ease-use-crown');
+  range(cameraBasic,'camera-ease-open-start');
+  action(cameraBasic,'camera-ease-reset');
+  const lens = group(camera,'Виньетка','При интенсивности 0% края карты не затемняются.'); range(lens,'vignette-strength'); color(lens,'vignette-color');
   const lensMore = details(lens,'Форма и положение'); ['area','softness','x','y'].forEach(k => range(lensMore,'vignette-'+k));
   const overlays = details(camera,'Отладка','Служебные слои поверх игровой карты.'); attachCheckbox(overlays,'debug');
-  const flow = group(waves,'Поверхность'); captionedChoice(flow,'water');
+  const flow = group(waves,'Поверхность','При интенсивности 0% остаётся рисунок карты. Скорость 0% останавливает движение шейдера, не скрывая его.'); captionedChoice(flow,'water');
   ['water-strength','water-speed','wave-scale'].forEach(k => range(flow,k));
   const optic = details(flow,'Свет и искажения'); range(optic,'distortion'); range(optic,'glints');
-  const coast=group(waves,'Береговая пена'); range(coast,'foam'); range(coast,'foam-width'); color(coast,'foam-color');
+  const coast=group(waves,'Береговая пена','Цвет и ширина полосы базового шейдера. Пена исчезает вместе с ним.'); range(coast,'foam'); range(coast,'foam-width'); color(coast,'foam-color');
   const hull = group(vessel,'Лодка'); range(hull,'speed'); range(hull,'size'); hull.append(origin('size-status')); action(hull,'reset-boat');
-  const trail=group(vessel,'След лодки');
+  const trail=group(vessel,'След лодки','Слои видны, когда лодка движется вперёд. Можно включить несколько сразу.');
   for(const key of ['glide','foam','oars']) {
     const c=origin('wake-'+key+'-enabled'), originalLayer=c.closest<HTMLElement>('.wake-layer')!;
     const slot=el('div','ss-layer');
@@ -213,17 +237,26 @@ export function initStudioSettings(form: HTMLFormElement) {
     range(more,'wake-'+key+'-scale'); range(more,'wake-'+key+'-opacity');
   }
   action(trail,'reset-wake');
-  const pods = group(life,'Подводная фауна','Настрой общий микс или открой нужную группу.');
+  const pods = group(life,'Подводная фауна','Общие лимит и плотность действуют на все виды. В каждом виде можно отдельно задать частоту, количество и зоны появления.');
   pods.append(origin('fauna-settings'));
   decoratePluginControls(origin('fauna-settings'));
 
   // Existing or future custom fieldsets keep their original elements, IDs and listeners.
   const owned = new Set([boat, water, wake, vignette, fauna]);
+  const stormField = find<HTMLFieldSetElement>('storm-sprites-settings');
+  const stormWaves = group(waves,'Спрайтовые волны','Ночью заменяют процедурные волны на открытой воде. При силе 0% волны здесь исчезают; береговая пена и дождь настраиваются отдельно в разделе «Шторм».');
+  attachCheckbox(stormWaves,'storm-sprites-enabled');
+  captionedChoice(stormWaves,'storm-sprites-mode');
+  range(stormWaves,'storm-sprites-strength');
+  range(stormWaves,'storm-sprites-speed');
+  stormWaves.append(origin('storm-sprites-status'));
+  action(stormWaves,'storm-sprites-reset');
+  owned.add(stormField);
   const cycleField = find<HTMLFieldSetElement>('day-cycle-settings');
   const cycle = tab('day-cycle','Время суток');
-  const cycleControls = group(cycle,'Ход суток');
+  const cycleControls = group(cycle,'Ход суток','Выбор фазы или промотка ставят время на паузу. Чтобы снова запустить часы, нажмите «Продолжить».');
   cycleControls.append(...Array.from(cycleField.children).filter(node => !node.matches('legend,.day-cycle-duration')));
-  const cycleDuration = group(cycle,'Длительность фаз');
+  const cycleDuration = group(cycle,'Длительность фаз','Секунды при скорости ×1. Ускорение меняет ход часов, а не сохранённую длительность.');
   for (const phase of ['day','evening','night']) range(cycleDuration,'day-cycle-'+phase,false,'с');
   owned.add(cycleField);
   const shadowField = allIds.get('cloud-shadows-enabled')?.closest('fieldset');
@@ -236,7 +269,7 @@ export function initStudioSettings(form: HTMLFormElement) {
       decoratePluginControls(cloudsRoot);
     }
     if(shadowField){
-      const shadow=group(clouds,'Тени облаков','Движущийся рисунок тени на карте.');
+      const shadow=group(clouds,'Тени облаков','Отдельный слой теней: работает и без дымки или венца. Вечером тени слабее, ночью едва заметны.');
       attachCheckbox(shadow,'cloud-shadows-enabled');
       for(const input of Array.from(shadowField.querySelectorAll<HTMLInputElement>('input[type=range]'))) {
         if(allIds.has(input.id+'-value'))range(shadow,input.id);
@@ -253,10 +286,14 @@ export function initStudioSettings(form: HTMLFormElement) {
   keep.forEach((node,i) => {
     const title = node.querySelector(':scope > legend')?.textContent?.trim() || 'Дополнительно';
     tab('extra-'+i,title).append(node);
+    if (node.id === 'storm-settings') decoratePluginControls(node);
   });
   let otherIndex = keep.length;
   function preserveRoot(node:HTMLElement) {
-    if(node.id==='cloud-settings'){
+    if(node.id==='fish-settings'){
+      tab('fishing-spots','Рыбные места').append(node);
+      decoratePluginControls(node);
+    } else if(node.id==='cloud-settings'){
       const clouds=tab('cloud','Облака');
       group(clouds,'Облака','Дымка на карте и объёмный венец по краям.').append(node);
       decoratePluginControls(node);

@@ -5,6 +5,7 @@ import type { Point } from './navigation';
 import type { MapView } from './map-view';
 
 import { studioIcon as ic } from './studio-icons';
+import { registerSettingsSection } from './settings-export';
 
 const DB_NAME = 'gnev-glubin-vegetation';
 const DB_VERSION = 1;
@@ -157,6 +158,10 @@ export class VegetationEditor {
     });
     this.map.addEventListener('pointerleave', () => { this.cursorPreview.hidden = true; });
     this.buildPanel(); this.installInput();
+    registerSettingsSection('spriteEditor', () => ({
+      tool: this.tool, brushRadius: this.brushRadius, brushDensity: this.brushDensity,
+      showPlants: !this.hidden,
+    }));
     void this.restore();
   }
 

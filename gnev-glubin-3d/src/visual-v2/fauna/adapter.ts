@@ -1,5 +1,6 @@
 import { CanvasTexture, LinearFilter, NoColorSpace } from 'three';
 import { createFaunaLayer } from './layer.mjs';
+import { registerSettingsSection } from '../settings-export';
 import { loadFaunaSettings, mountFaunaPanel } from './panel.mjs';
 
 type View = [number, number, number, number];
@@ -12,6 +13,9 @@ function readImage(url: URL) {
 }
 
 export async function createVisualFauna(assetRoot: URL, host: HTMLElement) {
+  // Even if atlas loading fails, the normalized settings are available for the file.
+  let config = loadFaunaSettings();
+  registerSettingsSection('fauna', () => config);
   const root = new URL('fauna/', assetRoot);
   const response = await fetch(new URL('fauna.json', root));
   if (!response.ok) throw new Error(`Манифест фауны HTTP ${response.status}`);
@@ -29,7 +33,6 @@ export async function createVisualFauna(assetRoot: URL, host: HTMLElement) {
   texture.minFilter = LinearFilter;
   texture.magFilter = LinearFilter;
 
-  let config = loadFaunaSettings();
   const layer = createFaunaLayer(manifest, sprites, mask, context, config);
   let timeSinceDraw = 0;
   let previousRevision = -1;

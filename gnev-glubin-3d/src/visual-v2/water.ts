@@ -4,6 +4,8 @@ import {
 
 import { applyPhaseArt, phaseArtShader, phaseArtUniforms, type PhaseTextures } from './phase-art';
 import type { PhaseBlend } from './day-cycle';
+import { createFishingSpotLayer } from './fishing-spots/runtime';
+import { fishingSpotComposite, fishingSpotShader } from './fishing-spots/shader';
 
 export type WaterVariant = 0 | 1;
 
@@ -207,6 +209,9 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   return layered;
 }
 
+${fishingSpotShader}
+${fishingSpotComposite}
+
 void main() {
   vec2 uv = v_mapUv;
   // R stores square-root encoded shore distance. G steadies submerged paint.
@@ -225,7 +230,7 @@ void main() {
     painted = mix(painted, fauna.rgb, fauna.a);
   }
   if (dry >= .999 || u_strength <= 0.0) {
-    gl_FragColor = vec4(painted, 1.0);
+    gl_FragColor = vec4(applyFishingSpots(painted, uv, mask), 1.0);
     return;
   }
   float shore = mask.r * mask.r * 128.0;
@@ -235,7 +240,8 @@ void main() {
   color = compositeArt(color, uv, dry, shore, t, variant, mask.g);
   color = mix(color, fauna.rgb, fauna.a);
   color = washAtShore(color, uv, shore, t, variant);
-  gl_FragColor = vec4(mix(painted, color, u_strength * (1.0 - dry)), 1.0);
+  color = mix(painted, color, u_strength * (1.0 - dry));
+  gl_FragColor = vec4(applyFishingSpots(color, uv, mask), 1.0);
 }
 `;
 
@@ -244,7 +250,9 @@ export function createWater(art: Texture, coast: Texture) {
   art.colorSpace = NoColorSpace;
   coast.colorSpace = NoColorSpace;
 
+  const fishingSpots = createFishingSpotLayer();
   const uniforms = {
+    ...fishingSpots.uniforms,
     ...phaseArtUniforms(art),
     u_timeWater: { value: new Vector3(1, 1, 1) },
     u_timeFoam: { value: new Vector3(1, 1, 1) },
@@ -287,6 +295,8 @@ export function createWater(art: Texture, coast: Texture) {
   scene.add(mesh);
 
   return {
+    setFishingSpots: fishingSpots.setSpots,
+    updateFishingSpots: fishingSpots.update,
     setPhase(textures: PhaseTextures, blend: PhaseBlend) {
       applyPhaseArt(uniforms, textures, blend);
       const from = palette[blend.from], to = palette[blend.to];

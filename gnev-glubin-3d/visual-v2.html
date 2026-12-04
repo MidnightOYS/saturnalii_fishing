@@ -25,6 +25,52 @@
 
     <form id="settings" aria-label="Настройки гавани" hidden>
       <div id="cloud-settings"></div>
+      <section id="fish-settings" aria-label="Рыбные места">
+        <section class="ss-group">
+          <h3 class="ss-subhead">Режим</h3>
+          <label><input id="fish-enabled" type="checkbox" checked> Показывать свечение рыбных мест</label>
+          <div class="ss-choice" data-fish-when="on"><label for="fish-mode">Положение огонька</label><select id="fish-mode"><option value="edge">Светлячок по краю</option><option value="center">Огонёк в центре</option></select></div>
+          <label data-fish-when="on"><input id="fish-testSpots" type="checkbox"> Показать тестовые места</label>
+          <p id="fish-hint" class="ss-help" aria-live="polite"></p>
+        </section>
+        <section class="ss-group" data-fish-when="on">
+          <h3 class="ss-subhead">Сканирующая гребёнка</h3>
+          <p class="ss-help">Светлая полоса проходит по зоне в обоих режимах. При 0% она остаётся на месте.</p>
+          <div class="ss-field"><div class="range-label"><label for="fish-scanSpeed">Скорость прохода</label><output id="fish-scanSpeed-value" for="fish-scanSpeed">100%</output></div><input id="fish-scanSpeed" type="range" min="0" max="300" step="5" value="100"></div>
+          <label class="color-label">Гребёнка обычного места<input type="color" id="fish-normalColor" value="#9ccdd1"></label>
+          <label class="color-label">Гребёнка особого места<input type="color" id="fish-specialColor" value="#cdb6ff"></label>
+          <label class="color-label">Цвет огонька<input type="color" id="fish-lightColor" value="#ffb63d"></label>
+        </section>
+        <section class="ss-group" data-fish-when="center">
+          <h3 class="ss-subhead">Огонёк в центре</h3>
+          <div class="ss-field"><div class="range-label"><label for="fish-centerSize">Размер</label><output id="fish-centerSize-value" for="fish-centerSize">100%</output></div><input id="fish-centerSize" type="range" min="35" max="240" step="5" value="100"></div>
+          <div class="ss-field"><div class="range-label"><label for="fish-centerBrightness">Яркость</label><output id="fish-centerBrightness-value" for="fish-centerBrightness">100%</output></div><input id="fish-centerBrightness" type="range" min="0" max="250" step="5" value="100"></div>
+          <div class="ss-field"><div class="range-label"><label for="fish-centerPulse">Глубина пульсации</label><output id="fish-centerPulse-value" for="fish-centerPulse">100%</output></div><input id="fish-centerPulse" type="range" min="0" max="150" step="5" value="100"></div>
+          <div class="ss-field"><div class="range-label"><label for="fish-centerPulseRate">Скорость пульсации</label><output id="fish-centerPulseRate-value" for="fish-centerPulseRate">100%</output></div><input id="fish-centerPulseRate" type="range" min="0" max="300" step="5" value="100"></div>
+        </section>
+        <section class="ss-group" data-fish-when="edge">
+          <h3 class="ss-subhead">Светлячок по краю</h3>
+          <div class="ss-field"><div class="range-label"><label for="fish-edgeBrightness">Яркость</label><output id="fish-edgeBrightness-value" for="fish-edgeBrightness">100%</output></div><input id="fish-edgeBrightness" type="range" min="0" max="250" step="5" value="100"></div>
+          <div class="ss-field"><div class="range-label"><label for="fish-edgeContrast">Контраст ядра и следа</label><output id="fish-edgeContrast-value" for="fish-edgeContrast">100%</output></div><input id="fish-edgeContrast" type="range" min="50" max="200" step="5" value="100"></div>
+          <div class="ss-field"><div class="range-label"><label for="fish-edgeSpeed">Скорость по краю</label><output id="fish-edgeSpeed-value" for="fish-edgeSpeed">100%</output></div><input id="fish-edgeSpeed" type="range" min="0" max="300" step="5" value="100"></div>
+        </section>
+        <div class="ss-group"><button id="fish-reset" class="ss-action" type="button">Сбросить рыбные места</button></div>
+      </section>
+      <fieldset id="storm-sprites-settings">
+        <legend>Спрайтовые волны</legend>
+        <label class="checkbox"><input id="storm-sprites-enabled" type="checkbox" checked> Спрайтовые волны ночью</label>
+        <label for="storm-sprites-mode">Рисунок волн</label>
+        <select id="storm-sprites-mode">
+          <option value="swell">Тяжёлая зыбь</option>
+          <option value="breaker">Ломкий гребень</option>
+        </select>
+        <div class="range-label"><label for="storm-sprites-strength">Сила спрайтовых волн</label><output id="storm-sprites-strength-value" for="storm-sprites-strength">76%</output></div>
+        <input id="storm-sprites-strength" type="range" min="0" max="100" step="1" value="76">
+        <div class="range-label"><label for="storm-sprites-speed">Скорость спрайтовых волн</label><output id="storm-sprites-speed-value" for="storm-sprites-speed">100%</output></div>
+        <input id="storm-sprites-speed" type="range" min="25" max="175" step="5" value="100">
+        <p id="storm-sprites-status" role="status" hidden></p>
+        <button id="storm-sprites-reset" type="button">Сбросить спрайтовые волны</button>
+      </fieldset>
       <fieldset id="day-cycle-settings" disabled>
         <legend>Время суток</legend>
         <p id="day-cycle-status" role="status">Загружаем вечернюю и ночную карты…</p>
@@ -88,7 +134,7 @@
       </fieldset>
       <fieldset>
         <legend>Вода</legend>
-        <label for="water">Шейдер</label>
+        <label for="water">Рисунок поверхности</label>
         <select id="water">
           <option value="0">Тихая вода</option>
           <option value="1">Живое течение</option>
@@ -97,13 +143,13 @@
         <input id="water-strength" type="range" min="0" max="100" value="100" step="5">
         <div class="range-label"><label for="water-speed">Скорость течения</label><output id="water-speed-value" for="water-speed">100%</output></div>
         <input id="water-speed" type="range" min="0" max="250" value="100" step="5">
-        <div class="range-label"><label for="wave-scale">Масштаб волн</label><output id="wave-scale-value" for="wave-scale">100%</output></div>
+        <div class="range-label"><label for="wave-scale">Размер волн шейдера</label><output id="wave-scale-value" for="wave-scale">100%</output></div>
         <input id="wave-scale" type="range" min="40" max="250" value="100" step="5">
         <div class="range-label"><label for="distortion">Искажение поверхности</label><output id="distortion-value" for="distortion">100%</output></div>
         <input id="distortion" type="range" min="0" max="200" value="100" step="5">
         <div class="range-label"><label for="glints">Блики</label><output id="glints-value" for="glints">100%</output></div>
         <input id="glints" type="range" min="0" max="200" value="100" step="5">
-        <div class="range-label"><label for="foam">Береговая пена</label><output id="foam-value" for="foam">100%</output></div>
+        <div class="range-label"><label for="foam">Интенсивность пены</label><output id="foam-value" for="foam">100%</output></div>
         <input id="foam" type="range" min="0" max="175" value="100" step="5">
         <div class="range-label"><label for="foam-width">Ширина полосы пены</label><output id="foam-width-value" for="foam-width">100%</output></div>
         <input id="foam-width" type="range" min="35" max="225" value="100" step="5">
@@ -116,9 +162,9 @@
         <label class="checkbox"><input id="cloud-shadows-enabled" type="checkbox" checked> Гряда с просветами</label>
         <div class="range-label"><label for="cloud-shadows-strength">Сила тени</label><output id="cloud-shadows-strength-value" for="cloud-shadows-strength">22%</output></div>
         <input id="cloud-shadows-strength" type="range" min="0" max="50" value="22" step="1">
-        <div class="range-label"><label for="cloud-shadows-small">Мелкие тени</label><output id="cloud-shadows-small-value" for="cloud-shadows-small">75%</output></div>
+        <div class="range-label"><label for="cloud-shadows-small">Выраженность мелких теней</label><output id="cloud-shadows-small-value" for="cloud-shadows-small">75%</output></div>
         <input id="cloud-shadows-small" type="range" min="0" max="140" value="75" step="5">
-        <div class="range-label"><label for="cloud-shadows-speed">Скорость облаков</label><output id="cloud-shadows-speed-value" for="cloud-shadows-speed">100%</output></div>
+        <div class="range-label"><label for="cloud-shadows-speed">Скорость движения теней</label><output id="cloud-shadows-speed-value" for="cloud-shadows-speed">100%</output></div>
         <input id="cloud-shadows-speed" type="range" min="0" max="300" value="100" step="5">
       </fieldset>
       <fieldset>
@@ -148,7 +194,22 @@
         <p id="size-status" class="notice" role="status" hidden></p>
         <label class="checkbox"><input id="debug" type="checkbox"> Показать коллизии</label>
         <button id="reset-boat" type="button">Вернуть лодку к причалу</button>
-        <button id="reset-view" type="button">Сбросить вид</button>
+        <button id="reset-view" type="button">Вернуть масштаб 100% и центр карты</button>
+        <label class="checkbox"><input id="camera-ease-enabled" type="checkbox" checked> Инерция масштаба</label>
+        <div class="range-label"><label for="camera-ease-delay">Плавность зума</label><output id="camera-ease-delay-value" for="camera-ease-delay">90 мс</output></div>
+        <input id="camera-ease-delay" type="range" min="0" max="250" value="90" step="5">
+        <div class="range-label"><label for="camera-ease-release-duration">Длительность рывка к пределу</label><output id="camera-ease-release-duration-value" for="camera-ease-release-duration">120 мс</output></div>
+        <input id="camera-ease-release-duration" type="range" min="40" max="400" value="120" step="10">
+        <div class="range-label"><label for="camera-ease-resistance">Сопротивление у края</label><output id="camera-ease-resistance-value" for="camera-ease-resistance">60%</output></div>
+        <input id="camera-ease-resistance" type="range" min="0" max="90" value="60" step="5">
+        <div class="range-label"><label for="camera-ease-close-start">Начало сопротивления при приближении</label><output id="camera-ease-close-start-value" for="camera-ease-close-start">360%</output></div>
+        <input id="camera-ease-close-start" type="range" min="300" max="390" value="360" step="1">
+        <div class="range-label"><label for="camera-ease-close-release">Начало ускорения при приближении</label><output id="camera-ease-close-release-value" for="camera-ease-close-release">385%</output></div>
+        <input id="camera-ease-close-release" type="range" min="350" max="399" value="385" step="1">
+        <label class="checkbox"><input id="camera-ease-use-crown" type="checkbox" checked> Брать порог отдаления из настроек облаков</label>
+        <div class="range-label"><label for="camera-ease-open-start">Ручной порог при отдалении</label><output id="camera-ease-open-start-value" for="camera-ease-open-start">120%</output></div>
+        <input id="camera-ease-open-start" type="range" min="105" max="180" value="120" step="1">
+        <button id="camera-ease-reset" type="button">Сбросить параметры масштаба</button>
       </fieldset>
     </form>
   </main>

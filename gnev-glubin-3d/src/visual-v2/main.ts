@@ -7,9 +7,13 @@ import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
+import { createStormSprites } from './storm-sprites/render';
+import { mountStormSpriteSettings } from './storm-sprites/settings';
 import { mountDayCycle, type Phase, type PhaseBlend } from './day-cycle';
 import { applyPhaseArt, phaseArtShader, phaseArtUniforms, pictureTexture, type PhaseTextures } from './phase-art';
 import { MapView } from './map-view';
+import { registerSettingsSection } from './settings-export';
+import { DEFAULT_CAMERA_EASE, readCameraEase, stepCameraZoom, updateZoomGoal } from './camera-zoom';
 import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
 import { mountCloudSettings } from './clouds/panel';
@@ -20,6 +24,10 @@ import './style.css';
 import './studio.css';
 import { studioIcon } from './studio-icons';
 import { initStudioSettings } from './studio-settings';
+import { mountFishingSpotSettings } from './fishing-spots/settings';
+import { createStorm, stormWeight } from './storm';
+import { mountStormPanel } from './storm/panel';
+import { mountSettingsFile } from './settings-file';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -345,28 +353,30 @@ settings.classList.add('studio-panel');
 settingsToggle.insertAdjacentHTML('afterbegin', studioIcon('sliders'));
 editorToggle.insertAdjacentHTML('afterbegin', studioIcon('leaf'));
 editorToggle.disabled = true;
-function showSettings(show: boolean) {
+function showSettings(show: boolean, focusTab = false) {
   if (show && !editorPanel.hidden) editorToggle.click();
   settings.hidden = !show;
   settingsToggle.setAttribute('aria-expanded', String(show));
+  if (show && focusTab) settings.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
   if (!show) settingsToggle.focus({ preventScroll: true });
 }
 settings.addEventListener('click', event => { if ((event.target as Element).closest('[data-studio-close]')) showSettings(false); });
 editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
-settingsToggle.addEventListener('click', () => showSettings(settings.hidden));
+settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape' && !settings.hidden) showSettings(false);
   if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
       !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) {
-    showSettings(settings.hidden);
+    showSettings(settings.hidden, true);
   }
 });
 for (const input of settings.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
-  if (input.closest('#day-cycle-settings')) continue;
+  if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-')) continue;
   const output = element<HTMLOutputElement>(`${input.id}-value`);
   input.addEventListener('input', () => { output.value = `${input.value}%`; });
 }
 let wakeSettings = readWakeSettings();
+registerSettingsSection('wake', () => wakeSettings);
 function renderWakeSettings() {
   for (const layer of WAKE_LAYERS) {
     const value = wakeSettings[layer.id];
@@ -410,6 +420,9 @@ for (const input of [vignetteStrength, vignetteColor, vignetteArea, vignetteSoft
 updateVignette();
 
 const dayCycle = mountDayCycle(element<HTMLFieldSetElement>('day-cycle-settings'));
+const fishingSpotSettings = mountFishingSpotSettings(element('fish-settings'));
+const fishingSpotDarkness = { day: 0, evening: .45, night: 1 } as const;
+const stormSpriteSettings = mountStormSpriteSettings(element<HTMLFieldSetElement>('storm-sprites-settings'));
 
 const directions: Record<string, Point> = {
   KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 },
@@ -428,7 +441,9 @@ async function start() {
   renderer.autoClear = false;
   renderer.outputColorSpace = SRGBColorSpace;
   const mapView = new MapView(WIDTH, HEIGHT);
-  const clouds = createCloudPass(renderer, mountCloudSettings(element('cloud-settings')));
+  const cloudPanel = mountCloudSettings(element('cloud-settings'));
+  const clouds = createCloudPass(renderer, cloudPanel);
+  registerSettingsSection('clouds', () => cloudPanel.value);
   const waterView = new Vector4();
   const cloudShadows = createCloudShadows();
   const cloudEnabled = element<HTMLInputElement>('cloud-shadows-enabled');
@@ -461,8 +476,11 @@ async function start() {
     waterSettings.variant = Number(waterSelect.value) as WaterVariant;
     waterSettings.foamColor = foamColor.value;
   }
-  settings.addEventListener('input', updateWaterSettings);
+  for (const control of [waterSelect, foamColor, ...Object.values(waterControls)]) {
+    control.addEventListener('input', updateWaterSettings);
+  }
   updateWaterSettings();
+  let storm: ReturnType<typeof createStorm> | undefined;
   function fit() {
     const { clientWidth, clientHeight } = viewport;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -470,6 +488,7 @@ async function start() {
     overlay.width = sceneCanvas.width;
     overlay.height = sceneCanvas.height;
     mapView.resize(clientWidth, clientHeight);
+    storm?.resize(clientWidth, clientHeight, window.devicePixelRatio || 1);
   }
   fit();
   const observer = new ResizeObserver(fit);
@@ -504,7 +523,20 @@ async function start() {
   maskTexture.generateMipmaps = false;
   maskTexture.needsUpdate = true;
   const water = createWater(atlas, maskTexture);
+  let stormSprites: Awaited<ReturnType<typeof createStormSprites>> | undefined;
+  stormSpriteSettings.setStatus('Загружаем спрайты волн…');
+  void createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
+    stormSprites = pass;
+    stormSpriteSettings.setStatus('');
+  }).catch(error => {
+    stormSpriteSettings.setStatus('Спрайты волн не загрузились. Обновите страницу для повторной попытки.');
+    console.warn('Спрайты волн', error);
+  });
   const mapArt: PhaseTextures = { day: atlas, evening: atlas, night: atlas };
+  const nightStorm = createStorm(maskTexture, overlay, stormPanel.values);
+  storm = nightStorm;
+  nightStorm.resize(viewport.clientWidth, viewport.clientHeight, window.devicePixelRatio || 1);
+  stormPanel.onTest(nightStorm.preview);
   async function loadPhaseArt() {
     dayCycle.setStatus('loading');
     const allocated: Texture[] = [];
@@ -612,21 +644,99 @@ async function start() {
 
   const zoomInput = element<HTMLInputElement>('map-zoom');
   const zoomOutput = element<HTMLOutputElement>('map-zoom-value');
+  const easeEnabled = element<HTMLInputElement>('camera-ease-enabled');
+  const easeKey = 'gd.visual-v2.camera-ease.v1';
+  let ease = { ...DEFAULT_CAMERA_EASE };
+  try { ease = readCameraEase(JSON.parse(localStorage.getItem(easeKey) || 'null')); }
+  catch { /* Defaults also work when storage is disabled or corrupt. */ }
+  registerSettingsSection('cameraEasing', () => ({ ...ease }));
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  easeEnabled.checked = ease.enabled;
+  const useCrownInput = element<HTMLInputElement>('camera-ease-use-crown');
+  useCrownInput.checked = ease.useCrownThreshold;
+  const easeFields = [['camera-ease-delay','delay'],['camera-ease-release-duration','releaseDuration'],['camera-ease-resistance','resistance'],['camera-ease-close-start','closeStart'],['camera-ease-close-release','closeRelease'],['camera-ease-open-start','openStart']] as const;
+  function syncEaseUI() {
+    const release = element<HTMLInputElement>('camera-ease-close-release');
+    release.min = String(Math.max(350, ease.closeStart + 1));
+    for (const [id,key] of easeFields) {
+      const input = element<HTMLInputElement>(id);
+      input.value = String(ease[key]);
+      element<HTMLOutputElement>(id+'-value').value = `${ease[key]}${key === 'delay' || key === 'releaseDuration' ? ' мс' : '%'}`;
+    }
+    easeEnabled.checked = ease.enabled;
+    useCrownInput.checked = ease.useCrownThreshold;
+    const active = ease.enabled && !reducedMotion.matches;
+    const edge = active && ease.delay > 0 && ease.resistance > 0;
+    for (const [id,key] of easeFields) {
+      const input = element<HTMLInputElement>(id);
+      input.disabled = key === 'delay' ? !active : key === 'resistance' ? !active || !ease.delay : !edge || (key === 'openStart' && ease.useCrownThreshold);
+      const exact = input.closest('.ss-field')?.querySelector<HTMLInputElement>('.ss-exact');
+      if (exact) exact.disabled = input.disabled;
+    }
+    useCrownInput.disabled = !edge;
+    const exact = release.closest('.ss-field')?.querySelector<HTMLInputElement>('.ss-exact');
+    if (exact) exact.title = `Точное значение: ${release.min}–${release.max}%`;
+    const help = element('camera-ease-hint');
+    if (reducedMotion.matches) help.textContent = 'Системное сокращение движения включено: масштаб меняется сразу.';
+    else if (!active || ease.delay === 0) help.textContent = 'Масштаб меняется сразу. Для плавного перехода включи инерцию и задай плавность больше 0 мс.';
+    else if (!edge) help.textContent = 'Сопротивление выключено. Масштаб меняется плавно, но без ускорения у предела.';
+    else help.textContent = `При прокрутке камера сначала замедляется, затем дотягивается до 100% или 400%. ${ease.useCrownThreshold ? 'При отдалении порог берётся из настройки облаков «Скрыть при зуме», в пределах 105–180%.' : 'При отдалении используется ручной порог.'} Ползунок «Масштаб карты» меняет масштаб сразу.`;
+  }
+  syncEaseUI();
+  function persistEase() { try { localStorage.setItem(easeKey, JSON.stringify(ease)); } catch { /* Settings still work for this session. */ } }
+  easeFields.forEach(([id]) => element<HTMLInputElement>(id).addEventListener('input', persistValues));
+  easeEnabled.addEventListener('change', persistValues);
+  useCrownInput.addEventListener('change', persistValues);
+  function persistValues() {
+    ease.enabled = easeEnabled.checked;
+    for (const [id,key] of easeFields) ease[key] = element<HTMLInputElement>(id).valueAsNumber;
+    ease.useCrownThreshold = useCrownInput.checked;
+    ease.closeRelease = Math.max(ease.closeStart + 1, ease.closeRelease);
+    syncEaseUI();
+    persistEase();
+    if (!ease.enabled || ease.delay === 0 || reducedMotion.matches) applyGoalImmediately();
+  }
+  element('camera-ease-reset').addEventListener('click', () => {
+    ease = { ...DEFAULT_CAMERA_EASE };
+    syncEaseUI();
+    persistValues();
+  });
+  let zoomGoal = mapView.zoomLevel;
+  let zoomAnchor = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
+  let inputDirection = 0;
+  let pendingReverse = 0;
+  function applyGoalImmediately() {
+    mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
+    updateZoomControl();
+  }
+  function queueZoom(factor: number, anchor: Point) {
+    const updated = updateZoomGoal(zoomGoal, mapView.zoomLevel, factor, inputDirection, pendingReverse);
+    zoomGoal = updated.goal;
+    inputDirection = updated.direction;
+    pendingReverse = updated.pendingReverse;
+    if (!updated.accepted) return;
+    zoomAnchor = anchor;
+    zoomGoal = Math.max(1, Math.min(4, zoomGoal));
+    if (!ease.enabled || ease.delay === 0 || reducedMotion.matches) applyGoalImmediately();
+  }
   function updateZoomControl() {
-    zoomInput.value = String(Math.round(mapView.zoomLevel * 100));
-    zoomOutput.value = `${zoomInput.value}%`;
+    const value = String(Math.round(mapView.zoomLevel * 100));
+    if (zoomInput.value !== value) zoomInput.value = value;
+    if (zoomOutput.value !== `${value}%`) zoomOutput.value = `${value}%`;
   }
   zoomInput.addEventListener('input', () => {
-    mapView.zoomAt(zoomInput.valueAsNumber / 100 / mapView.zoomLevel,
-      { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
+    zoomGoal = zoomInput.valueAsNumber / 100;
+    inputDirection = 0;
+    pendingReverse = 0;
+    zoomAnchor = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
+    mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
     updateZoomControl();
   });
   viewport.addEventListener('wheel', event => {
     event.preventDefault();
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     const delta = Math.max(-180, Math.min(180, event.deltaY * multiplier));
-    mapView.zoomAt(Math.exp(-delta * (event.ctrlKey ? .009 : .003)), screenPoint(event));
-    updateZoomControl();
+    queueZoom(Math.exp(-delta * (event.ctrlKey ? .009 : .003)), screenPoint(event));
   }, { passive: false });
 
   // Safari sends trackpad pinches as gesture events instead of Ctrl+wheel.
@@ -639,8 +749,7 @@ async function start() {
     event.preventDefault();
     const gesture = event as MouseEvent & { scale: number };
     if (!Number.isFinite(gesture.scale) || gesture.scale <= 0) return;
-    mapView.zoomAt(gesture.scale / pinchScale, screenPoint(gesture));
-    updateZoomControl();
+    queueZoom(gesture.scale / pinchScale, screenPoint(gesture));
     pinchScale = gesture.scale;
   }, { passive: false });
 
@@ -704,10 +813,20 @@ async function start() {
   });
   element('reset-view').addEventListener('click', () => {
     mapView.reset();
+    zoomGoal = 1;
+    inputDirection = 0;
+    pendingReverse = 0;
     updateZoomControl();
   });
 
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let lastMotionPreference = reducedMotion.matches;
+  function syncMotionPreference() {
+    if (reducedMotion.matches === lastMotionPreference) return;
+    lastMotionPreference = reducedMotion.matches;
+    syncEaseUI();
+    if (lastMotionPreference) applyGoalImmediately();
+  }
+  reducedMotion.addEventListener('change', syncMotionPreference);
   let lastTime = performance.now();
   let time = 0;
   let waterTime = 0;
@@ -715,15 +834,28 @@ async function start() {
   document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
   void loadPhaseArt();
   function frame(now: number) {
+    // Some hosts defer the change event even though MediaQueryList.matches is already current.
+    syncMotionPreference();
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const dt = Math.min(.05, elapsed);
     lastTime = now;
+    if (ease.enabled && !reducedMotion.matches && ease.delay > 0 && Math.abs(mapView.zoomLevel - zoomGoal) > .0005) {
+      const current = mapView.zoomLevel;
+      const next = stepCameraZoom(current, zoomGoal, elapsed, ease, cloudPanel.value.crownHideZoom);
+      mapView.zoomAt(next / current, zoomAnchor);
+      if (next !== current) updateZoomControl();
+    } else if (mapView.zoomLevel !== zoomGoal) {
+      mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
+      updateZoomControl();
+    }
     if (!reducedMotion.matches) {
       time += dt;
       waterTime += dt * waterSpeedInput.valueAsNumber / 100;
     }
     const blend = dayCycle.advance(elapsed, reducedMotion.matches);
     applyTimeOfDay(blend);
+    nightStorm.update(dt, blend, reducedMotion.matches);
+    stormPanel.setNight(stormWeight(blend) > .05);
     Object.assign(effectiveShadows, cloudSettings);
     effectiveShadows.strength *= shadowFactors[blend.from] +
       (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
@@ -780,8 +912,13 @@ async function start() {
       const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches);
       water.setFauna(visible ? fauna.texture : null, fauna.refraction, fauna.waterTint);
     }
+    const fromDarkness = fishingSpotDarkness[blend.from];
+    const darkness = fromDarkness + (fishingSpotDarkness[blend.to] - fromDarkness) * blend.mix;
+    water.updateFishingSpots(fishingSpotSettings.value, reducedMotion.matches ? 0 : dt, darkness);
     renderer.clear();
     water.render(renderer, waterTime, waterView, waterSettings);
+    stormSprites?.render(renderer, waterView, dt, blend, stormSpriteSettings.values, reducedMotion.matches);
+    nightStorm.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
     vegetation.setBoatY(y, true);
     renderer.render(spriteScene, spriteCamera);
@@ -793,6 +930,7 @@ async function start() {
     renderer.render(spriteScene, spriteCamera);
     cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
     clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);
+    nightStorm.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);
@@ -825,8 +963,11 @@ async function start() {
   frame(performance.now());
 }
 
+const stormPanel = mountStormPanel(settings);
 initStudioSettings(settings);
-start().catch(error => {
+const settingsFile = mountSettingsFile(settings);
+start().then(settingsFile.ready).catch(error => {
+  settingsFile.unavailable();
   status.textContent = 'Гавань не загрузилась. Обновите страницу и проверьте, доступен ли WebGL.';
   status.hidden = false;
   console.error(error);
