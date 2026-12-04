@@ -175,7 +175,7 @@ export class VegetationEditor {
     try {
       const url = new URL('vegetation/vegetation.json', new URL('visual-v2/', document.baseURI));
       const response = await fetch(url);
-      if (!response.ok) return false;
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) return false;
       const scene = JSON.parse(await response.text()) as SceneData;
       if (scene.version !== 1 || scene.mapId !== MAP_ID || !Array.isArray(scene.assets) || !Array.isArray(scene.instances)) return false;
       for (const asset of scene.assets) {
