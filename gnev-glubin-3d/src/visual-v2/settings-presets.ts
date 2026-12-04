@@ -31,7 +31,7 @@ export function mountGeneralPresets(host: HTMLElement) {
   function refresh() {
     for (const { id, label, apply, save } of actions) {
       const file = id === 1 ? builtIn : saved[id];
-      label.textContent = id === 1 ? 'Исходный JSON · 4 декабря 2026' : file ? 'Сохранённые настройки' : 'Свободный слот';
+      label.textContent = id === 1 ? 'Настройки гавани · 4 декабря 2026' : file ? 'Сохранённые настройки' : 'Свободный слот';
       apply.disabled = !ready || !file;
       if (save && id !== 1) {
         save.disabled = !ready;

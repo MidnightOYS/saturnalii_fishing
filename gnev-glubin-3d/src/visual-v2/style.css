@@ -20,7 +20,6 @@ main, #map { position: fixed; inset: 0; }
   cursor: crosshair;
 }
 
-#map[data-panning] { cursor: grabbing; }
 #map:focus { outline: none; }
 
 canvas, #vignette {

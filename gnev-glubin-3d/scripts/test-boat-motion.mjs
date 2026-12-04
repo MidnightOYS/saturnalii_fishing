@@ -42,7 +42,7 @@ test('tap route slows before the final point; never overshoots or starts coastin
   const deltas=[];for(let i=0;i<360;i++){const x=nav.position.x;motion.update(nav,1/60,120,DEFAULT_BOAT_INERTIA);if(nav.position.x>x)deltas.push(nav.position.x-x);assert(nav.position.x<=285+1e-6);}
   eps(nav.position.x,285,.01);assert.equal(nav.destination,null);assert(deltas.at(-3)<Math.max(...deltas)*.4);
 });
-test('the three atlas tips stay on the projected +Z stern at every heading and scale',()=>{
+test('wake origin stays on the projected +Z stern at every heading and scale',()=>{
   for(const heading of Array.from({length:32},(_,i)=>i*Math.PI/16)) for(const scale of [.55,1,1.55,3]) {
     const boat=new Group();boat.position.set(132.5,1.5,64);boat.scale.setScalar(scale);
     boat.rotation.set(.013,Math.atan2(-Math.cos(heading),-Math.sin(heading)/projection),-.02,'YXZ');
@@ -52,13 +52,6 @@ test('the three atlas tips stay on the projected +Z stern at every heading and s
     eps(b.x,1024+socket.x);eps(b.y,576+socket.y*cosine-socket.z*projection);
     const unit={x:Math.cos(heading),y:-Math.sin(heading)};
     assert(b.xx*unit.x+b.xy*unit.y>0);
-    for(const style of [.4,.75,1,2.2]) {
-      const k=62*1.6/320*style;
-      for(const atlasX of [0,80,224,295,296]){
-        const d=(atlasX-296)*k*(b.xx*unit.x+b.xy*unit.y);
-        assert(d<=0);
-      }
-    }
   }
 });
 test('a mid-run turn keeps positive forward travel; opposite helm brakes before reversing',()=>{

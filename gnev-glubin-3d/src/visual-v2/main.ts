@@ -7,6 +7,7 @@ import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
 import { BoatMotion, readBoatInertia, wakeBasis } from './boat-motion';
+import { createWake } from './wake';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
 import { mountStormSpriteSettings } from './storm-sprites/settings';
@@ -14,7 +15,7 @@ import { mountDayCycle, type Phase, type PhaseBlend } from './day-cycle';
 import { applyPhaseArt, phaseArtShader, phaseArtUniforms, pictureTexture, type PhaseTextures } from './phase-art';
 import { MapView } from './map-view';
 import { registerSettingsSection } from './settings-export';
-import { DEFAULT_CAMERA_EASE, readCameraEase, stepCameraZoom, updateZoomGoal } from './camera-zoom';
+import { DEFAULT_CAMERA_EASE, DEFAULT_MAP_ZOOM, MAX_GAMEPLAY_ZOOM, CAMERA_CLOSE_RELEASE_RANGE, readCameraEase, stepCameraZoom, updateZoomGoal } from './camera-zoom';
 import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
 import { mountCloudSettings } from './clouds/panel';
@@ -40,18 +41,13 @@ const SPAWN = { x: 1035, y: 272 };
 const BOAT_LENGTH = 62;
 const BOAT_SPEED = 145;
 const WAKE_SAVE_KEY = 'gnev-glubin-visual-v2-wake';
-const WAKE_FRAME_RATE = 12;
 const ELEVATION = Math.atan2(1100, 850);
 const PROJECT_Z = Math.sin(ELEVATION);
 const WAKE_LAYERS = [
-  { id: 'glide', file: 'wake/wake-01-glide.png', name: 'Тихий ход', scale: 100, opacity: 70, frame: 0 },
-  { id: 'foam', file: 'wake/wake-02-foam.png', name: 'Пенный кильватер', scale: 90, opacity: 35, frame: 4 },
-  { id: 'oars', file: 'wake/wake-03-oars.png', name: 'Гребки', scale: 75, opacity: 25, frame: 8 },
+  { id: 'glide', scale: 100, opacity: 70 },
+  { id: 'foam', scale: 90, opacity: 35 },
+  { id: 'oars', scale: 75, opacity: 25 },
 ] as const;
-const WAKE_FRAME_WIDTH = 320;
-const WAKE_FRAME_HEIGHT = 160;
-const WAKE_ATLAS_FRAMES = 12;
-const WAKE_STERN_X = 296;
 
 interface WakeSetting {
   enabled: boolean;
@@ -205,81 +201,6 @@ function makeOverlaySprites(art: SpriteArt[]) {
     mesh.renderOrder = index;
     return { ...sprite, mesh, art, uniforms };
   });
-}
-
-async function makeWakeLayers(waterMask: Texture) {
-  const scene = new Scene();
-  const layers = await Promise.all(WAKE_LAYERS.map(async layer => {
-    const image = await readImage(layer.file);
-    if (image.width !== WAKE_FRAME_WIDTH * WAKE_ATLAS_FRAMES || image.height !== WAKE_FRAME_HEIGHT) {
-      throw new Error(`${layer.name}: ожидается атлас 3840×160`);
-    }
-    const texture = new Texture(image);
-    texture.colorSpace = SRGBColorSpace;
-    texture.minFilter = LinearFilter;
-    texture.magFilter = LinearFilter;
-    texture.generateMipmaps = false;
-    texture.needsUpdate = true;
-    const material = new ShaderMaterial({
-      uniforms: {
-        u_atlas: { value: texture },
-        u_mask: { value: waterMask },
-        u_frame: { value: layer.frame },
-        u_opacity: { value: layer.opacity / 100 },
-        u_motion: { value: 0 },
-        u_light: { value: new Color() },
-      },
-      vertexShader: `
-        varying vec2 v_spriteUv;
-        varying vec2 v_mapUv;
-        void main() {
-          vec4 mapPosition = modelMatrix * vec4(position, 1.0);
-          v_spriteUv = uv;
-          v_mapUv = vec2(mapPosition.x / ${WIDTH.toFixed(1)}, 1.0 - mapPosition.y / ${HEIGHT.toFixed(1)});
-          gl_Position = projectionMatrix * viewMatrix * mapPosition;
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D u_atlas;
-        uniform sampler2D u_mask;
-        uniform float u_frame;
-        uniform float u_opacity;
-        uniform float u_motion;
-        uniform vec3 u_light;
-        varying vec2 v_spriteUv;
-        varying vec2 v_mapUv;
-        void main() {
-          float cell = 1.0 / ${WAKE_ATLAS_FRAMES.toFixed(1)};
-          float safeX = clamp(v_spriteUv.x, 0.002, 0.998);
-          vec2 atlasUv = vec2((u_frame + safeX) * cell, v_spriteUv.y);
-          vec4 sprite = texture2D(u_atlas, atlasUv);
-          vec3 mask = texture2D(u_mask, vec2(v_mapUv.x, 1.0 - v_mapUv.y)).rgb;
-          float dry = smoothstep(0.025, 0.79, mask.b);
-          float onWater = 1.0 - dry;
-          // Do not allow antialiasing or a stray atlas pixel beyond the hull socket.
-          float sternCut = 1.0 - smoothstep(${((WAKE_STERN_X - 1) / WAKE_FRAME_WIDTH).toFixed(5)}, ${(WAKE_STERN_X / WAKE_FRAME_WIDTH).toFixed(5)}, v_spriteUv.x);
-          float alpha = sprite.a * u_opacity * u_motion * onWater * sternCut;
-          if (alpha < 0.003) discard;
-          gl_FragColor = vec4(sprite.rgb * u_light, alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    // Position the atlas attachment pixel at the local origin, not its center.
-    const geometry = new PlaneGeometry(WAKE_FRAME_WIDTH, WAKE_FRAME_HEIGHT)
-      .translate(WAKE_FRAME_WIDTH / 2 - WAKE_STERN_X, 0, 0);
-    const mesh = new Mesh(geometry, material);
-    mesh.matrixAutoUpdate = false;
-    mesh.renderOrder = 0;
-    scene.add(mesh);
-    return { ...layer, mesh, material };
-  }));
-  return { scene, layers };
 }
 
 async function makeBoat() {
@@ -599,7 +520,7 @@ async function start() {
   }
   dayCycle.onRetry(() => { void loadPhaseArt(); });
   const fauna = await faunaLoading;
-  const wakes = await makeWakeLayers(maskTexture);
+  const wakes = createWake(maskTexture, WIDTH, HEIGHT);
   let wakeMotion = 0;
 
   const obstacles = sprites.map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
@@ -607,6 +528,7 @@ async function start() {
   const collisionOverlay = prepareCollisionOverlay(coast, obstacles);
   let boatScale = sizeInput.valueAsNumber / 100;
   let navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z);
+  mapView.centerOn(navigation.position);
   const boatMotion = new BoatMotion();
   let previousWakePosition = { ...navigation.position };
 
@@ -642,7 +564,7 @@ async function start() {
     sceneTint.copy(from.tint).lerp(to.tint, blend.mix);
     vegetation.setDaylight(sceneTint);
     cloudTint.copy(cloudTints[blend.from]).lerp(cloudTints[blend.to], blend.mix);
-    for (const layer of wakes.layers) layer.material.uniforms.u_light.value.copy(sceneTint);
+    wakes.setLight(sceneTint);
     for (const sprite of sprites) applyPhaseArt(sprite.uniforms, sprite.art, blend);
     water.setPhase(mapArt, blend);
   }
@@ -695,7 +617,7 @@ async function start() {
   const easeFields = [['camera-ease-delay','delay'],['camera-ease-release-duration','releaseDuration'],['camera-ease-resistance','resistance'],['camera-ease-close-start','closeStart'],['camera-ease-close-release','closeRelease'],['camera-ease-open-start','openStart']] as const;
   function syncEaseUI() {
     const release = element<HTMLInputElement>('camera-ease-close-release');
-    release.min = String(Math.max(350, ease.closeStart + 1));
+    release.min = String(Math.max(CAMERA_CLOSE_RELEASE_RANGE[0], ease.closeStart + 1));
     for (const [id,key] of easeFields) {
       const input = element<HTMLInputElement>(id);
       input.value = String(ease[key]);
@@ -718,7 +640,7 @@ async function start() {
     if (reducedMotion.matches) help.textContent = 'Системное сокращение движения включено: масштаб меняется сразу.';
     else if (!active || ease.delay === 0) help.textContent = 'Масштаб меняется сразу. Для плавного перехода включи инерцию и задай плавность больше 0 мс.';
     else if (!edge) help.textContent = 'Сопротивление выключено. Масштаб меняется плавно, но без ускорения у предела.';
-    else help.textContent = `При прокрутке камера сначала замедляется, затем дотягивается до 100% или 400%. ${ease.useCrownThreshold ? 'При отдалении порог берётся из настройки облаков «Скрыть при зуме», в пределах 105–180%.' : 'При отдалении используется ручной порог.'} Ползунок «Масштаб карты» меняет масштаб сразу.`;
+    else help.textContent = `При прокрутке камера сначала замедляется, затем доходит до 100% или ${Math.round(MAX_GAMEPLAY_ZOOM * 100)}%. ${ease.useCrownThreshold ? 'При отдалении порог берётся из настройки облаков «Скрыть при зуме», в пределах 105–180%.' : 'При отдалении используется ручной порог.'} Ползунок «Масштаб карты» меняет масштаб сразу.`;
   }
   syncEaseUI();
   function persistEase() { try { localStorage.setItem(easeKey, JSON.stringify(ease)); } catch { /* Settings still work for this session. */ } }
@@ -740,44 +662,53 @@ async function start() {
     persistValues();
   });
   let zoomGoal = mapView.zoomLevel;
-  let zoomAnchor = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
   let inputDirection = 0;
   let pendingReverse = 0;
+  function zoomToBoat(level: number) {
+    mapView.setZoom(level);
+    mapView.centerOn(navigation.position);
+  }
   function applyGoalImmediately() {
-    mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
+    zoomToBoat(zoomGoal);
     updateZoomControl();
   }
-  function queueZoom(factor: number, anchor: Point) {
+  function queueZoom(factor: number) {
     const updated = updateZoomGoal(zoomGoal, mapView.zoomLevel, factor, inputDirection, pendingReverse);
     zoomGoal = updated.goal;
     inputDirection = updated.direction;
     pendingReverse = updated.pendingReverse;
-    if (!updated.accepted) return;
-    zoomAnchor = anchor;
-    zoomGoal = Math.max(1, Math.min(4, zoomGoal));
-    if (!ease.enabled || ease.delay === 0 || reducedMotion.matches) applyGoalImmediately();
+    if (updated.accepted && (!ease.enabled || ease.delay === 0 || reducedMotion.matches)) applyGoalImmediately();
   }
   function updateZoomControl() {
     const value = String(Math.round(mapView.zoomLevel * 100));
     if (zoomInput.value !== value) zoomInput.value = value;
     if (zoomOutput.value !== `${value}%`) zoomOutput.value = `${value}%`;
   }
+  updateZoomControl();
   zoomInput.addEventListener('input', () => {
     zoomGoal = zoomInput.valueAsNumber / 100;
     inputDirection = 0;
     pendingReverse = 0;
-    zoomAnchor = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-    mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
-    updateZoomControl();
+    applyGoalImmediately();
   });
+
+  // One-finger tap steers. A two-finger pinch changes zoom without setting a destination.
+  const touchPointers = new Map<number, Point>();
+  let touchStart: Point | undefined;
+  let touchDidPinch = false;
+  let touchMoved = false;
+  const touchDistance = () => {
+    const [a, b] = Array.from(touchPointers.values());
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
   viewport.addEventListener('wheel', event => {
     event.preventDefault();
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     const delta = Math.max(-180, Math.min(180, event.deltaY * multiplier));
-    queueZoom(Math.exp(-delta * (event.ctrlKey ? .009 : .003)), screenPoint(event));
+    if (delta) queueZoom(Math.exp(-delta * (event.ctrlKey ? .009 : .003)));
   }, { passive: false });
 
-  // Safari sends trackpad pinches as gesture events instead of Ctrl+wheel.
+  // Desktop Safari sends trackpad pinches as gesture events instead of Ctrl+wheel.
   let pinchScale = 1;
   viewport.addEventListener('gesturestart', event => {
     event.preventDefault();
@@ -785,43 +716,60 @@ async function start() {
   }, { passive: false });
   viewport.addEventListener('gesturechange', event => {
     event.preventDefault();
-    const gesture = event as MouseEvent & { scale: number };
-    if (!Number.isFinite(gesture.scale) || gesture.scale <= 0) return;
-    queueZoom(gesture.scale / pinchScale, screenPoint(gesture));
-    pinchScale = gesture.scale;
+    if (touchPointers.size || touchDidPinch) return;
+    const { scale } = event as Event & { scale: number };
+    if (!Number.isFinite(scale) || scale <= 0) return;
+    if (scale !== pinchScale) queueZoom(scale / pinchScale);
+    pinchScale = scale;
   }, { passive: false });
-
-  let pan: (Point & { pointerId: number }) | undefined;
-  viewport.addEventListener('contextmenu', event => event.preventDefault());
-  viewport.addEventListener('pointermove', event => {
-    if (pan?.pointerId !== event.pointerId) return;
-    const point = screenPoint(event);
-    mapView.pan(point.x - pan.x, point.y - pan.y);
-    pan = { ...point, pointerId: event.pointerId };
-  });
-  viewport.addEventListener('lostpointercapture', event => {
-    if (pan?.pointerId !== event.pointerId) return;
-    pan = undefined;
-    delete viewport.dataset.panning;
-  });
 
   let rejected: Point | undefined;
   let rejectedAt = 0;
-  viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) return;
-    viewport.focus({ preventScroll: true });
-    if (event.button === 1 || event.button === 2 || (event.button === 0 && event.shiftKey)) {
-      event.preventDefault();
-      pan = { ...screenPoint(event), pointerId: event.pointerId };
-      viewport.setPointerCapture(event.pointerId);
-      viewport.dataset.panning = '';
-      return;
-    }
-    if (event.button !== 0) return;
-    const point = mapView.worldPoint(screenPoint(event));
+  function steer(pointOnScreen: Point) {
+    const point = mapView.worldPoint(pointOnScreen);
     rejected = navigation.steerTo(point) ? undefined : point;
     rejectedAt = performance.now();
+  }
+  viewport.addEventListener('contextmenu', event => event.preventDefault());
+  viewport.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') {
+      const point = screenPoint(event);
+      if (!touchPointers.size) {
+        touchStart = point;
+        touchDidPinch = false;
+        touchMoved = false;
+      } else {
+        touchDidPinch = true;
+      }
+      touchPointers.set(event.pointerId, point);
+      viewport.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
+    viewport.focus({ preventScroll: true });
+    steer(screenPoint(event));
   });
+  viewport.addEventListener('pointermove', event => {
+    if (!touchPointers.has(event.pointerId)) return;
+    const point = screenPoint(event);
+    const previous = touchDistance();
+    touchPointers.set(event.pointerId, point);
+    const next = touchDistance();
+    if (previous > 4 && next > 4 && Math.abs(next - previous) > .3) queueZoom(next / previous);
+    if (touchStart && Math.hypot(point.x - touchStart.x, point.y - touchStart.y) > 12) touchMoved = true;
+  });
+  function endTouch(event: PointerEvent, cancelled: boolean) {
+    if (!touchPointers.delete(event.pointerId)) return;
+    if (cancelled) touchDidPinch = true;
+    if (touchPointers.size) return;
+    if (!touchDidPinch && !touchMoved) steer(screenPoint(event));
+    touchStart = undefined;
+    touchDidPinch = false;
+    touchMoved = false;
+  }
+  viewport.addEventListener('pointerup', event => endTouch(event, false));
+  viewport.addEventListener('pointercancel', event => endTouch(event, true));
+  viewport.addEventListener('lostpointercapture', event => endTouch(event, true));
 
   sizeInput.addEventListener('input', () => {
     const requestedScale = sizeInput.valueAsNumber / 100;
@@ -840,6 +788,8 @@ async function start() {
     sizeStatus.hidden = true;
     rejected = undefined;
     wakeMotion = 0;
+    wakes.reset();
+    mapView.centerOn(navigation.position);
     boatMotion.reset();
     previousWakePosition = { ...navigation.position };
   });
@@ -851,11 +801,10 @@ async function start() {
     persistWakeSettings(wakeSettings);
   });
   element('reset-view').addEventListener('click', () => {
-    mapView.reset();
-    zoomGoal = 1;
+    zoomGoal = DEFAULT_MAP_ZOOM;
     inputDirection = 0;
     pendingReverse = 0;
-    updateZoomControl();
+    applyGoalImmediately();
   });
 
   let lastMotionPreference = reducedMotion.matches;
@@ -881,11 +830,10 @@ async function start() {
     if (ease.enabled && !reducedMotion.matches && ease.delay > 0 && Math.abs(mapView.zoomLevel - zoomGoal) > .0005) {
       const current = mapView.zoomLevel;
       const next = stepCameraZoom(current, zoomGoal, elapsed, ease, cloudPanel.value.crownHideZoom);
-      mapView.zoomAt(next / current, zoomAnchor);
+      zoomToBoat(next);
       if (next !== current) updateZoomControl();
     } else if (mapView.zoomLevel !== zoomGoal) {
-      mapView.zoomAt(zoomGoal / mapView.zoomLevel, zoomAnchor);
-      updateZoomControl();
+      applyGoalImmediately();
     }
     if (!reducedMotion.matches) {
       time += dt;
@@ -907,6 +855,7 @@ async function start() {
       direction.x || direction.y ? direction : undefined);
 
     const { x, y } = navigation.position;
+    mapView.centerOn(navigation.position);
     const dx = x - previousWakePosition.x;
     const dy = y - previousWakePosition.y;
     previousWakePosition = { x, y };
@@ -923,18 +872,10 @@ async function start() {
     boat.scale.setScalar(boatScale);
     boat.updateMatrix();
     const stern = wakeBasis(boat.matrix.elements, WIDTH, HEIGHT, PROJECT_Z, projectedHeight, BOAT_LENGTH / 2);
-    for (const layer of wakes.layers) {
-      const state = wakeSettings[layer.id];
-      layer.material.uniforms.u_opacity.value = state.enabled ? state.opacity / 100 : 0;
-      layer.material.uniforms.u_motion.value = wakeMotion;
-      layer.material.uniforms.u_frame.value = reducedMotion.matches
-        ? layer.frame
-        : (layer.frame + Math.floor(time * WAKE_FRAME_RATE)) % WAKE_ATLAS_FRAMES;
-      const k = BOAT_LENGTH * 1.6 / WAKE_FRAME_WIDTH * state.scale / 100;
-      layer.mesh.matrix.set(stern.xx*k, stern.yx*k, 0, stern.x,
-        stern.xy*k, stern.yy*k, 0, stern.y, 0, 0, 1, 1, 0, 0, 0, 1);
-      layer.mesh.matrixWorldNeedsUpdate = true;
-    }
+    wakes.update({
+      stern, boatScale, boatLength: BOAT_LENGTH, motion: wakeMotion,
+      moving: forwardSpeed > .5, dt, reducedMotion: reducedMotion.matches, settings: wakeSettings,
+    });
 
     const { left, top, width, height } = mapView;
     const viewKey = `${left},${top},${width},${height}`;

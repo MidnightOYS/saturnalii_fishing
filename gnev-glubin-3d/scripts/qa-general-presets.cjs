@@ -37,14 +37,22 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     await apply1.press('Enter');
     assert.equal(await notice.innerText(),'Пресет 1 применён.');
     const settings = await download();
+    const { readCameraEase } = await import('../src/visual-v2/camera-zoom.ts');
+    const expected = { ...source, cameraEasing: readCameraEase(source.cameraEasing) };
     const compare = (want,got,key) => {
-      if (key === 'dayCycle.elapsedSeconds') {
-        assert(got >= want-.05 && got <= want + (Date.now()-beforeApply)/1000 * source.dayCycle.rate + 2, key+' moves because playback is active: '+got+' vs '+want); return;
+      if (key === 'dayCycle.elapsedSeconds' && source.dayCycle.playing) {
+        const d = source.dayCycle.durationsSeconds, total = d.day + d.evening + d.night;
+        const delta = (got - want + total) % total;
+        assert(delta <= (Date.now()-beforeApply)/1000 * source.dayCycle.rate + 2, key+' moves because playback is active: '+got+' vs '+want); return;
+      }
+      if (key === 'dayCycle.phase' && source.dayCycle.playing) {
+        const d = source.dayCycle.durationsSeconds, elapsed = settings.dayCycle.elapsedSeconds;
+        assert.equal(got, elapsed < d.day ? 'day' : elapsed < d.day + d.evening ? 'evening' : 'night'); return;
       }
       if(want && typeof want === 'object') { for(const [k,v] of Object.entries(want)) compare(v,got?.[k],key+'.'+k); return; }
       assert.equal(got,want,key);
     };
-    for(const [key,value] of Object.entries(source)) compare(value,settings[key],key);
+    for(const [key,value] of Object.entries(expected)) compare(value,settings[key],key);
     assert(settings.boatInertia && typeof settings.boatInertia.accelerationMs==='number','New inertia is exported');
     // Keep a real custom state, change it and restore it from an independently copied slot.
     await css('#s-tab-boat').click();
@@ -70,6 +78,6 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
       assert.equal(await notice.innerText(),'Пресет 1 применён.');
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS all source JSON fields, keyboard, applied scene export, custom slot after reload, inertia roundtrip, 1440/390/844, reduced motion.');
+    console.log('PASS all source JSON fields and migrated zoom thresholds, keyboard, applied scene export, custom slot after reload, inertia roundtrip, 1440/390/844, reduced motion.');
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

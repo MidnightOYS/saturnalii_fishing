@@ -1,14 +1,18 @@
 {
   "format": "gnev-glubin.visual-v2.settings",
   "schemaVersion": 1,
-  "exportedAt": "2026-12-04T19:04:25.650Z",
+  "exportedAt": "2026-12-04T20:32:20.583Z",
   "settings": {
     "boat": {
       "speedPercent": 100,
-      "sizePercent": 155
+      "sizePercent": 260
+    },
+    "boatInertia": {
+      "accelerationMs": 500,
+      "brakingMs": 600
     },
     "camera": {
-      "zoomPercent": 100,
+      "zoomPercent": 118,
       "showCollisions": false
     },
     "cameraEasing": {
@@ -61,23 +65,24 @@
       "wreckScale": 100,
       "wreckOpacity": 100,
       "crownEnabled": true,
+      "crownShape": "vignette",
       "crownOpacity": 100,
-      "crownDensity": 46,
-      "crownReach": 67,
-      "crownHeight": 170,
-      "crownThickness": 102,
-      "crownSwells": 96,
-      "crownClumpSize": 147,
-      "crownDetail": 120,
-      "crownSoftness": 95,
+      "crownDensity": 16,
+      "crownReach": 144,
+      "crownHeight": 165,
+      "crownThickness": 93,
+      "crownSwells": 152,
+      "crownClumpSize": 140,
+      "crownDetail": 145,
+      "crownSoftness": 185,
       "crownHighlight": "#f7e5c4",
       "crownShadow": "#7d8a88",
-      "crownLight": 85,
-      "crownShadowDepth": 100,
+      "crownLight": 87,
+      "crownShadowDepth": 140,
       "crownLightAzimuth": -151,
       "crownLightElevation": 47,
       "crownAnchor": "overview",
-      "crownNorth": 90,
+      "crownNorth": 99,
       "crownEast": 119,
       "crownSouth": 79,
       "crownWest": 88,
@@ -89,8 +94,8 @@
       "crownY": 2,
       "crownClearCenter": 49,
       "crownWindSpeed": 294,
-      "crownWindAngle": -88,
-      "crownDrift": 4,
+      "crownWindAngle": -59,
+      "crownDrift": 2,
       "crownFreeze": false,
       "crownTravel": 25,
       "crownFullZoom": 104,
@@ -101,10 +106,22 @@
       "crownSeed": 275,
       "crownResolution": 80,
       "crownMotionResolution": 80,
-      "crownSamples": 23,
+      "crownSamples": 36,
       "crownLightSamples": 2,
       "crownMaxBuffer": 768,
-      "crownRenderFps": 30
+      "crownRenderFps": 30,
+      "crownEnterCurve": [
+        0.28,
+        0,
+        0.35,
+        1
+      ],
+      "crownExitCurve": [
+        0.28,
+        0,
+        0.35,
+        1
+      ]
     },
     "cloudShadows": {
       "enabled": true,
@@ -120,8 +137,8 @@
       },
       "playing": true,
       "rate": 4,
-      "elapsedSeconds": 41.291,
-      "phase": "day"
+      "elapsedSeconds": 250.851,
+      "phase": "evening"
     },
     "fauna": {
       "version": 1,
@@ -315,7 +332,7 @@
     },
     "wake": {
       "glide": {
-        "enabled": false,
+        "enabled": true,
         "scale": 55,
         "opacity": 70
       },
@@ -325,7 +342,7 @@
         "opacity": 35
       },
       "oars": {
-        "enabled": true,
+        "enabled": false,
         "scale": 75,
         "opacity": 25
       }

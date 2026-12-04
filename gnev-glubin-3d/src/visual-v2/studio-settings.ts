@@ -210,7 +210,7 @@ export function initStudioSettings(form: HTMLFormElement) {
   const presets = tab('presets','Пресеты');
   group(presets,'Общие пресеты','Снимок параметров всех разделов. Пресет 1 содержит настройки из исходного JSON; новые параметры, которых в нём не было, остаются как есть.').id = 'general-presets';
   const waves = tab('water','Вода'), vessel = tab('boat','Лодка'), life = tab('fauna','Фауна');
-  const cameraBasic = group(camera,'Камера');
+  const cameraBasic = group(camera,'Камера','Камера держится за лодкой и останавливается у границ карты. Колесо и щипок приближают до 213%; больше можно выставить здесь.');
   range(cameraBasic,'map-zoom',true);
   action(cameraBasic,'reset-view');
   const zoomHelp = el('p','ss-help'); zoomHelp.id = 'camera-ease-hint'; cameraBasic.append(zoomHelp);
@@ -231,10 +231,10 @@ export function initStudioSettings(form: HTMLFormElement) {
   const optic = details(flow,'Свет и искажения'); range(optic,'distortion'); range(optic,'glints');
   const coast=group(waves,'Береговая пена','Цвет и ширина полосы базового шейдера. Пена исчезает вместе с ним.'); range(coast,'foam'); range(coast,'foam-width'); color(coast,'foam-color');
   const hull = group(vessel,'Лодка'); range(hull,'speed'); range(hull,'size'); hull.append(origin('size-status')); action(hull,'reset-boat');
-  const inertia = group(vessel,'Инерция','Отклик при разгоне и торможении. При 0 мс лодка реагирует сразу.');
+  const inertia = group(vessel,'Инерция','Тяга разгоняет лодку, вода постепенно гасит скорость. При повороте лодка сохраняет ход. 0 мс убирает задержку отклика.');
   range(inertia,'boat-acceleration',false,'мс');
   range(inertia,'boat-braking',false,'мс');
-  const trail=group(vessel,'След лодки','Слои видны, когда лодка движется вперёд. Можно включить несколько сразу.');
+  const trail=group(vessel,'След лодки','Шейдер рисует след от кормы и постепенно растворяет его на воде. Слои можно сочетать.');
   for(const key of ['glide','foam','oars']) {
     const c=origin('wake-'+key+'-enabled'), originalLayer=c.closest<HTMLElement>('.wake-layer')!;
     const slot=el('div','ss-layer');
