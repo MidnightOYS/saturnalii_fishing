@@ -9,71 +9,35 @@
   font: 14px/1.45 system-ui, sans-serif;
 }
 
-body { margin: 0; }
+body { margin: 0; overflow: hidden; }
 
-main {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: 100svh;
-  max-width: 2200px;
-  margin: auto;
-  padding: clamp(12px, 2vw, 32px);
-  gap: clamp(12px, 2vw, 26px);
-}
+main, #map { position: fixed; inset: 0; }
 
-header, footer {
-  width: 100%;
-  margin-inline: auto;
-}
-
-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-h1 {
-  margin: 4px 0 0;
-  font: normal clamp(23px, 3.1vw, 49px)/1.04 Georgia, serif;
-  letter-spacing: -.035em;
-}
-
-.edition {
-  margin: 0;
-  color: var(--gd-currency);
-  letter-spacing: .075em;
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.viewport {
-  display: grid;
-  place-items: center;
-  align-self: center;
-  position: relative;
-}
-
-.map {
-  position: relative;
-  width: min(100%, max(360px, calc((100svh - 160px) * 16 / 9)));
-  aspect-ratio: 16 / 9;
+#map {
   overflow: hidden;
   background: var(--gd-deep-water);
-  box-shadow: 0 0 0 1px var(--gd-border-decor), 0 15px 70px #0007;
-  touch-action: manipulation;
+  touch-action: none;
   cursor: crosshair;
 }
 
-canvas {
+#map[data-panning] { cursor: grabbing; }
+#map:focus { outline: none; }
+
+canvas, #vignette {
   display: block;
-  width: 100%;
-  height: 100%;
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-#overlay { pointer-events: none; }
+#overlay, #vignette { pointer-events: none; }
+
+#vignette {
+  background: radial-gradient(ellipse farthest-corner at var(--vignette-x, 50%) var(--vignette-y, 50%),
+      transparent var(--vignette-inner, 33%), var(--vignette-color, var(--gd-bg-canvas)) var(--vignette-outer, 100%));
+  opacity: var(--vignette-strength, 0);
+}
 
 #status {
   position: absolute;
@@ -85,29 +49,56 @@ canvas {
   background: var(--gd-bg-hud);
 }
 
+#settings-toggle {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  padding-inline: 12px;
+  background: var(--gd-bg-panel);
+}
+
 #settings {
   position: absolute;
   z-index: 1;
-  top: 10px;
-  right: max(10px, calc((100% - max(360px, (100svh - 160px) * 16 / 9)) / 2 + 10px));
+  top: 60px;
+  right: 10px;
   display: grid;
-  width: min(295px, calc(100% - 20px));
-  padding: 15px;
-  gap: 9px;
+  width: min(320px, calc(100% - 20px));
+  max-height: calc(100% - 70px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 15px;
+  gap: 14px;
   background: var(--gd-bg-panel);
   border: 1px solid var(--gd-border-decor);
-  box-shadow: 0 12px 32px #0008;
 }
 
 [hidden], #settings[hidden] { display: none; }
 
-label { font-weight: 600; }
-.range-label { display: flex; justify-content: space-between; gap: 10px; }
+fieldset {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 0 0;
+  gap: 5px;
+  border: 0;
+  border-top: 1px solid var(--gd-border-decor);
+}
+
+legend { padding: 0 6px 0 0; color: var(--gd-currency); font-weight: 650; }
+label { font-weight: 550; }
+.range-label, .color-label { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 output { color: var(--gd-currency); font-variant-numeric: tabular-nums; }
-input { accent-color: var(--gd-action-bg); margin: 0 0 6px; }
+input { accent-color: var(--gd-action-bg); margin: 0 0 3px; }
+input[type='color'] { width: 42px; height: 25px; padding: 1px; cursor: pointer; }
 .checkbox { display: flex; align-items: center; gap: 8px; }
 .checkbox input { margin: 0; }
 .notice { color: var(--gd-warning-fg); margin: 0; }
+.wake-layer { display: grid; gap: 5px; padding-top: 8px; border-top: 1px solid var(--gd-border-decor); }
 
 button, select {
   font: inherit;
@@ -121,15 +112,3 @@ button, select {
 button { cursor: pointer; }
 button:hover, button[aria-expanded='true'] { border-color: var(--gd-selected-border); }
 :focus-visible { outline: 2px solid var(--gd-focus-outer); outline-offset: 3px; }
-footer { color: var(--gd-fg-secondary); font-size: 12px; }
-
-@media (max-width: 550px) {
-  header { align-items: start; }
-  .map { width: 100%; }
-  #settings {
-    position: static;
-    justify-self: stretch;
-    width: auto;
-    margin-top: 12px;
-  }
-}

@@ -1,14 +1,26 @@
 import {
-  Camera, Mesh, NoColorSpace, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector4, WebGLRenderer,
+  Camera, Mesh, NoColorSpace, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 
 export type WaterVariant = 0 | 1;
 
+export interface WaterSettings {
+  variant: WaterVariant;
+  strength: number;
+  waveScale: number;
+  distortion: number;
+  glints: number;
+  foam: number;
+  foamWidth: number;
+  foamColor: string;
+}
+
 const vertexShader = `
 varying vec2 v_mapUv;
+uniform vec4 u_view;
 
 void main() {
-  v_mapUv = vec2(uv.x, 1.0 - uv.y);
+  v_mapUv = u_view.xy + vec2(uv.x, 1.0 - uv.y) * u_view.zw;
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `;
@@ -17,10 +29,15 @@ void main() {
 const fragmentShader = `
 varying vec2 v_mapUv;
 
-uniform float u_viewWidth;
 uniform float u_time;
 uniform float u_variant;
+uniform float u_strength;
+uniform float u_waveScale;
+uniform float u_distortion;
+uniform float u_glints;
 uniform float u_foam;
+uniform float u_foamWidth;
+uniform vec3 u_foamColor;
 uniform sampler2D u_coast;
 
 // Palette values are display RGB. They are sampled in the deep channel, the
@@ -69,6 +86,7 @@ vec3 paintWater(vec2 uv, float shore, float t, float variant) {
   // across the bay, unlike a single texture rotated over the whole plane.
   vec2 plane = vec2((uv.x - .50) * mix(3.2, 1.65, uv.y),
                     log(1.0 + 3.0 * uv.y) * .86);
+  plane /= u_waveScale;
   float heel = sin(plane.x * 4.2 + plane.y * 6.8);
   float swell = sin(plane.x * 7.1 - plane.y * 8.6 - .32 * t);
   plane.y += heel * .047 + swell * .020;
@@ -104,22 +122,24 @@ vec3 paintWater(vec2 uv, float shore, float t, float variant) {
   float glimmer = smoothstep(.91 - .028 * variant, .97, bristle + .06 * facets) *
                   smoothstep(.68, .81, clusterField);
   color = mix(color, TURQUOISE, brush);
-  color = mix(color, JADE, blade * (.47 + .14 * variant));
-  color = mix(color, MINT, glimmer * (.58 + .15 * variant));
+  color = mix(color, JADE, min(1.0, u_glints * blade * (.47 + .14 * variant)));
+  color = mix(color, MINT, min(1.0, u_glints * glimmer * (.58 + .15 * variant)));
   return color;
 }
 
 vec3 washAtShore(vec3 color, vec2 uv, float shore, float t, float variant) {
   // Each contour samples the same distance field as the land. Varying the
   // widths and gaps breaks the silhouette up like foam against jagged rock.
+  shore /= u_foamWidth;
   vec2 px = uv * vec2(1536.0, 856.0);
   float longBreak = noise21(px * .044 + vec2(.10 * t, -.12 * t));
   float smallBreak = noise21(px * .102 + vec2(14.0, 9.0 - .13 * t));
   float shimmer = .40 + .60 * longBreak;
   float wiggle = (longBreak - .5) * 4.8 + (smallBreak - .5) * 1.7;
   float advancing = sin(t * .75 + longBreak * 6.283) * (.78 + variant * .52);
-  float aa = max(.42, .52 * 1536.0 / u_viewWidth);
-  float contact = narrowBand(shore - .62, .44, aa) * (.14 + .43 * shimmer);
+  float aa = max(.30, .64 * fwidth(shore));
+  float contact = narrowBand(shore - .94, .65, aa + .35) * (.42 + .37 * shimmer);
+  float wash = narrowBand(shore - 1.7 - wiggle * .12, .36, aa + .7) * (.20 + .16 * smallBreak);
   float edge = narrowBand(shore - 2.05 - wiggle * .37 - advancing,
                           .32 + .34 * shimmer + .24 * variant, aa);
   edge *= smoothstep(.27, .63, .74 * longBreak + .26 * smallBreak);
@@ -130,10 +150,10 @@ vec3 washAtShore(vec3 color, vec2 uv, float shore, float t, float variant) {
                           .50 + .62 * variant, 1.12) * smoothstep(.57, .78, longBreak);
   float halo = (1.0 - smoothstep(0.0, 22.0 + 11.0 * variant, shore)) *
                (.047 + .098 * shimmer) * u_foam;
-  vec3 foamTeal = vec3(16.0, 157.0, 142.0) / 255.0;
-  vec3 foamCore = vec3(144.0, 238.0, 185.0) / 255.0;
-  color = mix(color, foamTeal, clamp(halo + u_foam * (.12 * contact + .34 * wake + .26 * echo), 0.0, 1.0));
-  float core = max(contact * .64, edge * (.74 + variant * .08)) + wake * (.20 + .12 * variant);
+  vec3 foamTeal = u_foamColor * (vec3(16.0, 157.0, 142.0) / vec3(144.0, 238.0, 185.0));
+  vec3 foamCore = u_foamColor;
+  color = mix(color, foamTeal, clamp(halo + u_foam * (.17 * contact + .34 * wake + .26 * echo), 0.0, 1.0));
+  float core = max(contact * .74 + wash, edge * (.74 + variant * .08)) + wake * (.20 + .12 * variant);
   return mix(color, foamCore, clamp(core * u_foam * (.86 + .17 * variant), 0.0, .96));
 }
 
@@ -145,53 +165,53 @@ vec2 toTextureUv(vec2 mapUv) {
 
 // Keep the location's painted brush clusters and underwater bronze stationary
 // on average. This flow distorts only water and only by a few image pixels.
-vec3 compositeArt(vec3 water, vec2 uv, vec3 mask, float shore, float t, float variant) {
-  vec2 wavePoint = uv * vec2(38.0, 58.0);
+vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float variant, float steady) {
+  vec2 wavePoint = uv * vec2(38.0, 58.0) / u_waveScale;
   float primary = wavePoint.x * .69 + wavePoint.y * 1.17 - t * 1.65;
   float crosswave = wavePoint.x * 1.27 - wavePoint.y * .67 + t * 1.21;
   vec2 wave = vec2(sin(primary), .42 * cos(crosswave))
             + vec2(.36 * cos(crosswave * .79), .21 * sin(primary * 1.80));
   vec2 statueDelta = (uv - vec2(.717, .358)) / vec2(.10, .134);
   float statue = 1.0 - smoothstep(.53, 1.26, length(statueDelta));
-  float mobility = smoothstep(2.0, 23.0, shore) * (1.0 - statue * .62);
-  vec2 bent = clamp(uv + wave * (.0021 + variant * .0025) * mobility, 0.0, 1.0);
-  vec3 bentMask = texture2D(u_coast, toTextureUv(bent)).rgb;
-  bent = mix(bent, uv, smoothstep(.02, .88, max(bentMask.g, bentMask.b)));
+  float mobility = smoothstep(2.0, 23.0, shore) * (1.0 - statue * .62) * (1.0 - steady);
+  vec2 bent = clamp(uv + wave * (.0021 + variant * .0025) * mobility * u_distortion, 0.0, 1.0);
+  vec3 displacedMask = texture2D(u_coast, toTextureUv(bent)).rgb;
+  bent = mix(bent, uv, smoothstep(.02, .28, max(displacedMask.g, displacedMask.b)));
   vec3 painted = texture2D(u_art, toTextureUv(bent)).rgb;
 
   // Baked shoreline highlights fade with the same control as the live wash.
   // The bronze, warm artificial light and deep teal brushwork retain their color.
   float mint = smoothstep(.32, .50, painted.g) * smoothstep(.09, .30, painted.g - painted.r)
       * smoothstep(.05, .20, painted.b - painted.r);
-  float bakedFoam = mint * (1.0 - smoothstep(5.0, 28.0, shore)) * (1.0 - max(mask.g, mask.b));
+  float bakedFoam = mint * (1.0 - smoothstep(5.0, 28.0 * max(1.0, u_foamWidth), shore)) * (1.0 - dry);
   float removeFoam = bakedFoam * (.20 + .78 * (1.0 - min(u_foam, 1.0)));
   painted = mix(painted, water, removeFoam);
 
-  float loosePaint = (.075 + .15 * variant) * (1.0 - statue * .84);
+  float loosePaint = (.075 + .15 * variant) * (1.0 - statue * .84) * (1.0 - steady * .94);
   vec3 layered = mix(painted, water, loosePaint * (1.0 - bakedFoam * .52));
   float waveGlint = smoothstep(.31, .72, painted.g) * (.5 + .5 * sin(primary + .35 * cos(crosswave)));
-  layered += vec3(.018, .11, .088) * waveGlint * (.28 + variant * .72) * (1.0 - statue * .35);
+  layered += u_glints * vec3(.018, .11, .088) * waveGlint * (.28 + variant * .72) * (1.0 - statue * .35) * (1.0 - steady * .80);
   return layered;
 }
 
 void main() {
   vec2 uv = v_mapUv;
-  // Coast texture channels: R distance to the water contact in reference pixels
-  // divided by 255, G land silhouette, B water exclusion at fixed structures.
+  // R stores square-root encoded shore distance. G steadies submerged paint.
+  // B preserves painted surfaces above the water.
   vec3 mask = texture2D(u_coast, toTextureUv(uv)).rgb;
-  float dry = max(mask.g, mask.b);
+  float dry = smoothstep(.025, .79, mask.b);
   vec3 painted = texture2D(u_art, toTextureUv(uv)).rgb;
-  if (dry >= .999) {
+  if (dry >= .999 || u_strength <= 0.0) {
     gl_FragColor = vec4(painted, 1.0);
     return;
   }
-  float shore = mask.r * 255.0;
+  float shore = mask.r * mask.r * 128.0;
   float variant = clamp(u_variant, 0.0, 1.0);
   float t = u_time * (.71 + variant * .34);
   vec3 color = paintWater(uv, shore, t, variant);
-  color = compositeArt(color, uv, mask, shore, t, variant);
+  color = compositeArt(color, uv, dry, shore, t, variant, mask.g);
   color = washAtShore(color, uv, shore, t, variant);
-  gl_FragColor = vec4(mix(color, painted, dry), 1.0);
+  gl_FragColor = vec4(mix(painted, color, u_strength * (1.0 - dry)), 1.0);
 }
 `;
 
@@ -200,15 +220,21 @@ export function createWater(art: Texture, coast: Texture) {
   art.colorSpace = NoColorSpace;
   coast.colorSpace = NoColorSpace;
 
-  const viewport = new Vector4();
   const uniforms = {
     u_art: { value: art },
     u_coast: { value: coast },
-    u_viewWidth: { value: 1 },
+    u_view: { value: new Vector4() },
     u_time: { value: 0 },
     u_variant: { value: 0 },
+    u_strength: { value: 1 },
+    u_waveScale: { value: 1 },
+    u_distortion: { value: 1 },
+    u_glints: { value: 1 },
     u_foam: { value: 1 },
+    u_foamWidth: { value: 1 },
+    u_foamColor: { value: new Vector3() },
   };
+  let foamColor = '';
   const geometry = new PlaneGeometry(2, 2);
   const material = new ShaderMaterial({
     uniforms,
@@ -217,6 +243,7 @@ export function createWater(art: Texture, coast: Texture) {
     depthTest: false,
     depthWrite: false,
     toneMapped: false,
+    extensions: { derivatives: true },
   });
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -225,11 +252,21 @@ export function createWater(art: Texture, coast: Texture) {
   scene.add(mesh);
 
   return {
-    render(renderer: WebGLRenderer, time: number, variant: WaterVariant, foam = 1) {
-      uniforms.u_viewWidth.value = Math.max(1, renderer.getCurrentViewport(viewport).z);
+    render(renderer: WebGLRenderer, time: number, view: Vector4, settings: WaterSettings) {
+      uniforms.u_view.value.copy(view);
       uniforms.u_time.value = time;
-      uniforms.u_variant.value = variant;
-      uniforms.u_foam.value = foam;
+      uniforms.u_variant.value = settings.variant;
+      uniforms.u_strength.value = settings.strength;
+      uniforms.u_waveScale.value = settings.waveScale;
+      uniforms.u_distortion.value = settings.distortion;
+      uniforms.u_glints.value = settings.glints;
+      uniforms.u_foam.value = settings.foam;
+      uniforms.u_foamWidth.value = settings.foamWidth;
+      if (settings.foamColor !== foamColor) {
+        foamColor = settings.foamColor;
+        const rgb = Number.parseInt(foamColor.slice(1), 16);
+        uniforms.u_foamColor.value.set((rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255);
+      }
       renderer.render(scene, camera);
     },
     dispose() {

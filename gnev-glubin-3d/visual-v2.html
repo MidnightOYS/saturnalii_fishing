@@ -9,28 +9,87 @@
 </head>
 <body>
   <main>
-    <header>
-      <div>
-        <p class="edition">Гнев глубин · Visual V2</p>
-        <h1>Гавань затонувшего лика</h1>
-      </div>
-      <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings">Настройки</button>
-    </header>
+    <div id="map" aria-label="Карта гавани" tabindex="-1">
+      <canvas id="scene" aria-label="Гавань с лодкой Одиссея"></canvas>
+      <div id="vignette" aria-hidden="true"></div>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <p id="status" role="status" hidden></p>
+    </div>
 
-    <div class="viewport">
-      <div id="map" class="map" aria-label="Карта гавани">
-        <canvas id="scene" aria-label="Гавань с лодкой Одиссея"></canvas>
-        <canvas id="overlay" aria-hidden="true"></canvas>
-        <p id="status" role="status">Загружаем гавань…</p>
-      </div>
-      <form id="settings" aria-label="Настройки гавани" hidden>
-        <label for="water">Шейдер воды</label>
+    <button id="settings-toggle" type="button"
+      title="Настройки (O)" aria-expanded="false" aria-controls="settings">Настройки</button>
+
+    <form id="settings" aria-label="Настройки гавани" hidden>
+      <fieldset>
+        <legend>След лодки</legend>
+        <section class="wake-layer" aria-label="Тихий ход">
+          <label class="checkbox"><input id="wake-glide-enabled" type="checkbox"> Тихий ход</label>
+          <div class="range-label"><label for="wake-glide-scale">Размер</label><output id="wake-glide-scale-value" for="wake-glide-scale">100%</output></div>
+          <input id="wake-glide-scale" type="range" min="40" max="220" value="100" step="5">
+          <div class="range-label"><label for="wake-glide-opacity">Видимость</label><output id="wake-glide-opacity-value" for="wake-glide-opacity">70%</output></div>
+          <input id="wake-glide-opacity" type="range" min="0" max="100" value="70" step="1">
+        </section>
+        <section class="wake-layer" aria-label="Пенный кильватер">
+          <label class="checkbox"><input id="wake-foam-enabled" type="checkbox"> Пенный кильватер</label>
+          <div class="range-label"><label for="wake-foam-scale">Размер</label><output id="wake-foam-scale-value" for="wake-foam-scale">90%</output></div>
+          <input id="wake-foam-scale" type="range" min="40" max="220" value="90" step="5">
+          <div class="range-label"><label for="wake-foam-opacity">Видимость</label><output id="wake-foam-opacity-value" for="wake-foam-opacity">35%</output></div>
+          <input id="wake-foam-opacity" type="range" min="0" max="100" value="35" step="1">
+        </section>
+        <section class="wake-layer" aria-label="Гребки">
+          <label class="checkbox"><input id="wake-oars-enabled" type="checkbox"> Гребки</label>
+          <div class="range-label"><label for="wake-oars-scale">Размер</label><output id="wake-oars-scale-value" for="wake-oars-scale">75%</output></div>
+          <input id="wake-oars-scale" type="range" min="40" max="220" value="75" step="5">
+          <div class="range-label"><label for="wake-oars-opacity">Видимость</label><output id="wake-oars-opacity-value" for="wake-oars-opacity">25%</output></div>
+          <input id="wake-oars-opacity" type="range" min="0" max="100" value="25" step="1">
+        </section>
+        <button id="reset-wake" type="button">Сбросить след</button>
+      </fieldset>
+      <fieldset>
+        <legend>Вода</legend>
+        <label for="water">Шейдер</label>
         <select id="water">
           <option value="0">Тихая вода</option>
           <option value="1">Живое течение</option>
         </select>
+        <div class="range-label"><label for="water-strength">Интенсивность шейдера</label><output id="water-strength-value" for="water-strength">100%</output></div>
+        <input id="water-strength" type="range" min="0" max="100" value="100" step="5">
+        <div class="range-label"><label for="water-speed">Скорость течения</label><output id="water-speed-value" for="water-speed">100%</output></div>
+        <input id="water-speed" type="range" min="0" max="250" value="100" step="5">
+        <div class="range-label"><label for="wave-scale">Масштаб волн</label><output id="wave-scale-value" for="wave-scale">100%</output></div>
+        <input id="wave-scale" type="range" min="40" max="250" value="100" step="5">
+        <div class="range-label"><label for="distortion">Искажение поверхности</label><output id="distortion-value" for="distortion">100%</output></div>
+        <input id="distortion" type="range" min="0" max="200" value="100" step="5">
+        <div class="range-label"><label for="glints">Блики</label><output id="glints-value" for="glints">100%</output></div>
+        <input id="glints" type="range" min="0" max="200" value="100" step="5">
         <div class="range-label"><label for="foam">Береговая пена</label><output id="foam-value" for="foam">100%</output></div>
         <input id="foam" type="range" min="0" max="175" value="100" step="5">
+        <div class="range-label"><label for="foam-width">Ширина полосы пены</label><output id="foam-width-value" for="foam-width">100%</output></div>
+        <input id="foam-width" type="range" min="35" max="225" value="100" step="5">
+        <div class="color-label">
+          <label for="foam-color">Цвет пены</label><input id="foam-color" type="color" value="#90eeb9">
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Виньетка</legend>
+        <div class="range-label"><label for="vignette-strength">Интенсивность</label><output id="vignette-strength-value" for="vignette-strength">0%</output></div>
+        <input id="vignette-strength" type="range" min="0" max="100" value="0" step="1">
+        <div class="color-label">
+          <label for="vignette-color">Цвет виньетки</label><input id="vignette-color" type="color" value="#100d0b">
+        </div>
+        <div class="range-label"><label for="vignette-area">Зона влияния</label><output id="vignette-area-value" for="vignette-area">67%</output></div>
+        <input id="vignette-area" type="range" min="5" max="100" value="67" step="1">
+        <div class="range-label"><label for="vignette-softness">Мягкость</label><output id="vignette-softness-value" for="vignette-softness">100%</output></div>
+        <input id="vignette-softness" type="range" min="0" max="100" value="100" step="1">
+        <div class="range-label"><label for="vignette-x">Центр по горизонтали</label><output id="vignette-x-value" for="vignette-x">50%</output></div>
+        <input id="vignette-x" type="range" min="0" max="100" value="50" step="1">
+        <div class="range-label"><label for="vignette-y">Центр по вертикали</label><output id="vignette-y-value" for="vignette-y">50%</output></div>
+        <input id="vignette-y" type="range" min="0" max="100" value="50" step="1">
+      </fieldset>
+      <fieldset>
+        <legend>Лодка и вид</legend>
+        <div class="range-label"><label for="map-zoom">Масштаб карты</label><output id="map-zoom-value" for="map-zoom">100%</output></div>
+        <input id="map-zoom" type="range" min="100" max="400" value="100" step="1">
         <div class="range-label"><label for="speed">Скорость лодки</label><output id="speed-value" for="speed">100%</output></div>
         <input id="speed" type="range" min="40" max="200" value="100" step="5">
         <div class="range-label"><label for="size">Размер лодки</label><output id="size-value" for="size">100%</output></div>
@@ -38,10 +97,9 @@
         <p id="size-status" class="notice" role="status" hidden></p>
         <label class="checkbox"><input id="debug" type="checkbox"> Показать коллизии</label>
         <button id="reset-boat" type="button">Вернуть лодку к причалу</button>
-      </form>
-    </div>
-
-    <footer>Нажмите на воду, чтобы плыть. На клавиатуре — WASD или стрелки.</footer>
+        <button id="reset-view" type="button">Сбросить вид</button>
+      </fieldset>
+    </form>
   </main>
 </body>
 </html>
