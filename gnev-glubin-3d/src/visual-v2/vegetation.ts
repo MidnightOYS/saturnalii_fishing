@@ -1,0 +1,540 @@
+import {
+  CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Scene, SRGBColorSpace, Texture,
+} from 'three';
+import type { Point } from './navigation';
+import type { MapView } from './map-view';
+
+const DB_NAME = 'gnev-glubin-vegetation';
+const DB_VERSION = 1;
+const MAP_ID = 'sunken-face-harbor';
+const SAVE_DELAY = 220;
+const CATEGORIES = ['Деревья', 'Кусты', 'Цветы', 'Трава', 'Другое'];
+
+export type PlantTool = 'select' | 'place' | 'brush' | 'group' | 'eraser';
+export interface PlantAsset {
+  id: string; name: string; category: string; dataUrl: string; width: number; height: number;
+  anchorX: number; anchorY: number; baseSize: number; color: string; shadow: boolean;
+}
+export interface PlantInstance {
+  id: string; assetId: string; x: number; y: number; scale: number; rotation: number; flip: boolean;
+  opacity: number; tint: string; depth: number; visible: boolean; locked: boolean;
+  origin: 'single' | 'brush' | 'group'; groupId?: string; brushId?: string;
+}
+export interface PlantPreset {
+  id: string; name: string; assets: Array<{ assetId: string; weight: number }>;
+  mode: 'uniform' | 'patch'; radius: number; density: number; minDistance: number; sizeMin: number;
+  sizeMax: number; softEdge: number; rotation: number; reflection: number; tint: boolean;
+}
+export interface PlantGroupPreset { id: string; name: string; members: Array<Omit<PlantInstance, 'id' | 'origin' | 'groupId'>> }
+interface SceneData {
+  version: 1; mapId: string; assets: PlantAsset[]; instances: PlantInstance[];
+  brushes: PlantPreset[]; groups: PlantGroupPreset[]; forbidden: Point[];
+}
+interface RuntimePlant { instance: PlantInstance; mesh: Mesh; material: MeshBasicMaterial; geometry: PlaneGeometry; shadow: Mesh; shadowMaterial: MeshBasicMaterial; shadowGeometry: PlaneGeometry }
+
+function uid(prefix: string) { return `${prefix}-${crypto.randomUUID()}`; }
+function clone<T>(value: T): T { return structuredClone(value); }
+function clamp(n: number, min: number, max: number) { return Math.min(max, Math.max(min, n)); }
+function openDb() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => request.result.createObjectStore('scenes');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Не удалось открыть хранилище'));
+  });
+}
+async function loadScene(): Promise<SceneData | null> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('scenes').objectStore('scenes').get(MAP_ID);
+    request.onsuccess = () => resolve((request.result as SceneData | undefined) ?? null);
+    request.onerror = () => reject(request.error ?? new Error('Не удалось прочитать черновик'));
+  });
+}
+async function saveScene(scene: SceneData) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('scenes', 'readwrite');
+    tx.objectStore('scenes').put(scene, MAP_ID);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Не удалось сохранить черновик'));
+  });
+}
+function imageFromUrl(url: string) {
+  const image = new Image(); image.src = url;
+  return image.decode().then(() => image);
+}
+function alphaData(image: HTMLImageElement) {
+  const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+  const context = canvas.getContext('2d'); if (!context) throw new Error('Canvas 2D недоступен');
+  context.drawImage(image, 0, 0); return context.getImageData(0, 0, image.width, image.height);
+}
+function fileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Файл не прочитан'));
+    reader.onerror = () => reject(reader.error ?? new Error('Файл не прочитан'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function zipStored(files: Array<{ name: string; data: Uint8Array }>) {
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[i] = c >>> 0; }
+  const crc = (data: Uint8Array) => { let value = 0xffffffff; for (const byte of data) value = crcTable[(value ^ byte) & 255] ^ (value >>> 8); return (value ^ 0xffffffff) >>> 0; };
+  const encoder = new TextEncoder();
+  const local: Uint8Array[] = []; const central: Uint8Array[] = []; let offset = 0;
+  const put16 = (v: DataView, at: number, n: number) => v.setUint16(at, n, true);
+  const put32 = (v: DataView, at: number, n: number) => v.setUint32(at, n, true);
+  for (const file of files) {
+    const name = encoder.encode(file.name); const sum = crc(file.data);
+    const head = new Uint8Array(30 + name.length); const view = new DataView(head.buffer);
+    put32(view, 0, 0x04034b50); put16(view, 4, 20); put16(view, 6, 0x0800); put16(view, 8, 0);
+    put32(view, 14, sum); put32(view, 18, file.data.length); put32(view, 22, file.data.length); put16(view, 26, name.length); head.set(name, 30);
+    local.push(head, file.data);
+    const dir = new Uint8Array(46 + name.length); const d = new DataView(dir.buffer);
+    put32(d, 0, 0x02014b50); put16(d, 4, 20); put16(d, 6, 20); put16(d, 8, 0x0800); put16(d, 10, 0);
+    put32(d, 16, sum); put32(d, 20, file.data.length); put32(d, 24, file.data.length); put16(d, 28, name.length); put32(d, 42, offset); dir.set(name, 46); central.push(dir);
+    offset += head.length + file.data.length;
+  }
+  const centralSize = central.reduce((sum, item) => sum + item.length, 0);
+  const end = new Uint8Array(22); const e = new DataView(end.buffer); put32(e, 0, 0x06054b50); put16(e, 8, files.length); put16(e, 10, files.length); put32(e, 12, centralSize); put32(e, 16, offset);
+  return new Blob([...local, ...central, end].map(part => part.slice().buffer as ArrayBuffer), { type: 'application/zip' });
+}
+
+export class VegetationEditor {
+  readonly root = new Scene();
+  private data: SceneData = { version: 1, mapId: MAP_ID, assets: [], instances: [], brushes: [], groups: [], forbidden: [] };
+  private images = new Map<string, HTMLImageElement>();
+  private alphaMasks = new Map<string, ImageData>();
+  private runtime = new Map<string, RuntimePlant>();
+  private selected = new Set<string>();
+  private selectedAsset = '';
+  private tool: PlantTool = 'select';
+  private activeTab: 'plants' | 'brushes' | 'groups' = 'plants';
+  private activeBrush = '';
+  private activeGroup = '';
+  private brushRadius = 75;
+  private brushDensity = 0.0015;
+  private brushDown = false;
+  private lastBrush?: Point;
+  private drag?: { start: Point; initial: Map<string, Point>; pointerId: number };
+  private undoStack: SceneData[] = [];
+  private redoStack: SceneData[] = [];
+  private hidden = false;
+  private testMode = false;
+  private saveTimer = 0;
+  private storageStatus = 'Черновик загружается…';
+  private readonly panel: HTMLElement;
+  private readonly toggle: HTMLButtonElement;
+  private status: HTMLElement;
+  private readonly map: HTMLElement;
+  private readonly view: MapView;
+  private readonly coast: ImageData;
+  private readonly screenPoint: (event: PointerEvent) => Point;
+  private readonly cursorPreview = document.createElement('div');
+  private readonly shadowTexture: CanvasTexture;
+
+  constructor(options: { panel: HTMLElement; toggle: HTMLButtonElement; map: HTMLElement; view: MapView; coast: ImageData; screenPoint: (event: PointerEvent) => Point }) {
+    this.panel = options.panel; this.toggle = options.toggle; this.map = options.map; this.view = options.view;
+    this.coast = options.coast; this.screenPoint = options.screenPoint; this.status = document.createElement('p');
+    const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = 64; shadowCanvas.height = 32;
+    const shadowContext = shadowCanvas.getContext('2d')!; const gradient = shadowContext.createRadialGradient(32, 16, 1, 32, 16, 16);
+    gradient.addColorStop(0, 'rgba(13, 10, 8, .42)'); gradient.addColorStop(1, 'rgba(13, 10, 8, 0)'); shadowContext.fillStyle = gradient; shadowContext.fillRect(0, 0, 64, 32);
+    this.shadowTexture = new CanvasTexture(shadowCanvas); this.shadowTexture.colorSpace = SRGBColorSpace;
+    this.cursorPreview.className = 'veg-cursor-preview'; this.cursorPreview.hidden = true; document.body.append(this.cursorPreview);
+    this.toggle.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; this.toggle.setAttribute('aria-expanded', String(!this.panel.hidden)); });
+    this.buildPanel(); this.installInput();
+    void this.restore();
+  }
+
+  get editing() { return !this.panel.hidden && !this.testMode; }
+  setTestMode(test: boolean) { this.testMode = test; this.renderPanel(); }
+  setBoatY(y: number, beforeBoat: boolean) {
+    for (const plant of this.runtime.values()) {
+      const visible = plant.instance.visible && !this.hidden && (beforeBoat ? y >= plant.instance.y : y < plant.instance.y);
+      plant.mesh.visible = visible; plant.shadow.visible = visible && plant.shadowMaterial.opacity > 0;
+    }
+  }
+
+  private async restore() {
+    try {
+      const hasProjectScene = await this.loadProjectScene();
+      const saved = await loadScene();
+      if (saved?.version === 1 && saved.mapId === MAP_ID) {
+        this.data = { ...this.data, ...saved };
+        for (const asset of this.data.assets) await this.installAsset(asset);
+        this.rebuildMeshes();
+      } else if (!hasProjectScene) await this.loadStarterPack();
+      this.storageStatus = 'Сохранено в этом браузере';
+    } catch (error) { this.storageStatus = `Автосохранение недоступно: ${String(error)}`; }
+    this.renderPanel();
+  }
+
+  private async loadProjectScene(): Promise<boolean> {
+    try {
+      const url = new URL('vegetation/vegetation.json', new URL('visual-v2/', document.baseURI));
+      const response = await fetch(url);
+      if (!response.ok) return false;
+      const scene = JSON.parse(await response.text()) as SceneData;
+      if (scene.version !== 1 || scene.mapId !== MAP_ID || !Array.isArray(scene.assets) || !Array.isArray(scene.instances)) return false;
+      for (const asset of scene.assets) {
+        if (asset.dataUrl.startsWith('data:')) continue;
+        const imageResponse = await fetch(new URL(asset.dataUrl, url));
+        if (!imageResponse.ok) throw new Error(`Не найден PNG ${asset.dataUrl}`);
+        asset.dataUrl = await fileAsDataUrl(new File([await imageResponse.blob()], `${asset.id}.png`, { type: 'image/png' }));
+      }
+      this.data = { ...this.data, ...scene };
+      for (const asset of scene.assets) await this.installAsset(asset);
+      this.rebuildMeshes();
+      return true;
+    } catch (error) { console.warn('Расстановка растительности из билда', error); return false; }
+  }
+
+  private async loadStarterPack() {
+    const starter = [
+      { file: 'temporary-cypress.png', name: 'Временный кипарис', category: 'Деревья', size: 78 },
+      { file: 'temporary-violet-flowers.png', name: 'Временные фиолетовые цветы', category: 'Цветы', size: 64 },
+      { file: 'temporary-coastal-grass.png', name: 'Временная прибрежная трава', category: 'Трава', size: 66 },
+    ];
+    for (const item of starter) {
+      const url = new URL(`starter/${item.file}`, new URL('vegetation/', new URL('visual-v2/', document.baseURI)));
+      const response = await fetch(url); if (!response.ok) continue;
+      const blob = await response.blob(); const dataUrl = await fileAsDataUrl(new File([blob], item.file, { type: 'image/png' })); const image = await imageFromUrl(dataUrl);
+      const asset: PlantAsset = { id: uid('starter-asset'), name: item.name, category: item.category, dataUrl, width: image.width, height: image.height, anchorX: .5, anchorY: .96, baseSize: item.size, color: '#ffffff', shadow: true };
+      this.data.assets.push(asset); this.images.set(asset.id, image);
+    }
+    const [tree, flower, grass] = this.data.assets;
+    if (tree && flower && grass) {
+      this.data.brushes = [
+        { id: uid('brush'), name: 'Фиолетовый склон', assets: [{ assetId: flower.id, weight: 3 }, { assetId: grass.id, weight: 1 }], mode: 'patch', radius: 82, density: .0018, minDistance: 19, sizeMin: .62, sizeMax: 1.08, softEdge: .3, rotation: 9, reflection: 45, tint: false },
+        { id: uid('brush'), name: 'Прибрежная поросль', assets: [{ assetId: grass.id, weight: 3 }, { assetId: flower.id, weight: 1 }], mode: 'patch', radius: 105, density: .00085, minDistance: 33, sizeMin: .72, sizeMax: 1.28, softEdge: .4, rotation: 7, reflection: 50, tint: false },
+      ];
+      const template = (assetId: string, x: number, y: number, scale: number): PlantGroupPreset['members'][number] => ({ assetId, x, y, scale, rotation: 0, flip: false, opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false });
+      this.data.groups = [
+        { id: uid('group'), name: 'Кусты у стены', members: [template(grass.id, -26, 12, 1.1), template(flower.id, 12, 5, .82), template(grass.id, 42, 18, .85)] },
+        { id: uid('group'), name: 'Кипарисы у ступеней', members: [template(tree.id, -24, 0, 1.08), template(tree.id, 26, 10, .82), template(grass.id, 4, 27, .7)] },
+        { id: uid('group'), name: 'Цветы между камнями', members: [template(flower.id, -20, 7, .82), template(grass.id, 4, 14, .74), template(flower.id, 23, 0, .66)] },
+      ];
+      await this.persistNow();
+    }
+  }
+
+  private buildPanel() {
+    this.panel.innerHTML = `<header class="veg-head"><div><strong>Растительность</strong><small id="veg-status"></small></div><button type="button" data-action="close" aria-label="Закрыть">×</button></header>
+      <div class="veg-actions"><button type="button" data-action="undo" title="Отменить (⌘/Ctrl+Z)">Отменить</button><button type="button" data-action="redo">Повторить</button><button type="button" data-action="visibility">Скрыть растения</button><button type="button" data-action="test">Плейтест</button></div>
+      <div class="veg-tabs"><button data-tab="plants">Растения</button><button data-tab="brushes">Кисти</button><button data-tab="groups">Группы</button></div>
+      <nav class="veg-tools" aria-label="Инструменты"><button data-tool="select">Выбрать</button><button data-tool="place">Поставить</button><button data-tool="brush">Кисть</button><button data-tool="group">Группа</button><button data-tool="eraser">Ластик</button></nav>
+      <div class="veg-toolbar"><input id="veg-search" type="search" placeholder="Поиск" aria-label="Поиск"><select id="veg-category" aria-label="Категория"><option value="">Все категории</option>${CATEGORIES.map(x => `<option>${x}</option>`).join('')}</select><button data-action="import-assets">Добавить PNG</button><input id="veg-files" type="file" accept="image/png" multiple hidden><input id="veg-archive" type="file" accept=".zip,application/zip" hidden></div>
+      <div id="veg-palette" class="veg-palette"></div><section id="veg-props" class="veg-props"></section>
+      <section class="veg-list"><h3>На карте</h3><div id="veg-list"></div></section>
+      <footer class="veg-footer"><span id="veg-save"></span><button data-action="export">Экспорт ZIP</button><button data-action="import-scene">Импорт</button><button data-action="clear">Очистить сцену</button></footer>`;
+    this.status = this.panel.querySelector('#veg-status')!;
+    this.panel.addEventListener('click', event => { const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action],[data-tool],[data-tab],[data-instance],[data-asset],[data-preset]'); if (!target) return; void this.onClick(target); });
+    this.panel.addEventListener('input', event => { const input = event.target as HTMLInputElement | HTMLSelectElement; if (input.id === 'veg-files') return; if (input.id === 'veg-search' || input.id === 'veg-category') this.renderPalette(); else if (input.dataset.prop) this.updateProperty(input.dataset.prop, input); });
+    this.panel.addEventListener('focusin', event => { if ((event.target as HTMLElement).dataset.prop) this.commit(); });
+    this.panel.addEventListener('change', event => { const input = event.target as HTMLInputElement; if (input.id === 'veg-files' && input.files) void this.importAssets([...input.files]); if (input.id === 'veg-archive' && input.files?.[0]) void this.importArchive(input.files[0]); });
+    this.toggle.setAttribute('aria-expanded', 'false');
+    this.renderPanel();
+  }
+
+  private async onClick(target: HTMLElement) {
+    const action = target.dataset.action;
+    if (action === 'close') { this.panel.hidden = true; this.toggle.setAttribute('aria-expanded', 'false'); return; }
+    if (action === 'undo') return this.undo(); if (action === 'redo') return this.redo();
+    if (action === 'visibility') { this.hidden = !this.hidden; this.syncVisibility(); this.renderPanel(); return; }
+    if (action === 'test') { this.testMode = !this.testMode; this.renderPanel(); return; }
+    if (action === 'import-assets') { this.panel.querySelector<HTMLInputElement>('#veg-files')!.click(); return; }
+    if (action === 'import-scene') { this.panel.querySelector<HTMLInputElement>('#veg-archive')!.click(); return; }
+    if (action === 'export') return this.exportArchive();
+    if (action === 'clear') { if (confirm('Удалить все растения и пользовательские пресеты на этой карте?')) { this.commit(); this.data.instances = []; this.data.brushes = []; this.data.groups = []; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); } return; }
+    if (target.dataset.tool) { this.tool = target.dataset.tool as PlantTool; this.renderPanel(); return; }
+    if (target.dataset.tab) { this.activeTab = target.dataset.tab as typeof this.activeTab; this.renderPanel(); return; }
+    if (target.dataset.asset) { this.selectedAsset = target.dataset.asset; this.tool = 'place'; this.renderPanel(); return; }
+    if (target.dataset.preset) { if (this.activeTab === 'brushes') { this.activeBrush = target.dataset.preset; this.tool = 'brush'; } else { this.activeGroup = target.dataset.preset; this.tool = 'group'; } this.renderPanel(); return; }
+    if (target.dataset.instance) { this.selectInstance(target.dataset.instance, true); return; }
+    if (action === 'save-brush') return this.saveBrush();
+    if (action === 'save-group') return this.saveGroup();
+    if (action === 'duplicate') return this.duplicateSelected();
+    if (action === 'delete') return this.deleteSelected();
+    if (action === 'reset-instance') return this.resetSelected();
+    if (action === 'toggle-lock' || action === 'toggle-instance') {
+      const id = target.dataset.instance;
+      if (id) { this.selectInstance(id); this.mutateSelected(item => { if (action === 'toggle-instance') item.visible = !item.visible; else item.locked = !item.locked; }); }
+    }
+  }
+
+  private installInput() {
+    this.map.addEventListener('pointerdown', event => {
+      if (!this.editing || event.button !== 0 || event.shiftKey) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      const point = this.view.worldPoint(this.screenPoint(event)); this.map.setPointerCapture(event.pointerId);
+      if (this.tool === 'place' && this.selectedAsset) this.place(point, 'single');
+      else if (this.tool === 'group' && this.activeGroup) this.placeGroup(point);
+      else if (this.tool === 'brush') { this.brushDown = true; this.lastBrush = point; this.beginBrush(point); }
+      else if (this.tool === 'eraser') { this.brushDown = true; this.lastBrush = point; this.eraseAt(point); }
+      else { const found = this.hitTest(point); if (found) { if (event.metaKey || event.ctrlKey) this.selected.has(found.id) ? this.selected.delete(found.id) : this.selected.add(found.id); else this.selectInstance(found.id); const item = this.selected.has(found.id) ? found : undefined; if (item && !item.locked) { this.commit(); const initial = new Map<string, Point>(); for (const id of this.selected) { const selected = this.find(id); if (selected && !selected.locked) initial.set(id, { x: selected.x, y: selected.y }); } this.drag = { start: point, initial, pointerId: event.pointerId }; } } else { this.selected.clear(); this.renderPanel(); } }
+      this.map.setPointerCapture(event.pointerId);
+    }, true);
+    this.map.addEventListener('pointermove', event => {
+      if (this.editing && this.tool === 'place' && this.selectedAsset) this.updateCursorPreview(event);
+      else this.cursorPreview.hidden = true;
+      if (!this.editing) return;
+      const point = this.view.worldPoint(this.screenPoint(event));
+      if (this.drag?.pointerId === event.pointerId) { const dx = point.x - this.drag.start.x; const dy = point.y - this.drag.start.y; for (const [id, start] of this.drag.initial) { const item = this.find(id); if (item) { item.x = clamp(start.x + dx, 0, 2048); item.y = clamp(start.y + dy, 0, 1152); this.updateMesh(id); } } this.renderProperties(); }
+      else if (this.brushDown && this.lastBrush) {
+        const dx = point.x - this.lastBrush.x; const dy = point.y - this.lastBrush.y; const length = Math.hypot(dx, dy); const steps = Math.floor(length / 18);
+        for (let step = 1; step <= steps; step++) { const next = { x: this.lastBrush.x + dx * (18 * step / length), y: this.lastBrush.y + dy * (18 * step / length) }; if (this.tool === 'brush') this.beginBrush(next, true); else this.eraseAt(next, true); }
+        if (steps) this.lastBrush = { x: this.lastBrush.x + dx * (18 * steps / length), y: this.lastBrush.y + dy * (18 * steps / length) };
+      }
+    }, true);
+    const end = () => { if (this.drag) { this.drag = undefined; this.scheduleSave(); this.renderPanel(); } if (this.brushDown) { this.brushDown = false; this.lastBrush = undefined; this.scheduleSave(); this.renderPanel(); } };
+    this.map.addEventListener('pointerup', end, true); this.map.addEventListener('pointercancel', end, true); this.map.addEventListener('lostpointercapture', end, true);
+    window.addEventListener('keydown', event => {
+      if (!this.editing || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.code === 'KeyZ') { event.preventDefault(); event.shiftKey ? this.redo() : this.undo(); }
+      else if (event.code === 'Escape') { this.tool = 'select'; this.selected.clear(); this.renderPanel(); }
+      else if (event.code === 'Delete' || event.code === 'Backspace') { event.preventDefault(); this.deleteSelected(); }
+    });
+  }
+
+  private async importAssets(files: File[]) {
+    const pngs = files.filter(file => file.type === 'image/png' || file.name.toLowerCase().endsWith('.png'));
+    if (!pngs.length) { this.message('Импорт не выполнен: выбери файлы PNG.'); return; }
+    this.commit();
+    for (const file of pngs) {
+      try {
+        const dataUrl = await fileAsDataUrl(file); const image = await imageFromUrl(dataUrl);
+        const name = file.name.replace(/\.png$/i, '').replace(/[-_]+/g, ' ');
+        const category = /tree|кипарис|дерев/i.test(name) ? 'Деревья' : /flower|цвет|лаванд|ирис/i.test(name) ? 'Цветы' : /grass|трава/i.test(name) ? 'Трава' : /bush|куст|зарос/i.test(name) ? 'Кусты' : 'Другое';
+        const asset: PlantAsset = { id: uid('asset'), name, category, dataUrl, width: image.width, height: image.height, anchorX: .5, anchorY: .96, baseSize: Math.min(140, Math.max(28, image.height * .28)), color: '#ffffff', shadow: true };
+        this.data.assets.push(asset); this.selectedAsset = asset.id; this.images.set(asset.id, image);
+      } catch (error) { this.message(`Не удалось загрузить ${file.name}: ${String(error)}`); }
+    }
+    await this.persistNow(); this.tool = 'place'; this.renderPanel();
+  }
+
+  private async installAsset(asset: PlantAsset) { this.images.set(asset.id, await imageFromUrl(asset.dataUrl)); }
+  private place(point: Point, origin: PlantInstance['origin'], options: Partial<PlantInstance> = {}) {
+    const asset = this.data.assets.find(x => x.id === this.selectedAsset); if (!asset) return;
+    this.commit();
+    const item: PlantInstance = { id: uid('plant'), assetId: asset.id, x: point.x, y: point.y, scale: 1, rotation: 0, flip: false, opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin, ...options };
+    item.x = clamp(item.x, 0, 2048); item.y = clamp(item.y, 0, 1152);
+    if (!this.isLand(item.x, item.y)) this.message('Опора растения в воде. Можно оставить его как прибрежный объект или сдвинуть на сушу.');
+    this.data.instances.push(item); this.selected = new Set([item.id]); this.addMesh(item); this.updateMesh(item.id); this.scheduleSave(); this.renderPanel();
+  }
+
+  private placeGroup(point: Point) {
+    const preset = this.data.groups.find(x => x.id === this.activeGroup); if (!preset?.members.length) return;
+    this.commit(); const groupId = uid('placed-group'); const created: PlantInstance[] = [];
+    const members = preset.members.filter(member => this.data.assets.some(asset => asset.id === member.assetId)).map(member => ({ member, x: point.x + member.x, y: point.y + member.y }));
+    const invalid = members.find(item => !this.isLand(item.x, item.y));
+    if (invalid) { const name = this.data.assets.find(asset => asset.id === invalid.member.assetId)?.name ?? 'Растение'; this.message(`Группу нельзя поставить: опора «${name}» попадает в воду или за берег.`); return; }
+    for (const { member, x, y } of members) { const item = { ...clone(member), id: uid('plant'), x, y, origin: 'group' as const, groupId }; this.data.instances.push(item); created.push(item); this.addMesh(item); this.updateMesh(item.id); }
+    this.selected = new Set(created.map(x => x.id)); this.scheduleSave(); this.renderPanel();
+  }
+
+  private beginBrush(point: Point, continueStroke = false) {
+    const preset = this.data.brushes.find(x => x.id === this.activeBrush);
+    const assets = preset?.assets.length ? preset.assets : this.selectedAsset ? [{ assetId: this.selectedAsset, weight: 1 }] : [];
+    if (!assets.length) { this.message('Выбери растение перед мазком.'); return; }
+    const radius = preset?.radius ?? this.brushRadius; const density = preset?.density ?? this.brushDensity;
+    const area = Math.PI * radius * radius; const count = clamp(Math.round(area * density), 1, 45);
+    const minDistance = preset?.minDistance ?? 22; const made: PlantInstance[] = [];
+    const seed = Math.floor((point.x * 17 + point.y * 43 + this.data.instances.length * 101) * 1000) >>> 0;
+    let randomState = seed || 1; const rand = () => { randomState = (randomState * 1664525 + 1013904223) >>> 0; return randomState / 4294967296; };
+    const chooseAsset = () => { const sum = assets.reduce((n, item) => n + Math.max(.01, item.weight), 0); let roll = rand() * sum; return assets.find(item => (roll -= Math.max(.01, item.weight)) <= 0)?.assetId ?? assets[0].assetId; };
+    if (!continueStroke) this.commit();
+    for (let i = 0; i < count; i++) {
+      const angle = rand() * Math.PI * 2; const dist = radius * Math.sqrt(rand()); const x = point.x + Math.cos(angle) * dist; const y = point.y + Math.sin(angle) * dist;
+      const assetId = chooseAsset(); if (!this.data.assets.some(asset => asset.id === assetId) || !this.isLand(x, y)) continue;
+      if (Math.hypot(point.x - x, point.y - y) > radius + 1) continue;
+      if (this.data.instances.some(item => Math.hypot(item.x - x, item.y - y) < minDistance) || made.some(item => Math.hypot(item.x - x, item.y - y) < minDistance)) continue;
+      const sizeMin = preset?.sizeMin ?? .75; const sizeMax = preset?.sizeMax ?? 1.25;
+      const item: PlantInstance = { id: uid('plant'), assetId, x, y, scale: sizeMin + rand() * (sizeMax - sizeMin), rotation: (rand() * 2 - 1) * (preset?.rotation ?? 8) * Math.PI / 180, flip: rand() < ((preset?.reflection ?? 0) / 100), opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin: 'brush', brushId: this.activeBrush || undefined };
+      made.push(item);
+    }
+    this.data.instances.push(...made); for (const item of made) { this.addMesh(item); this.updateMesh(item.id); }
+    this.selected.clear(); this.scheduleSave(); this.renderPanel();
+  }
+
+  private eraseAt(point: Point, continueStroke = false) {
+    const radius = this.brushRadius; const victims = this.data.instances.filter(item => !item.locked && item.origin === 'brush' && Math.hypot(item.x - point.x, item.y - point.y) < radius);
+    if (!victims.length) return; if (!continueStroke) this.commit();
+    for (const item of victims) { this.data.instances = this.data.instances.filter(other => other.id !== item.id); this.removeMesh(item.id); }
+    this.selected.clear(); this.renderPanel();
+  }
+
+  private saveBrush() {
+    const ids = [...this.selected].map(id => this.find(id)).filter((x): x is PlantInstance => Boolean(x)).map(item => item.assetId);
+    const source = ids.length ? [...new Set(ids)] : this.selectedAsset ? [this.selectedAsset] : [];
+    if (!source.length) { this.message('Выбери растение или несколько объектов.'); return; }
+    const name = prompt('Название кисти', 'Фиолетовый склон'); if (!name) return;
+    this.commit(); const preset: PlantPreset = { id: uid('brush'), name, assets: source.map(assetId => ({ assetId, weight: 1 })), mode: 'patch', radius: this.brushRadius, density: this.brushDensity, minDistance: 24, sizeMin: .75, sizeMax: 1.25, softEdge: .25, rotation: 8, reflection: 50, tint: false };
+    this.data.brushes.push(preset); this.activeBrush = preset.id; this.activeTab = 'brushes'; this.tool = 'brush'; this.scheduleSave(); this.renderPanel();
+  }
+
+  private saveGroup() {
+    const members = [...this.selected].map(id => this.find(id)).filter((x): x is PlantInstance => Boolean(x));
+    if (members.length < 2) { this.message('Выбери минимум два растения, чтобы сохранить группу.'); return; }
+    const name = prompt('Название группы', 'Кусты у стены'); if (!name) return;
+    this.commit(); const x = members.reduce((n, item) => n + item.x, 0) / members.length; const y = members.reduce((n, item) => n + item.y, 0) / members.length;
+    const preset: PlantGroupPreset = { id: uid('group'), name, members: members.map(item => ({ ...clone(item), x: item.x - x, y: item.y - y })) };
+    this.data.groups.push(preset); this.activeGroup = preset.id; this.activeTab = 'groups'; this.tool = 'group'; this.scheduleSave(); this.renderPanel();
+  }
+
+  private updateProperty(key: string, input: HTMLInputElement | HTMLSelectElement) {
+    const number = input instanceof HTMLInputElement && input.type !== 'color' ? input.valueAsNumber : 0;
+    if (key.startsWith('asset-')) {
+      const asset = this.data.assets.find(item => item.id === this.selectedAsset); if (!asset) return;
+      if (key === 'asset-size') asset.baseSize = clamp(number, 16, 500);
+      else if (key === 'asset-anchor-x') asset.anchorX = clamp(number / 100, 0, 1);
+      else if (key === 'asset-anchor-y') asset.anchorY = clamp(number / 100, 0, 1);
+      else if (key === 'asset-shadow') asset.shadow = (input as HTMLInputElement).checked;
+      for (const item of this.data.instances.filter(instance => instance.assetId === asset.id)) this.updateMesh(item.id);
+      this.scheduleSave();
+      const output = input.closest('label')?.querySelector('output'); if (output && input instanceof HTMLInputElement && input.type === 'range') output.value = input.value;
+      input.closest('label')?.querySelectorAll<HTMLInputElement>(`[data-prop="${key}"]`).forEach(control => { if (control !== input) control.value = input.value; });
+      return;
+    }
+    this.mutateSelected(item => {
+      if (key === 'x') item.x = clamp(number, 0, 2048); else if (key === 'y') item.y = clamp(number, 0, 1152);
+      else if (key === 'scale') item.scale = clamp(number, .1, 5); else if (key === 'rotation') item.rotation = number * Math.PI / 180;
+      else if (key === 'opacity') item.opacity = clamp(number / 100, 0, 1); else if (key === 'depth') item.depth = clamp(number, -100, 100);
+      else if (key === 'flip') item.flip = (input as HTMLInputElement).checked; else if (key === 'visible') item.visible = (input as HTMLInputElement).checked;
+      else if (key === 'locked') item.locked = (input as HTMLInputElement).checked; else if (key === 'tint') item.tint = (input as HTMLInputElement).value;
+    }, true);
+    this.updateMeshes(); this.scheduleSave();
+    const row = input.closest('label'); const output = row?.querySelector('output'); const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? '' : input.value;
+    if (output && input instanceof HTMLInputElement && input.type === 'range') output.value = value;
+    row?.querySelectorAll<HTMLInputElement>(`[data-prop="${key}"]`).forEach(control => { if (control !== input) { if (control.type === 'checkbox') control.checked = (input as HTMLInputElement).checked; else control.value = value; } });
+  }
+
+  private mutateSelected(change: (item: PlantInstance) => void, noSnapshot = false) {
+    if (!this.selected.size) return; if (!noSnapshot) this.commit();
+    for (const id of this.selected) { const item = this.find(id); if (item) change(item); }
+    this.updateMeshes(); this.scheduleSave();
+  }
+  private resetSelected() { this.mutateSelected(item => { item.scale = 1; item.rotation = 0; item.flip = false; item.opacity = 1; item.tint = '#ffffff'; item.depth = 0; }); this.renderPanel(); }
+  private duplicateSelected() { const selected = [...this.selected].map(id => this.find(id)).filter((x): x is PlantInstance => Boolean(x)); if (!selected.length) return; this.commit(); const copies = selected.map(item => ({ ...clone(item), id: uid('plant'), x: item.x + 18, y: item.y + 18 })); this.data.instances.push(...copies); for (const item of copies) { this.addMesh(item); this.updateMesh(item.id); } this.selected = new Set(copies.map(x => x.id)); this.scheduleSave(); this.renderPanel(); }
+  private deleteSelected() { if (!this.selected.size) return; this.commit(); for (const id of this.selected) this.removeMesh(id); this.data.instances = this.data.instances.filter(item => !this.selected.has(item.id)); this.selected.clear(); this.scheduleSave(); this.renderPanel(); }
+  private selectInstance(id: string, additive = false) { if (!additive) this.selected.clear(); if (additive) this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id); else this.selected.add(id); this.renderPanel(); }
+  private hitTest(point: Point) { return [...this.data.instances].reverse().find(item => { const asset = this.data.assets.find(a => a.id === item.assetId); if (!asset || !item.visible) return false; const width = asset.baseSize * item.scale; const height = width * asset.height / asset.width; if (point.x < item.x - width * asset.anchorX || point.x > item.x + width * (1 - asset.anchorX) || point.y < item.y - height * asset.anchorY || point.y > item.y + height * (1 - asset.anchorY)) return false; const image = this.images.get(item.assetId); if (!image) return true; let mask = this.alphaMasks.get(item.assetId); if (!mask) { try { mask = alphaData(image); this.alphaMasks.set(item.assetId, mask); } catch { return true; } } const nx = (point.x - item.x) / width + asset.anchorX; const ny = (point.y - item.y) / height + asset.anchorY; const alphaX = item.flip ? 1 - nx : nx; const alpha = mask.data[(clamp(Math.floor(ny * image.height), 0, image.height - 1) * image.width + clamp(Math.floor(alphaX * image.width), 0, image.width - 1)) * 4 + 3]; return alpha > 16; }); }
+  private find(id: string) { return this.data.instances.find(item => item.id === id); }
+  private isLand(x: number, y: number) { const ix = clamp(Math.round(x), 0, this.coast.width - 1); const iy = clamp(Math.round(y), 0, this.coast.height - 1); const i = (iy * this.coast.width + ix) * 4; return this.coast.data[i + 1] >= 128; }
+
+  private addMesh(item: PlantInstance) {
+    const image = this.images.get(item.assetId); if (!image) return; const asset = this.data.assets.find(x => x.id === item.assetId)!;
+    const geometry = new PlaneGeometry(1, image.height / image.width); const texture = new Texture(image); texture.colorSpace = SRGBColorSpace; texture.minFilter = LinearFilter; texture.magFilter = LinearFilter; texture.needsUpdate = true;
+    const material = new MeshBasicMaterial({ map: texture, transparent: true, opacity: item.opacity, depthTest: false, depthWrite: false, toneMapped: false, color: item.tint });
+    const mesh = new Mesh(geometry, material); mesh.renderOrder = item.y * 10 + item.depth; this.root.add(mesh);
+    const shadowGeometry = new PlaneGeometry(1, .2); const shadowMaterial = new MeshBasicMaterial({ map: this.shadowTexture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }); const shadow = new Mesh(shadowGeometry, shadowMaterial); this.root.add(shadow);
+    this.runtime.set(item.id, { instance: item, mesh, material, geometry, shadow, shadowMaterial, shadowGeometry }); this.updateMesh(item.id);
+  }
+  private updateMesh(id: string) {
+    const plant = this.runtime.get(id); if (!plant) return; const { instance, mesh, material, shadow, shadowMaterial } = plant; const asset = this.data.assets.find(x => x.id === instance.assetId); if (!asset) return;
+    const width = asset.baseSize * instance.scale;
+    mesh.scale.set(width * (instance.flip ? -1 : 1), width, 1);
+    mesh.position.set(instance.x + (0.5 - asset.anchorX) * width, 1152 - instance.y - (0.5 - asset.anchorY) * width * asset.height / asset.width, 0.35);
+    mesh.rotation.z = -instance.rotation; mesh.renderOrder = instance.y * 10 + instance.depth;
+    material.opacity = instance.opacity; material.color.set(instance.tint); mesh.visible = false;
+    shadow.position.set(instance.x, 1152 - instance.y + Math.max(2, width * .025), .3); shadow.scale.set(width * .62, width * .16, 1); shadow.renderOrder = mesh.renderOrder - .1;
+    shadow.visible = false; shadowMaterial.opacity = asset.shadow ? .8 : 0;
+  }
+  private updateMeshes() { for (const item of this.data.instances) this.updateMesh(item.id); }
+  private removeMesh(id: string) { const item = this.runtime.get(id); if (!item) return; this.root.remove(item.mesh, item.shadow); item.geometry.dispose(); item.material.map?.dispose(); item.material.dispose(); item.shadowGeometry.dispose(); item.shadowMaterial.dispose(); this.runtime.delete(id); }
+  private rebuildMeshes() { for (const id of [...this.runtime.keys()]) this.removeMesh(id); for (const item of this.data.instances) this.addMesh(item); }
+  private syncVisibility() { this.updateMeshes(); }
+
+  private commit() { this.undoStack.push(clone(this.data)); if (this.undoStack.length > 80) this.undoStack.shift(); this.redoStack = []; }
+  private undo() { const previous = this.undoStack.pop(); if (!previous) return; this.redoStack.push(clone(this.data)); this.data = previous; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); }
+  private redo() { const next = this.redoStack.pop(); if (!next) return; this.undoStack.push(clone(this.data)); this.data = next; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); }
+  private scheduleSave() { this.storageStatus = 'Сохраняю…'; this.renderStatus(); window.clearTimeout(this.saveTimer); this.saveTimer = window.setTimeout(() => void this.persistNow(), SAVE_DELAY); }
+  private async persistNow() { try { await saveScene(clone(this.data)); this.storageStatus = 'Сохранено в этом браузере'; } catch (error) { this.storageStatus = `Автосохранение недоступно: ${String(error)}`; } this.renderStatus(); }
+  private message(text: string) { this.storageStatus = text; this.renderStatus(); }
+
+  private renderPanel() {
+    if (!this.panel.isConnected) return;
+    this.panel.querySelectorAll<HTMLElement>('[data-tool]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.tool === this.tool)));
+    this.panel.querySelectorAll<HTMLElement>('[data-tab]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.tab === this.activeTab)));
+    const test = this.panel.querySelector<HTMLElement>('[data-action="test"]'); if (test) test.textContent = this.testMode ? 'Вернуться в редактор' : 'Плейтест';
+    const visibility = this.panel.querySelector<HTMLElement>('[data-action="visibility"]'); if (visibility) visibility.textContent = this.hidden ? 'Показать растения' : 'Скрыть растения';
+    this.renderPalette(); this.renderProperties(); this.renderList(); this.renderStatus();
+  }
+  private renderPalette() {
+    const host = this.panel.querySelector<HTMLElement>('#veg-palette'); if (!host) return;
+    const search = this.panel.querySelector<HTMLInputElement>('#veg-search')?.value.toLowerCase() ?? ''; const category = this.panel.querySelector<HTMLSelectElement>('#veg-category')?.value ?? '';
+    if (this.activeTab === 'plants') host.innerHTML = this.data.assets.filter(asset => (!category || asset.category === category) && asset.name.toLowerCase().includes(search)).map(asset => `<button class="veg-card" data-asset="${asset.id}" aria-pressed="${asset.id === this.selectedAsset}"><img src="${asset.dataUrl}" alt=""><span>${this.escape(asset.name)}</span><small>${asset.category}</small></button>`).join('') || '<p class="veg-empty">Добавь прозрачные PNG деревьев, кустов и цветов.</p>';
+    else if (this.activeTab === 'brushes') host.innerHTML = this.data.brushes.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeBrush}"><span class="veg-preview">◌</span><span>${this.escape(item.name)}</span><small>${item.assets.length} вида</small></button>`).join('') || '<p class="veg-empty">Сохрани кисть из выбранных растений.</p>';
+    else host.innerHTML = this.data.groups.filter(item => item.name.toLowerCase().includes(search)).map(item => `<button class="veg-card" data-preset="${item.id}" aria-pressed="${item.id === this.activeGroup}"><span class="veg-preview">♧</span><span>${this.escape(item.name)}</span><small>${item.members.length} растения</small></button>`).join('') || '<p class="veg-empty">Выбери несколько растений и сохрани группу.</p>';
+  }
+  private renderProperties() {
+    const host = this.panel.querySelector<HTMLElement>('#veg-props'); if (!host) return;
+    const item = this.selected.size === 1 ? this.find([...this.selected][0]) : undefined;
+    if (this.tool === 'brush') { const preset = this.data.brushes.find(x => x.id === this.activeBrush); host.innerHTML = `<h3>Кисть</h3><label>Радиус карты <input data-brush="radius" type="number" min="10" max="300" value="${preset?.radius ?? this.brushRadius}"></label><label>Плотность <input data-brush="density" type="number" min="0.0003" max="0.01" step="0.0002" value="${preset?.density ?? this.brushDensity}"></label><button data-action="save-brush">Сохранить кисть</button>`; host.querySelectorAll<HTMLInputElement>('[data-brush]').forEach(input => input.addEventListener('input', () => { if (input.dataset.brush === 'radius') this.brushRadius = clamp(input.valueAsNumber, 10, 300); else this.brushDensity = clamp(input.valueAsNumber, .0003, .01); })); return; }
+    if (this.tool === 'group') { host.innerHTML = `<h3>Группа</h3><p>Клик по карте ставит выбранную композицию целиком.</p><button data-action="save-group">Сохранить выделение как группу</button>`; return; }
+    if (!item) {
+      const asset = this.data.assets.find(x => x.id === this.selectedAsset);
+      if (asset && !this.selected.size) { host.innerHTML = `<h3>Ассет · ${this.escape(asset.name)}</h3>${this.range('asset-size','Базовый размер',16,500,1,asset.baseSize)}${this.range('asset-anchor-x','Опора X',0,100,1,asset.anchorX * 100)}${this.range('asset-anchor-y','Опора Y',0,100,1,asset.anchorY * 100)}<label class="veg-check"><input data-prop="asset-shadow" type="checkbox" ${asset.shadow ? 'checked' : ''}> Контактная тень</label><p>Настрой опору на превью: снизу ствола или точки контакта с землёй.</p>`; return; }
+      host.innerHTML = `<h3>Свойства</h3><p>${this.selected.size > 1 ? `${this.selected.size} объектов выбрано` : 'Выбери растение на карте или добавь PNG.'}</p>${this.selected.size ? '<button data-action="save-group">Сохранить выделение как группу</button><button data-action="duplicate">Дублировать</button><button data-action="delete">Удалить выбранное</button>' : ''}`; return;
+    }
+    host.innerHTML = `<h3>${this.escape(this.data.assets.find(a => a.id === item.assetId)?.name ?? 'Растение')}</h3>
+      ${this.range('x','X',0,2048,1,item.x)}${this.range('y','Y',0,1152,1,item.y)}${this.range('scale','Размер',.1,5,.01,item.scale)}${this.range('rotation','Поворот',-25,25,1,item.rotation * 180 / Math.PI)}${this.range('opacity','Видимость',0,100,1,item.opacity * 100)}${this.range('depth','Глубина',-100,100,1,item.depth)}
+      <label class="veg-check"><input data-prop="flip" type="checkbox" ${item.flip ? 'checked' : ''}> Отразить</label><label class="veg-check"><input data-prop="visible" type="checkbox" ${item.visible ? 'checked' : ''}> В игровой расстановке</label><label class="veg-check"><input data-prop="locked" type="checkbox" ${item.locked ? 'checked' : ''}> Заблокировать</label><label>Оттенок <input data-prop="tint" type="color" value="${item.tint}"></label>
+      <div class="veg-actions"><button data-action="duplicate">Дублировать</button><button data-action="delete">Удалить</button><button data-action="reset-instance">Сбросить свойства</button></div>`;
+  }
+  private updateCursorPreview(event: PointerEvent) {
+    const asset = this.data.assets.find(item => item.id === this.selectedAsset); if (!asset) { this.cursorPreview.hidden = true; return; }
+    const image = this.images.get(asset.id); if (!image) return;
+    const width = clamp(asset.baseSize * this.view.scale, 20, 220);
+    this.cursorPreview.style.width = `${width}px`; this.cursorPreview.style.height = `${width * image.height / image.width}px`;
+    this.cursorPreview.style.setProperty('--veg-anchor-x', String(asset.anchorX)); this.cursorPreview.style.setProperty('--veg-anchor-y', String(asset.anchorY));
+    this.cursorPreview.style.left = `${event.clientX - width * asset.anchorX}px`; this.cursorPreview.style.top = `${event.clientY - width * asset.anchorY * image.height / image.width}px`;
+    this.cursorPreview.style.backgroundImage = `url("${asset.dataUrl}")`; this.cursorPreview.hidden = false;
+  }
+  private range(key: string, label: string, min: number, max: number, step: number, value: number) { return `<label class="veg-range"><span>${label}</span><input data-prop="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><output>${Number(value.toFixed(2))}</output><input data-prop="${key}" class="veg-number" type="number" min="${min}" max="${max}" step="${step}" value="${Number(value.toFixed(2))}"></label>`; }
+  private renderList() {
+    const host = this.panel.querySelector<HTMLElement>('#veg-list'); if (!host) return;
+    host.innerHTML = this.data.instances.slice().reverse().slice(0, 120).map(item => `<div class="veg-row ${this.selected.has(item.id) ? 'is-selected' : ''}"><button data-instance="${item.id}">${this.escape(this.data.assets.find(a => a.id === item.assetId)?.name ?? 'Неизвестный ассет')} · ${Math.round(item.x)}, ${Math.round(item.y)}</button><button data-action="toggle-instance" data-instance="${item.id}" title="Показать или скрыть">${item.visible ? '◉' : '○'}</button><button data-action="toggle-lock" data-instance="${item.id}" title="Заблокировать">${item.locked ? '▣' : '□'}</button></div>`).join('') || '<p class="veg-empty">Растений ещё нет.</p>';
+  }
+  private renderStatus() { const label = this.panel.querySelector<HTMLElement>('#veg-save'); if (label) label.textContent = this.storageStatus; if (this.status) this.status.textContent = `${this.toolLabel()} · ${this.storageStatus}`; }
+  private toolLabel() { return ({ select:'Выбрать', place:'Поставить', brush:'Кисть', group:'Группа', eraser:'Ластик' } as const)[this.tool]; }
+  private escape(text: string) { return text.replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]!)); }
+
+  private async exportArchive() {
+    try {
+      const files: Array<{ name: string; data: Uint8Array }> = [];
+      const exportData = clone(this.data); exportData.assets = exportData.assets.map((asset, index) => { const fileName = `assets/${asset.id}-${index}.png`; const [meta, base64] = asset.dataUrl.split(','); const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0)); files.push({ name: fileName, data: bytes }); return { ...asset, dataUrl: fileName }; });
+      files.unshift({ name: 'vegetation.json', data: new TextEncoder().encode(JSON.stringify(exportData, null, 2)) });
+      files.push({ name: 'README.txt', data: new TextEncoder().encode('Visual V2 vegetation export\n\nFor the editor, import this ZIP through «Растительность» → «Импорт».\nFor a game build, copy vegetation.json and assets/ to visual-v2-public/visual-v2/vegetation/; the build reads vegetation.json automatically.\n') });
+      const blob = zipStored(files); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'gnev-glubin-vegetation.zip'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000); this.message(`Экспортировано: ${this.data.instances.length} растений, ${this.data.assets.length} PNG.`);
+    } catch (error) { this.message(`Экспорт не выполнен: ${String(error)}`); }
+  }
+  private async importArchive(file: File) {
+    try {
+      const data = new Uint8Array(await file.arrayBuffer()); const text = new TextDecoder().decode(data); // JSON exports are also accepted directly.
+      if (file.type === 'application/json' || file.name.endsWith('.json')) return this.importJson(JSON.parse(text));
+      const archive = await this.unzip(data); const jsonBytes = archive.get('vegetation.json'); if (!jsonBytes) throw new Error('В архиве нет vegetation.json');
+      const incoming = JSON.parse(new TextDecoder().decode(jsonBytes)) as SceneData;
+      if (incoming.version !== 1 || incoming.mapId !== MAP_ID || !Array.isArray(incoming.instances) || !Array.isArray(incoming.assets)) throw new Error('Формат или карта архива не совпадает');
+      const assets: PlantAsset[] = [];
+      for (const asset of incoming.assets) { const bytes = archive.get(asset.dataUrl); if (!bytes) throw new Error(`В архиве отсутствует ${asset.dataUrl}`); assets.push({ ...asset, dataUrl: `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}` }); }
+      incoming.assets = assets; return this.importJson(incoming);
+    } catch (error) { this.message(`Импорт не выполнен: ${String(error)}`); }
+  }
+  private async importJson(incoming: SceneData) {
+    if (incoming.version !== 1 || incoming.mapId !== MAP_ID || !Array.isArray(incoming.instances) || !Array.isArray(incoming.assets)) throw new Error('JSON расстановки повреждён или относится к другой карте');
+    const missing = incoming.instances.filter(item => !incoming.assets.some(asset => asset.id === item.assetId)); if (missing.length) throw new Error(`${missing.length} объектов ссылаются на отсутствующий ассет`);
+    if (!confirm(`Импортировать ${incoming.instances.length} растений и заменить текущую расстановку?`)) return;
+    for (const asset of incoming.assets) await imageFromUrl(asset.dataUrl);
+    this.commit(); this.data = incoming; this.selected.clear(); for (const asset of incoming.assets) await this.installAsset(asset); this.rebuildMeshes(); await this.persistNow(); this.renderPanel();
+  }
+  private async unzip(data: Uint8Array) {
+    const files = new Map<string, Uint8Array>(); const view = new DataView(data.buffer, data.byteOffset, data.byteLength); let end = -1;
+    for (let i = data.length - 22; i >= Math.max(0, data.length - 65558); i--) if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    if (end < 0) throw new Error('Не найден заголовок ZIP'); const count = view.getUint16(end + 10, true); let pos = view.getUint32(end + 16, true); const decoder = new TextDecoder();
+    for (let i = 0; i < count; i++) { if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('Архив повреждён'); const method = view.getUint16(pos + 10, true); const size = view.getUint32(pos + 24, true); const nameLen = view.getUint16(pos + 28, true); const extraLen = view.getUint16(pos + 30, true); const commentLen = view.getUint16(pos + 32, true); const localOffset = view.getUint32(pos + 42, true); const name = decoder.decode(data.slice(pos + 46, pos + 46 + nameLen)); if (method !== 0) throw new Error('Поддерживается ZIP без сжатия'); const localName = view.getUint16(localOffset + 26, true); const localExtra = view.getUint16(localOffset + 28, true); const start = localOffset + 30 + localName + localExtra; files.set(name, data.slice(start, start + size)); pos += 46 + nameLen + extraLen + commentLen; }
+    return files;
+  }
+}

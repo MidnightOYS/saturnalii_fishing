@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "mapId": "sunken-face-harbor",
+  "assets": [
+    {
+      "id": "starter-asset-75fb4c84-b775-42a9-bc81-dd6023a9bda4",
+      "name": "Временный кипарис",
+      "category": "Деревья",
+      "dataUrl": "assets/starter-asset-75fb4c84-b775-42a9-bc81-dd6023a9bda4-0.png",
+      "width": 128,
+      "height": 160,
+      "anchorX": 0.5,
+      "anchorY": 0.96,
+      "baseSize": 78,
+      "color": "#ffffff",
+      "shadow": true
+    },
+    {
+      "id": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+      "name": "Временные фиолетовые цветы",
+      "category": "Цветы",
+      "dataUrl": "assets/starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2-1.png",
+      "width": 128,
+      "height": 160,
+      "anchorX": 0.5,
+      "anchorY": 0.96,
+      "baseSize": 64,
+      "color": "#ffffff",
+      "shadow": true
+    },
+    {
+      "id": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+      "name": "Временная прибрежная трава",
+      "category": "Трава",
+      "dataUrl": "assets/starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd-2.png",
+      "width": 128,
+      "height": 160,
+      "anchorX": 0.5,
+      "anchorY": 0.96,
+      "baseSize": 66,
+      "color": "#ffffff",
+      "shadow": true
+    }
+  ],
+  "instances": [
+    {
+      "id": "plant-10d814a8-ddd2-41b4-87ea-5fce37a62ef5",
+      "assetId": "starter-asset-75fb4c84-b775-42a9-bc81-dd6023a9bda4",
+      "x": 800,
+      "y": 560,
+      "scale": 1,
+      "rotation": 0,
+      "flip": false,
+      "opacity": 1,
+      "tint": "#ffffff",
+      "depth": 0,
+      "visible": true,
+      "locked": false,
+      "origin": "single"
+    },
+    {
+      "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+      "x": 774,
+      "y": 572,
+      "scale": 1.1,
+      "rotation": 0,
+      "flip": false,
+      "opacity": 1,
+      "tint": "#ffffff",
+      "depth": 0,
+      "visible": true,
+      "locked": false,
+      "id": "plant-156f11fb-c4ba-48ae-ad34-e5a25dd349a6",
+      "origin": "group",
+      "groupId": "placed-group-162b2704-296a-44a9-8831-63b7b5f8f528"
+    },
+    {
+      "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+      "x": 812,
+      "y": 565,
+      "scale": 0.82,
+      "rotation": 0,
+      "flip": false,
+      "opacity": 1,
+      "tint": "#ffffff",
+      "depth": 0,
+      "visible": true,
+      "locked": false,
+      "id": "plant-b3383ac4-b26b-4ef6-9f86-f796c5f4d5b4",
+      "origin": "group",
+      "groupId": "placed-group-162b2704-296a-44a9-8831-63b7b5f8f528"
+    },
+    {
+      "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+      "x": 842,
+      "y": 578,
+      "scale": 0.85,
+      "rotation": 0,
+      "flip": false,
+      "opacity": 1,
+      "tint": "#ffffff",
+      "depth": 0,
+      "visible": true,
+      "locked": false,
+      "id": "plant-02a7cd23-5bfd-43b7-a140-7106926b5e56",
+      "origin": "group",
+      "groupId": "placed-group-162b2704-296a-44a9-8831-63b7b5f8f528"
+    }
+  ],
+  "brushes": [
+    {
+      "id": "brush-50a98eba-97d4-429d-bb53-59336e435d49",
+      "name": "Фиолетовый склон",
+      "assets": [
+        {
+          "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+          "weight": 3
+        },
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "weight": 1
+        }
+      ],
+      "mode": "patch",
+      "radius": 82,
+      "density": 0.0018,
+      "minDistance": 19,
+      "sizeMin": 0.62,
+      "sizeMax": 1.08,
+      "softEdge": 0.3,
+      "rotation": 9,
+      "reflection": 45,
+      "tint": false
+    },
+    {
+      "id": "brush-33093579-55c4-4511-9ef4-05800ca9a353",
+      "name": "Прибрежная поросль",
+      "assets": [
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "weight": 3
+        },
+        {
+          "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+          "weight": 1
+        }
+      ],
+      "mode": "patch",
+      "radius": 105,
+      "density": 0.00085,
+      "minDistance": 33,
+      "sizeMin": 0.72,
+      "sizeMax": 1.28,
+      "softEdge": 0.4,
+      "rotation": 7,
+      "reflection": 50,
+      "tint": false
+    }
+  ],
+  "groups": [
+    {
+      "id": "group-baefe9fe-6181-4cfa-851d-9e063d026aa9",
+      "name": "Кусты у стены",
+      "members": [
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "x": -26,
+          "y": 12,
+          "scale": 1.1,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+          "x": 12,
+          "y": 5,
+          "scale": 0.82,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "x": 42,
+          "y": 18,
+          "scale": 0.85,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "id": "group-07b6670e-120c-41f8-b07b-41fa453f5061",
+      "name": "Кипарисы у ступеней",
+      "members": [
+        {
+          "assetId": "starter-asset-75fb4c84-b775-42a9-bc81-dd6023a9bda4",
+          "x": -24,
+          "y": 0,
+          "scale": 1.08,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-75fb4c84-b775-42a9-bc81-dd6023a9bda4",
+          "x": 26,
+          "y": 10,
+          "scale": 0.82,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "x": 4,
+          "y": 27,
+          "scale": 0.7,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "id": "group-ec471ab8-e9f3-4673-add3-33bb1ca34c33",
+      "name": "Цветы между камнями",
+      "members": [
+        {
+          "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+          "x": -20,
+          "y": 7,
+          "scale": 0.82,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-34ae0e7e-5df3-45c8-95fd-446f24581acd",
+          "x": 4,
+          "y": 14,
+          "scale": 0.74,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        },
+        {
+          "assetId": "starter-asset-d2a6b5f0-df09-40ba-8fe0-6d3a813592f2",
+          "x": 23,
+          "y": 0,
+          "scale": 0.66,
+          "rotation": 0,
+          "flip": false,
+          "opacity": 1,
+          "tint": "#ffffff",
+          "depth": 0,
+          "visible": true,
+          "locked": false
+        }
+      ]
+    }
+  ],
+  "forbidden": []
+}

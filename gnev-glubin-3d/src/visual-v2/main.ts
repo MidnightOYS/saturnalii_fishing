@@ -8,6 +8,7 @@ import { BoatNavigation, type Point } from './navigation';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { MapView } from './map-view';
 import { createVisualFauna } from './fauna/adapter';
+import { VegetationEditor } from './vegetation';
 import './fauna/panel.css';
 import './style.css';
 
@@ -444,6 +445,19 @@ async function start() {
   const spriteCamera = new OrthographicCamera(0, WIDTH, HEIGHT, 0, 0.1, 50);
   spriteCamera.position.z = 10;
   spriteScene.add(...sprites.map(sprite => sprite.mesh));
+  const screenPoint = (event: MouseEvent) => {
+    const rect = viewport.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const vegetation = new VegetationEditor({
+    panel: element<HTMLElement>('vegetation-editor'),
+    toggle: element<HTMLButtonElement>('vegetation-toggle'),
+    map: viewport,
+    view: mapView,
+    coast,
+    screenPoint: event => screenPoint(event),
+  });
+  spriteScene.add(vegetation.root);
 
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
@@ -455,10 +469,6 @@ async function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', () => keys.clear());
 
-  const screenPoint = (event: MouseEvent) => {
-    const rect = viewport.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  };
   const zoomInput = element<HTMLInputElement>('map-zoom');
   const zoomOutput = element<HTMLOutputElement>('map-zoom-value');
   function updateZoomControl() {
@@ -624,11 +634,13 @@ async function start() {
     renderer.clear();
     water.render(renderer, waterTime, waterView, waterSettings);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
+    vegetation.setBoatY(y, true);
     renderer.render(spriteScene, spriteCamera);
     renderer.render(wakes.scene, spriteCamera);
     renderer.clearDepth();
     renderer.render(boatScene, camera);
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;
+    vegetation.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
 
     overlayContext!.resetTransform();
