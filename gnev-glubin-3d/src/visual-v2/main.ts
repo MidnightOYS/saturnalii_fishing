@@ -9,7 +9,10 @@ import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { MapView } from './map-view';
 import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
+import { mountCloudSettings } from './clouds/panel';
+import { createCloudPass } from './clouds/render';
 import './fauna/panel.css';
+import './clouds/panel.css';
 import './style.css';
 
 const WIDTH = 2048;
@@ -368,6 +371,7 @@ async function start() {
   renderer.autoClear = false;
   renderer.outputColorSpace = SRGBColorSpace;
   const mapView = new MapView(WIDTH, HEIGHT);
+  const clouds = createCloudPass(renderer, mountCloudSettings(element('cloud-settings')));
   const waterView = new Vector4();
   const waterSettings: WaterSettings = {
     variant: 0, strength: 1, waveScale: 1, distortion: 1, glints: 1, foam: 1, foamWidth: 1,
@@ -642,6 +646,7 @@ async function start() {
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;
     vegetation.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
+    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches);
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);
