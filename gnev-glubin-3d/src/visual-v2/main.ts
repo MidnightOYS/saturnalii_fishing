@@ -7,6 +7,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { MapView } from './map-view';
+import { createVisualFauna } from './fauna/adapter';
+import './fauna/panel.css';
 import './style.css';
 
 const WIDTH = 2048;
@@ -391,6 +393,12 @@ async function start() {
   const observer = new ResizeObserver(fit);
   observer.observe(viewport);
 
+  const faunaHost = element<HTMLElement>('fauna-settings');
+  const faunaLoading = createVisualFauna(ASSET_ROOT, faunaHost).catch(error => {
+    faunaHost.textContent = 'Подводная фауна не загрузилась.';
+    console.warn('Подводная фауна', error);
+    return null;
+  });
   const [spriteArt, coastImage, waterMask, boat] = await Promise.all([
     readSprites(),
     readImage('coast.png'),
@@ -414,6 +422,7 @@ async function start() {
   maskTexture.generateMipmaps = false;
   maskTexture.needsUpdate = true;
   const water = createWater(atlas, maskTexture);
+  const fauna = await faunaLoading;
   const wakes = await makeWakeLayers(maskTexture);
   let wakeMotion = 0;
 
@@ -607,6 +616,11 @@ async function start() {
       waterView.set(left / WIDTH, top / HEIGHT, width / WIDTH, height / HEIGHT);
       previousView = viewKey;
     }
+    const faunaView: [number, number, number, number] = [left, top, width, height];
+    if (fauna) {
+      const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches);
+      water.setFauna(visible ? fauna.texture : null, fauna.refraction, fauna.waterTint);
+    }
     renderer.clear();
     water.render(renderer, waterTime, waterView, waterSettings);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
@@ -619,6 +633,7 @@ async function start() {
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);
+    fauna?.guides(overlayContext!, faunaView);
     const scaleX = overlay.width / width;
     const scaleY = overlay.height / height;
     overlayContext!.setTransform(scaleX, 0, 0, scaleY, -left * scaleX, -top * scaleY);

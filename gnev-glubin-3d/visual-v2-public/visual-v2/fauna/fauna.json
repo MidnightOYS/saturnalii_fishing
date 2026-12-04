@@ -1,0 +1,343 @@
+{
+  "version": 1,
+  "mapSize": [
+    2048,
+    1152
+  ],
+  "atlas": {
+    "file": "fauna-atlas.png",
+    "cell": [
+      144,
+      160
+    ],
+    "rows": [
+      {
+        "id": "anchovy",
+        "row": 0,
+        "pivot": [
+          72,
+          80
+        ],
+        "frames": 6,
+        "artWidth": 120,
+        "fps": 11
+      },
+      {
+        "id": "mackerel",
+        "row": 1,
+        "pivot": [
+          72,
+          80
+        ],
+        "frames": 6,
+        "artWidth": 116,
+        "fps": 9
+      },
+      {
+        "id": "moon-cyan",
+        "row": 2,
+        "pivot": [
+          72,
+          55
+        ],
+        "frames": 8,
+        "artWidth": 101,
+        "fps": 3.018867924528302
+      },
+      {
+        "id": "compass-rose",
+        "row": 3,
+        "pivot": [
+          72,
+          47
+        ],
+        "frames": 8,
+        "artWidth": 110,
+        "fps": 3.9024390243902443
+      },
+      {
+        "id": "golden",
+        "row": 4,
+        "pivot": [
+          72,
+          57
+        ],
+        "frames": 8,
+        "artWidth": 95,
+        "fps": 4.444444444444445
+      },
+      {
+        "id": "violet",
+        "row": 5,
+        "pivot": [
+          72,
+          43
+        ],
+        "frames": 8,
+        "artWidth": 96,
+        "fps": 2.7586206896551726
+      },
+      {
+        "id": "vermilion",
+        "row": 6,
+        "pivot": [
+          72,
+          47
+        ],
+        "frames": 8,
+        "artWidth": 109,
+        "fps": 3.7209302325581395
+      }
+    ]
+  },
+  "mask": "water-clip.png",
+  "groups": [
+    {
+      "id": "silver-cloud",
+      "species": "anchovy",
+      "count": 24,
+      "size": 20,
+      "spread": [
+        94,
+        44
+      ],
+      "speed": 36
+    },
+    {
+      "id": "striped-current",
+      "species": "mackerel",
+      "count": 13,
+      "size": 31,
+      "spread": [
+        116,
+        22
+      ],
+      "speed": 56
+    },
+    {
+      "id": "coral-garden",
+      "members": [
+        {
+          "species": "compass-rose",
+          "x": -56,
+          "y": -58,
+          "width": 53,
+          "phase": 0.12,
+          "depth": 0.33
+        },
+        {
+          "species": "violet",
+          "x": 42,
+          "y": -61,
+          "width": 47,
+          "phase": 0.63,
+          "depth": 0.4
+        },
+        {
+          "species": "golden",
+          "x": -102,
+          "y": -13,
+          "width": 36,
+          "phase": 0.42,
+          "depth": 0.34
+        },
+        {
+          "species": "moon-cyan",
+          "x": 0,
+          "y": -9,
+          "width": 80,
+          "phase": 0.03,
+          "depth": 0.12
+        },
+        {
+          "species": "compass-rose",
+          "x": 76,
+          "y": 1,
+          "width": 65,
+          "phase": 0.57,
+          "depth": 0.18
+        },
+        {
+          "species": "vermilion",
+          "x": -66,
+          "y": 38,
+          "width": 53,
+          "phase": 0.81,
+          "depth": 0.16
+        },
+        {
+          "species": "golden",
+          "x": 30,
+          "y": 48,
+          "width": 42,
+          "phase": 0.3,
+          "depth": 0.15
+        }
+      ],
+      "speed": 14,
+      "breath": 0.11
+    }
+  ],
+  "routes": [
+    {
+      "zone": "west",
+      "ellipse": [
+        363,
+        631,
+        153,
+        79
+      ],
+      "angle": -0.18
+    },
+    {
+      "zone": "west",
+      "ellipse": [
+        527,
+        607,
+        129,
+        75
+      ],
+      "angle": 0.06
+    },
+    {
+      "zone": "west",
+      "ellipse": [
+        394,
+        701,
+        117,
+        51
+      ],
+      "angle": 0.16
+    },
+    {
+      "zone": "west",
+      "ellipse": [
+        575,
+        687,
+        81,
+        63
+      ],
+      "angle": -0.47
+    },
+    {
+      "zone": "channel",
+      "ellipse": [
+        1159,
+        313,
+        190,
+        64
+      ],
+      "angle": -0.35
+    },
+    {
+      "zone": "channel",
+      "ellipse": [
+        1074,
+        362,
+        105,
+        73
+      ],
+      "angle": -0.34
+    },
+    {
+      "zone": "channel",
+      "ellipse": [
+        1234,
+        551,
+        121,
+        99
+      ],
+      "angle": 0.19
+    },
+    {
+      "zone": "channel",
+      "ellipse": [
+        1273,
+        646,
+        102,
+        83
+      ],
+      "angle": 0.4
+    },
+    {
+      "zone": "east",
+      "ellipse": [
+        1397,
+        796,
+        147,
+        87
+      ],
+      "angle": 0.13
+    },
+    {
+      "zone": "east",
+      "ellipse": [
+        1517,
+        808,
+        135,
+        67
+      ],
+      "angle": 0.13
+    },
+    {
+      "zone": "east",
+      "ellipse": [
+        1709,
+        809,
+        113,
+        53
+      ],
+      "angle": 0.01
+    },
+    {
+      "zone": "east",
+      "ellipse": [
+        1750,
+        867,
+        127,
+        42
+      ],
+      "angle": -0.15
+    },
+    {
+      "zone": "deep",
+      "ellipse": [
+        1393,
+        923,
+        121,
+        53
+      ],
+      "angle": -0.15
+    },
+    {
+      "zone": "deep",
+      "ellipse": [
+        1524,
+        931,
+        129,
+        46
+      ],
+      "angle": -0.18
+    },
+    {
+      "zone": "deep",
+      "ellipse": [
+        1665,
+        927,
+        122,
+        53
+      ],
+      "angle": -0.19
+    },
+    {
+      "zone": "deep",
+      "ellipse": [
+        1479,
+        993,
+        97,
+        32
+      ],
+      "angle": 0.06
+    }
+  ]
+}

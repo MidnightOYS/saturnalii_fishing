@@ -17,10 +17,12 @@ export interface WaterSettings {
 
 const vertexShader = `
 varying vec2 v_mapUv;
+varying vec2 v_faunaUv;
 uniform vec4 u_view;
 
 void main() {
   v_mapUv = u_view.xy + vec2(uv.x, 1.0 - uv.y) * u_view.zw;
+  v_faunaUv = uv;
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `;
@@ -28,6 +30,7 @@ void main() {
 // Both modes reuse the supplied harbor shader in full-map coordinates.
 const fragmentShader = `
 varying vec2 v_mapUv;
+varying vec2 v_faunaUv;
 
 uniform float u_time;
 uniform float u_variant;
@@ -39,6 +42,11 @@ uniform float u_foam;
 uniform float u_foamWidth;
 uniform vec3 u_foamColor;
 uniform sampler2D u_coast;
+uniform sampler2D u_fauna;
+uniform vec4 u_view;
+uniform bool u_hasFauna;
+uniform float u_faunaRefraction;
+uniform float u_faunaTint;
 
 // Palette values are display RGB. They are sampled in the deep channel, the
 // painted midtones and the lightest mint strokes of the concept.
@@ -201,6 +209,15 @@ void main() {
   vec3 mask = texture2D(u_coast, toTextureUv(uv)).rgb;
   float dry = smoothstep(.025, .79, mask.b);
   vec3 painted = texture2D(u_art, toTextureUv(uv)).rgb;
+  vec4 fauna = vec4(0.0);
+  if (u_hasFauna && dry < .999) {
+    vec2 shift = vec2(sin(uv.y * 102.0 + u_time * 2.2), cos(uv.x * 79.0 + u_time * 1.6));
+    shift *= u_faunaRefraction * (0.00115 * u_strength) / max(u_view.zw, vec2(.01));
+    fauna = texture2D(u_fauna, clamp(v_faunaUv + shift, 0.0, 1.0));
+    fauna.a *= (1.0 - dry) * (1.0 - smoothstep(.19, .9, mask.g));
+    fauna.rgb = mix(fauna.rgb, fauna.rgb * vec3(.52, .87, .93) + PETROL * .24, u_faunaTint);
+    painted = mix(painted, fauna.rgb, fauna.a);
+  }
   if (dry >= .999 || u_strength <= 0.0) {
     gl_FragColor = vec4(painted, 1.0);
     return;
@@ -210,6 +227,7 @@ void main() {
   float t = u_time * (.71 + variant * .34);
   vec3 color = paintWater(uv, shore, t, variant);
   color = compositeArt(color, uv, dry, shore, t, variant, mask.g);
+  color = mix(color, fauna.rgb, fauna.a);
   color = washAtShore(color, uv, shore, t, variant);
   gl_FragColor = vec4(mix(painted, color, u_strength * (1.0 - dry)), 1.0);
 }
@@ -223,6 +241,10 @@ export function createWater(art: Texture, coast: Texture) {
   const uniforms = {
     u_art: { value: art },
     u_coast: { value: coast },
+    u_fauna: { value: null as Texture | null },
+    u_hasFauna: { value: false },
+    u_faunaRefraction: { value: 0 },
+    u_faunaTint: { value: 0 },
     u_view: { value: new Vector4() },
     u_time: { value: 0 },
     u_variant: { value: 0 },
@@ -252,6 +274,12 @@ export function createWater(art: Texture, coast: Texture) {
   scene.add(mesh);
 
   return {
+    setFauna(texture: Texture | null, refraction: number, tint: number) {
+      uniforms.u_fauna.value = texture;
+      uniforms.u_hasFauna.value = texture !== null;
+      uniforms.u_faunaRefraction.value = refraction;
+      uniforms.u_faunaTint.value = tint;
+    },
     render(renderer: WebGLRenderer, time: number, view: Vector4, settings: WaterSettings) {
       uniforms.u_view.value.copy(view);
       uniforms.u_time.value = time;
