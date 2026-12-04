@@ -18,9 +18,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm --prefix gnev-glubin-3d install --no-audit --no-fund
-      - run: npm --prefix gnev-glubin-3d run build:visual-v2
+      - run: npm --prefix gnev-glubin-3d run build
       - uses: actions/upload-artifact@v4
         with:
           name: gnev-glubin-visual-v2
-          path: gnev-glubin-3d/dist/visual-v2/
+          path: gnev-glubin-3d/dist/
           if-no-files-found: error

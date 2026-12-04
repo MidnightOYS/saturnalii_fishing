@@ -7,7 +7,7 @@
     "dev": "vite",
     "dev:visual-v2": "vite --mode visual-v2 --open /visual-v2.html",
     "check": "tsc --noEmit",
-    "build": "npm run check && vite build && npm run build:water && node scripts/standalone.mjs",
+    "build": "npm run build:visual-v2 -- --outDir dist && node -e \"require('node:fs').copyFileSync('dist/visual-v2.html', 'dist/index.html')\"",
     "build:water": "vite build --mode water-demo && vite build --mode watercolor-demo && vite build --mode water-lab && vite build --mode water-layers && vite build --mode water-collection",
     "preview": "vite preview",
     "build:visual-v2": "npm run check && vite build --mode visual-v2"
