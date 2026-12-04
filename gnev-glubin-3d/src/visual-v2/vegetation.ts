@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Scene, SRGBColorSpace, Texture,
+  CanvasTexture, Color, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, Scene, SRGBColorSpace, Texture,
 } from 'three';
 import type { Point } from './navigation';
 import type { MapView } from './map-view';
@@ -162,6 +162,16 @@ export class VegetationEditor {
 
   get editing() { return !this.panel.hidden && !this.testMode; }
   setTestMode(test: boolean) { this.testMode = test; this.renderPanel(); }
+  private readonly daylight = new Color();
+
+  setDaylight(value: Color) {
+    if (this.daylight.equals(value)) return;
+    this.daylight.copy(value);
+    for (const plant of this.runtime.values()) {
+      plant.material.color.set(plant.instance.tint).multiply(value);
+    }
+  }
+
   setBoatY(y: number, beforeBoat: boolean) {
     if (!beforeBoat) this.positionMarkers();
     for (const plant of this.runtime.values()) {
@@ -495,7 +505,7 @@ export class VegetationEditor {
     mesh.scale.set(width * (instance.flip ? -1 : 1), width, 1);
     mesh.position.set(instance.x + (0.5 - asset.anchorX) * width, 1152 - instance.y - (0.5 - asset.anchorY) * width * asset.height / asset.width, 0.35);
     mesh.rotation.z = -instance.rotation; mesh.renderOrder = instance.y * 10 + instance.depth;
-    material.opacity = instance.opacity; material.color.set(instance.tint); mesh.visible = false;
+    material.opacity = instance.opacity; material.color.set(instance.tint).multiply(this.daylight); mesh.visible = false;
     shadow.position.set(instance.x, 1152 - instance.y + Math.max(2, width * .025), .3); shadow.scale.set(width * .62, width * .16, 1); shadow.renderOrder = mesh.renderOrder - .1;
     shadow.visible = false; shadowMaterial.opacity = asset.shadow ? .8 : 0;
   }

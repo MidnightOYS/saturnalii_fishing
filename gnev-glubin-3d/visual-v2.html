@@ -25,6 +25,38 @@
 
     <form id="settings" aria-label="Настройки гавани" hidden>
       <div id="cloud-settings"></div>
+      <fieldset id="day-cycle-settings" disabled>
+        <legend>Время суток</legend>
+        <p id="day-cycle-status" role="status">Загружаем вечернюю и ночную карты…</p>
+        <button id="day-cycle-retry" type="button" class="ss-action" hidden>Повторить загрузку</button>
+        <div class="day-cycle-row">
+          <label for="day-cycle-timeline">Промотка</label>
+          <span id="day-cycle-phase">День</span>
+        </div>
+        <input id="day-cycle-timeline" type="range" min="0" max="1000" value="0" step="1" aria-valuetext="День">
+        <div class="day-cycle-actions">
+          <button type="button" class="ss-action" data-time-phase="day">Утро</button>
+          <button type="button" class="ss-action" data-time-phase="evening">Вечер</button>
+          <button type="button" class="ss-action" data-time-phase="night">Ночь</button>
+        </div>
+        <div class="day-cycle-row ss-choice">
+          <label for="day-cycle-speed">Скорость времени</label>
+          <select id="day-cycle-speed">
+            <option value="1">×1</option>
+            <option value="4">×4</option>
+            <option value="8">×8</option>
+          </select>
+          <button id="day-cycle-playback" type="button" class="ss-action">Пауза</button>
+        </div>
+        <div class="day-cycle-duration">
+          <div class="range-label"><label for="day-cycle-day">Длительность дня</label><output id="day-cycle-day-value" for="day-cycle-day">120 с</output></div>
+          <input id="day-cycle-day" type="range" min="15" max="900" value="120" step="1">
+          <div class="range-label"><label for="day-cycle-evening">Длительность вечера</label><output id="day-cycle-evening-value" for="day-cycle-evening">45 с</output></div>
+          <input id="day-cycle-evening" type="range" min="15" max="300" value="45" step="1">
+          <div class="range-label"><label for="day-cycle-night">Длительность ночи</label><output id="day-cycle-night-value" for="day-cycle-night">75 с</output></div>
+          <input id="day-cycle-night" type="range" min="15" max="900" value="75" step="1">
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Подводная фауна</legend>
         <div id="fauna-settings"></div>

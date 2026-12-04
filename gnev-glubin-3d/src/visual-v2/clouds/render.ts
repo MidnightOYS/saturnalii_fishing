@@ -67,7 +67,9 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   const edgeRatios = new Vector4();
   const edgeOffsets = new Vector4();
 
+  const timeTint = new Vector3(1, 1, 1);
   const fogUniforms = uniformsOf({
+    uTimeTint: timeTint,
     uView: viewUniform, uWindOffset: fogWind, uFogOffset: fogOffset, uGroup: groupTransforms,
     uFogHighlight: fogPalette[0], uFogMidtone: fogPalette[1], uFogShadow: fogPalette[2],
     uFogOpacity: 0, uFogDensity: 0, uFogScale: 1, uFogLength: 1, uFogWidth: 1,
@@ -81,7 +83,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
     uDensity: 0, uDetail: 1, uSoftness: 1, uLight: 1, uShadowDepth: 1, uClearCenter: 0,
     uSamples: 24, uLightSamples: 2,
   });
-  const compositeUniforms = uniformsOf({ uVolume: target.texture, uOpacity: 0 });
+  const compositeUniforms = uniformsOf({ uVolume: target.texture, uOpacity: 0, uTimeTint: timeTint });
   const fog = pass(fogFragment, fogUniforms, true);
   const volume = pass(crownFragment, volumeUniforms, false);
   const composite = pass(cloudComposite, compositeUniforms, true, true);
@@ -177,7 +179,8 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   }
 
   return {
-    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean) {
+    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3) {
+      timeTint.copy(tint);
       const s = panel.value;
       const changed = revision !== panel.revision;
       if (changed) updateUniforms();

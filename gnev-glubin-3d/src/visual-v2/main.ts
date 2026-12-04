@@ -1,12 +1,14 @@
 import {
-  Box3, CanvasTexture, DirectionalLight, Group, HemisphereLight, LinearFilter,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PlaneGeometry, Scene,
+  Box3, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, LinearFilter,
+  Mesh, MeshStandardMaterial, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
+import { mountDayCycle, type Phase, type PhaseBlend } from './day-cycle';
+import { applyPhaseArt, phaseArtShader, phaseArtUniforms, pictureTexture, type PhaseTextures } from './phase-art';
 import { MapView } from './map-view';
 import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
@@ -144,18 +146,55 @@ async function readSprites(): Promise<SpriteArt[]> {
   })));
 }
 
+async function readPhaseTiles(phase: Exclude<Phase, 'day'>, maxTextureSize: number, displayWidth: number) {
+  const divisor = maxTextureSize >= 3840 && displayWidth > 960 ? 2 : 4;
+  const width = TILE_WIDTH / divisor;
+  const height = TILE_HEIGHT / divisor;
+  const atlas = canvas2d(width * TILE_COUNT, height * TILE_COUNT);
+  atlas.imageSmoothingQuality = 'high';
+  for (let row = 0; row < TILE_COUNT; row += 1) {
+    await Promise.all(Array.from({ length: TILE_COUNT }, async (_, column) => {
+      const file = `day-cycle/${phase}/tiles/${row}-${column}.webp`;
+      const image = await readImage(file);
+      if (image.width !== TILE_WIDTH || image.height !== TILE_HEIGHT) {
+        throw new Error(`${file}: ожидается тайл 1920×1080`);
+      }
+      atlas.drawImage(image, column * width, row * height, width, height);
+    }));
+  }
+  const texture = new CanvasTexture(atlas.canvas);
+  texture.minFilter = LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function makeOverlaySprites(art: SpriteArt[]) {
   return art.map(({ sprite, image }, index) => {
-    const texture = new Texture(image);
-    texture.colorSpace = SRGBColorSpace;
-    texture.needsUpdate = true;
-    const material = new MeshBasicMaterial({
-      map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+    const day = pictureTexture(image);
+    const art = { day, evening: day, night: day };
+    const uniforms = phaseArtUniforms(day);
+    const material = new ShaderMaterial({
+      uniforms,
+      vertexShader: `
+        varying vec2 v_uv;
+        void main() {
+          v_uv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 v_uv;
+        ${phaseArtShader}
+        void main() {
+          gl_FragColor = phaseArt(v_uv);
+        }
+      `,
+      transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     });
     const mesh = new Mesh(new PlaneGeometry(sprite.width, sprite.height), material);
     mesh.position.set(sprite.x + sprite.width / 2, HEIGHT - sprite.y - sprite.height / 2, 0);
     mesh.renderOrder = index;
-    return { ...sprite, mesh };
+    return { ...sprite, mesh, art, uniforms };
   });
 }
 
@@ -179,6 +218,7 @@ async function makeWakeLayers(waterMask: Texture) {
         u_frame: { value: layer.frame },
         u_opacity: { value: layer.opacity / 100 },
         u_motion: { value: 0 },
+        u_light: { value: new Color() },
       },
       vertexShader: `
         varying vec2 v_spriteUv;
@@ -196,6 +236,7 @@ async function makeWakeLayers(waterMask: Texture) {
         uniform float u_frame;
         uniform float u_opacity;
         uniform float u_motion;
+        uniform vec3 u_light;
         varying vec2 v_spriteUv;
         varying vec2 v_mapUv;
         void main() {
@@ -208,7 +249,7 @@ async function makeWakeLayers(waterMask: Texture) {
           float onWater = 1.0 - dry;
           float alpha = sprite.a * u_opacity * u_motion * onWater;
           if (alpha < 0.003) discard;
-          gl_FragColor = vec4(sprite.rgb, alpha);
+          gl_FragColor = vec4(sprite.rgb * u_light, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -321,6 +362,7 @@ window.addEventListener('keydown', event => {
   }
 });
 for (const input of settings.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
+  if (input.closest('#day-cycle-settings')) continue;
   const output = element<HTMLOutputElement>(`${input.id}-value`);
   input.addEventListener('input', () => { output.value = `${input.value}%`; });
 }
@@ -366,6 +408,8 @@ for (const input of [vignetteStrength, vignetteColor, vignetteArea, vignetteSoft
   input.addEventListener('input', updateVignette);
 }
 updateVignette();
+
+const dayCycle = mountDayCycle(element<HTMLFieldSetElement>('day-cycle-settings'));
 
 const directions: Record<string, Point> = {
   KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 },
@@ -460,6 +504,36 @@ async function start() {
   maskTexture.generateMipmaps = false;
   maskTexture.needsUpdate = true;
   const water = createWater(atlas, maskTexture);
+  const mapArt: PhaseTextures = { day: atlas, evening: atlas, night: atlas };
+  async function loadPhaseArt() {
+    dayCycle.setStatus('loading');
+    const allocated: Texture[] = [];
+    async function readPhase(phase: Exclude<Phase, 'day'>) {
+      const map = await readPhaseTiles(phase, renderer.capabilities.maxTextureSize, viewport.clientWidth);
+      allocated.push(map);
+      const overlays = await Promise.all(sprites.map(async sprite => {
+        const image = await readImage(`day-cycle/${phase}/sprites/${sprite.id}.webp`);
+        return image;
+      }));
+      return { map, overlays };
+    }
+    try {
+      const evening = await readPhase('evening');
+      const night = await readPhase('night');
+      for (const [phase, result] of [['evening', evening], ['night', night]] as const) {
+        mapArt[phase] = result.map;
+        sprites.forEach((sprite, index) => {
+          sprite.art[phase] = pictureTexture(result.overlays[index]);
+        });
+      }
+      dayCycle.setStatus('ready');
+    } catch (error) {
+      allocated.forEach(texture => texture.dispose());
+      dayCycle.setStatus('error');
+      console.warn('Карты времени суток', error);
+    }
+  }
+  dayCycle.onRetry(() => { void loadPhaseArt(); });
   const fauna = await faunaLoading;
   const wakes = await makeWakeLayers(maskTexture);
   let wakeMotion = 0;
@@ -477,7 +551,36 @@ async function start() {
   camera.lookAt(0, 0, 0);
   const sunlight = new DirectionalLight(0xffdfae, 2.3);
   sunlight.position.set(-5, 9, -4);
-  boatScene.add(boat, sunlight, new HemisphereLight(0xffe6c6, 0x73999c, 1.8));
+  const ambient = new HemisphereLight(0xffe6c6, 0x73999c, 1.8);
+  boatScene.add(boat, sunlight, ambient);
+  const lights = {
+    day: { direct: 2.3, ambient: 1.8, tint: new Color(1, 1, 1), sun: new Color(0xffdfae) },
+    evening: { direct: 1.2, ambient: 1.18, tint: new Color(.73, .58, .54), sun: new Color(0xffb583) },
+    night: { direct: .56, ambient: .83, tint: new Color(.37, .49, .68), sun: new Color(0x9cc7ff) },
+  };
+  const sceneTint = new Color();
+  const cloudTint = new Vector3();
+  const cloudTints = {
+    day: new Vector3(1, 1, 1), evening: new Vector3(.74, .62, .62), night: new Vector3(.32, .42, .61),
+  };
+  const effectiveShadows = { ...cloudSettings };
+  const shadowFactors = { day: 1, evening: .62, night: .22 };
+  let previousBlend: PhaseBlend | undefined;
+  function applyTimeOfDay(blend: PhaseBlend) {
+    if (previousBlend && blend.from === previousBlend.from && blend.to === previousBlend.to &&
+        blend.mix === previousBlend.mix) return;
+    previousBlend = blend;
+    const from = lights[blend.from], to = lights[blend.to];
+    sunlight.intensity = from.direct + (to.direct - from.direct) * blend.mix;
+    ambient.intensity = from.ambient + (to.ambient - from.ambient) * blend.mix;
+    sunlight.color.copy(from.sun).lerp(to.sun, blend.mix);
+    sceneTint.copy(from.tint).lerp(to.tint, blend.mix);
+    vegetation.setDaylight(sceneTint);
+    cloudTint.copy(cloudTints[blend.from]).lerp(cloudTints[blend.to], blend.mix);
+    for (const layer of wakes.layers) layer.material.uniforms.u_light.value.copy(sceneTint);
+    for (const sprite of sprites) applyPhaseArt(sprite.uniforms, sprite.art, blend);
+    water.setPhase(mapArt, blend);
+  }
   const spriteScene = new Scene();
   const spriteCamera = new OrthographicCamera(0, WIDTH, HEIGHT, 0, 0.1, 50);
   spriteCamera.position.z = 10;
@@ -609,13 +712,21 @@ async function start() {
   let time = 0;
   let waterTime = 0;
   let previousView = '';
+  document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
+  void loadPhaseArt();
   function frame(now: number) {
-    const dt = Math.min(.05, (now - lastTime) / 1000);
+    const elapsed = Math.max(0, (now - lastTime) / 1000);
+    const dt = Math.min(.05, elapsed);
     lastTime = now;
     if (!reducedMotion.matches) {
       time += dt;
       waterTime += dt * waterSpeedInput.valueAsNumber / 100;
     }
+    const blend = dayCycle.advance(elapsed, reducedMotion.matches);
+    applyTimeOfDay(blend);
+    Object.assign(effectiveShadows, cloudSettings);
+    effectiveShadows.strength *= shadowFactors[blend.from] +
+      (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
     const direction = { x: 0, y: 0 };
     for (const key of keys) {
       direction.x += directions[key].x;
@@ -680,8 +791,8 @@ async function start() {
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;
     vegetation.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
-    cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, cloudSettings);
-    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches);
+    cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
+    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);

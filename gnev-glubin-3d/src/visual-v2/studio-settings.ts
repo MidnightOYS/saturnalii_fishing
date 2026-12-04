@@ -150,10 +150,10 @@ export function initStudioSettings(form: HTMLFormElement) {
     outSync.set(output,{last:input.value,input,sync});
     outputObserver.observe(output,{childList:true,subtree:true,characterData:true});
   }
-  function range(parent: HTMLElement, id: string, prominent = false) {
+  function range(parent: HTMLElement, id: string, prominent = false, unit = '%') {
     const input=origin(id) as HTMLInputElement, output=origin(id+'-value') as HTMLOutputElement;
     const label=output.closest('.range-label') as HTMLElement;
-    exactControl(input,output,label);
+    exactControl(input,output,label,unit);
     const field=el('div','ss-field'+(prominent?' ss-feature':'')); field.append(label,input); parent.append(field);
   }
   function decoratePluginControls(host:HTMLElement) {
@@ -219,6 +219,13 @@ export function initStudioSettings(form: HTMLFormElement) {
 
   // Existing or future custom fieldsets keep their original elements, IDs and listeners.
   const owned = new Set([boat, water, wake, vignette, fauna]);
+  const cycleField = find<HTMLFieldSetElement>('day-cycle-settings');
+  const cycle = tab('day-cycle','Время суток');
+  const cycleControls = group(cycle,'Ход суток');
+  cycleControls.append(...Array.from(cycleField.children).filter(node => !node.matches('legend,.day-cycle-duration')));
+  const cycleDuration = group(cycle,'Длительность фаз');
+  for (const phase of ['day','evening','night']) range(cycleDuration,'day-cycle-'+phase,false,'с');
+  owned.add(cycleField);
   const shadowField = allIds.get('cloud-shadows-enabled')?.closest('fieldset');
   if(shadowField) owned.add(shadowField);
   const cloudsRoot=otherRoots.find(node=>node.id==='cloud-settings');

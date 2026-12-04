@@ -2,6 +2,9 @@ import {
   Camera, Mesh, NoColorSpace, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 
+import { applyPhaseArt, phaseArtShader, phaseArtUniforms, type PhaseTextures } from './phase-art';
+import type { PhaseBlend } from './day-cycle';
+
 export type WaterVariant = 0 | 1;
 
 export interface WaterSettings {
@@ -33,6 +36,8 @@ varying vec2 v_mapUv;
 varying vec2 v_faunaUv;
 
 uniform float u_time;
+uniform vec3 u_timeWater;
+uniform vec3 u_timeFoam;
 uniform float u_variant;
 uniform float u_strength;
 uniform float u_waveScale;
@@ -158,14 +163,14 @@ vec3 washAtShore(vec3 color, vec2 uv, float shore, float t, float variant) {
                           .50 + .62 * variant, 1.12) * smoothstep(.57, .78, longBreak);
   float halo = (1.0 - smoothstep(0.0, 22.0 + 11.0 * variant, shore)) *
                (.047 + .098 * shimmer) * u_foam;
-  vec3 foamTeal = u_foamColor * (vec3(16.0, 157.0, 142.0) / vec3(144.0, 238.0, 185.0));
-  vec3 foamCore = u_foamColor;
+  vec3 foamTeal = u_foamColor * u_timeFoam * (vec3(16.0, 157.0, 142.0) / vec3(144.0, 238.0, 185.0));
+  vec3 foamCore = u_foamColor * u_timeFoam;
   color = mix(color, foamTeal, clamp(halo + u_foam * (.17 * contact + .34 * wake + .26 * echo), 0.0, 1.0));
   float core = max(contact * .74 + wash, edge * (.74 + variant * .08)) + wake * (.20 + .12 * variant);
   return mix(color, foamCore, clamp(core * u_foam * (.86 + .17 * variant), 0.0, .96));
 }
 
-uniform sampler2D u_art;
+${phaseArtShader}
 
 vec2 toTextureUv(vec2 mapUv) {
   return vec2(mapUv.x, 1.0 - mapUv.y);
@@ -185,7 +190,7 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   vec2 bent = clamp(uv + wave * (.0021 + variant * .0025) * mobility * u_distortion, 0.0, 1.0);
   vec3 displacedMask = texture2D(u_coast, toTextureUv(bent)).rgb;
   bent = mix(bent, uv, smoothstep(.02, .28, max(displacedMask.g, displacedMask.b)));
-  vec3 painted = texture2D(u_art, toTextureUv(bent)).rgb;
+  vec3 painted = phaseArt(toTextureUv(bent)).rgb;
 
   // Baked shoreline highlights fade with the same control as the live wash.
   // The bronze, warm artificial light and deep teal brushwork retain their color.
@@ -198,7 +203,7 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   float loosePaint = (.075 + .15 * variant) * (1.0 - statue * .84) * (1.0 - steady * .94);
   vec3 layered = mix(painted, water, loosePaint * (1.0 - bakedFoam * .52));
   float waveGlint = smoothstep(.31, .72, painted.g) * (.5 + .5 * sin(primary + .35 * cos(crosswave)));
-  layered += u_glints * vec3(.018, .11, .088) * waveGlint * (.28 + variant * .72) * (1.0 - statue * .35) * (1.0 - steady * .80);
+  layered += u_glints * vec3(.018, .11, .088) * u_timeFoam * waveGlint * (.28 + variant * .72) * (1.0 - statue * .35) * (1.0 - steady * .80);
   return layered;
 }
 
@@ -208,7 +213,7 @@ void main() {
   // B preserves painted surfaces above the water.
   vec3 mask = texture2D(u_coast, toTextureUv(uv)).rgb;
   float dry = smoothstep(.025, .79, mask.b);
-  vec3 painted = texture2D(u_art, toTextureUv(uv)).rgb;
+  vec3 painted = phaseArt(toTextureUv(uv)).rgb;
   vec4 fauna = vec4(0.0);
   if (u_hasFauna && dry < .999) {
     vec2 shift = vec2(sin(uv.y * 102.0 + u_time * 2.2), cos(uv.x * 79.0 + u_time * 1.6));
@@ -216,6 +221,7 @@ void main() {
     fauna = texture2D(u_fauna, clamp(v_faunaUv + shift, 0.0, 1.0));
     fauna.a *= (1.0 - dry) * (1.0 - smoothstep(.19, .9, mask.g));
     fauna.rgb = mix(fauna.rgb, fauna.rgb * vec3(.52, .87, .93) + PETROL * .24, u_faunaTint);
+    fauna.rgb *= u_timeFoam;
     painted = mix(painted, fauna.rgb, fauna.a);
   }
   if (dry >= .999 || u_strength <= 0.0) {
@@ -225,7 +231,7 @@ void main() {
   float shore = mask.r * mask.r * 128.0;
   float variant = clamp(u_variant, 0.0, 1.0);
   float t = u_time * (.71 + variant * .34);
-  vec3 color = paintWater(uv, shore, t, variant);
+  vec3 color = paintWater(uv, shore, t, variant) * u_timeWater;
   color = compositeArt(color, uv, dry, shore, t, variant, mask.g);
   color = mix(color, fauna.rgb, fauna.a);
   color = washAtShore(color, uv, shore, t, variant);
@@ -239,7 +245,9 @@ export function createWater(art: Texture, coast: Texture) {
   coast.colorSpace = NoColorSpace;
 
   const uniforms = {
-    u_art: { value: art },
+    ...phaseArtUniforms(art),
+    u_timeWater: { value: new Vector3(1, 1, 1) },
+    u_timeFoam: { value: new Vector3(1, 1, 1) },
     u_coast: { value: coast },
     u_fauna: { value: null as Texture | null },
     u_hasFauna: { value: false },
@@ -255,6 +263,11 @@ export function createWater(art: Texture, coast: Texture) {
     u_foam: { value: 1 },
     u_foamWidth: { value: 1 },
     u_foamColor: { value: new Vector3() },
+  };
+  const palette = {
+    day: { water: new Vector3(1, 1, 1), foam: new Vector3(1, 1, 1) },
+    evening: { water: new Vector3(.77, .77, .82), foam: new Vector3(.68, .74, .82) },
+    night: { water: new Vector3(.62, .48, .82), foam: new Vector3(.37, .62, .90) },
   };
   let foamColor = '';
   const geometry = new PlaneGeometry(2, 2);
@@ -274,6 +287,12 @@ export function createWater(art: Texture, coast: Texture) {
   scene.add(mesh);
 
   return {
+    setPhase(textures: PhaseTextures, blend: PhaseBlend) {
+      applyPhaseArt(uniforms, textures, blend);
+      const from = palette[blend.from], to = palette[blend.to];
+      uniforms.u_timeWater.value.copy(from.water).lerp(to.water, blend.mix);
+      uniforms.u_timeFoam.value.copy(from.foam).lerp(to.foam, blend.mix);
+    },
     setFauna(texture: Texture | null, refraction: number, tint: number) {
       uniforms.u_fauna.value = texture;
       uniforms.u_hasFauna.value = texture !== null;

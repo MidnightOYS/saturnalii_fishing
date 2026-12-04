@@ -16,7 +16,7 @@ out vec4 outColor;
 uniform vec4 uView;
 uniform vec2 uFogOffset, uWindOffset;
 uniform float uFogOpacity, uFogDensity, uFogScale, uFogLength, uFogWidth, uFogDetail, uFogSoftness, uFogProtection, uFogDrift;
-uniform vec3 uFogHighlight, uFogMidtone, uFogShadow;
+uniform vec3 uFogHighlight, uFogMidtone, uFogShadow, uTimeTint;
 uniform vec4 uGroup[4];
 float hash2(vec2 point) {
   vec3 p = fract(vec3(point.xyx) * 0.1031);
@@ -187,7 +187,7 @@ void main() {
   gate *= fogClearance(world, vec2(2.18,.47), vec2(.23,.19), .31);
   gate *= fogClearance(world, vec2(.36,1.29), vec2(.23,.18), .40);
   fog.a *= mix(1.0, gate, uFogProtection) * uFogOpacity * smoothstep(0.0,.13,uFogDensity);
-  outColor = fog;
+  outColor = vec4(fog.rgb * uTimeTint, fog.a);
 }
 `;
 
@@ -344,7 +344,9 @@ in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uVolume;
 uniform float uOpacity;
+uniform vec3 uTimeTint;
 void main() {
-  outColor = texture(uVolume,vUv) * uOpacity;
+  vec4 cloud = texture(uVolume,vUv);
+  outColor = vec4(cloud.rgb * uTimeTint, cloud.a) * uOpacity;
 }
 `;
