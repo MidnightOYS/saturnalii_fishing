@@ -78,6 +78,16 @@
         </div>
       </fieldset>
       <fieldset>
+        <legend>Тени облаков</legend>
+        <label class="checkbox"><input id="cloud-shadows-enabled" type="checkbox" checked> Гряда с просветами</label>
+        <div class="range-label"><label for="cloud-shadows-strength">Сила тени</label><output id="cloud-shadows-strength-value" for="cloud-shadows-strength">22%</output></div>
+        <input id="cloud-shadows-strength" type="range" min="0" max="50" value="22" step="1">
+        <div class="range-label"><label for="cloud-shadows-small">Мелкие тени</label><output id="cloud-shadows-small-value" for="cloud-shadows-small">75%</output></div>
+        <input id="cloud-shadows-small" type="range" min="0" max="140" value="75" step="5">
+        <div class="range-label"><label for="cloud-shadows-speed">Скорость облаков</label><output id="cloud-shadows-speed-value" for="cloud-shadows-speed">100%</output></div>
+        <input id="cloud-shadows-speed" type="range" min="0" max="300" value="100" step="5">
+      </fieldset>
+      <fieldset>
         <legend>Виньетка</legend>
         <div class="range-label"><label for="vignette-strength">Интенсивность</label><output id="vignette-strength-value" for="vignette-strength">0%</output></div>
         <input id="vignette-strength" type="range" min="0" max="100" value="0" step="1">

@@ -3,6 +3,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
@@ -373,6 +374,26 @@ async function start() {
   const mapView = new MapView(WIDTH, HEIGHT);
   const clouds = createCloudPass(renderer, mountCloudSettings(element('cloud-settings')));
   const waterView = new Vector4();
+  const cloudShadows = createCloudShadows();
+  const cloudEnabled = element<HTMLInputElement>('cloud-shadows-enabled');
+  const cloudStrength = element<HTMLInputElement>('cloud-shadows-strength');
+  const cloudSmall = element<HTMLInputElement>('cloud-shadows-small');
+  const cloudSpeed = element<HTMLInputElement>('cloud-shadows-speed');
+  const cloudSettings: CloudShadowSettings = {
+    enabled: cloudEnabled.checked,
+    strength: cloudStrength.valueAsNumber / 100,
+    small: cloudSmall.valueAsNumber / 100,
+    speed: cloudSpeed.valueAsNumber / 100,
+  };
+  function updateCloudSettings() {
+    cloudSettings.enabled = cloudEnabled.checked;
+    cloudSettings.strength = cloudStrength.valueAsNumber / 100;
+    cloudSettings.small = cloudSmall.valueAsNumber / 100;
+    cloudSettings.speed = cloudSpeed.valueAsNumber / 100;
+  }
+  for (const control of [cloudEnabled, cloudStrength, cloudSmall, cloudSpeed]) {
+    control.addEventListener('input', updateCloudSettings);
+  }
   const waterSettings: WaterSettings = {
     variant: 0, strength: 1, waveScale: 1, distortion: 1, glints: 1, foam: 1, foamWidth: 1,
     foamColor: foamColor.value,
@@ -646,6 +667,7 @@ async function start() {
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;
     vegetation.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
+    cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, cloudSettings);
     clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches);
 
     overlayContext!.resetTransform();
