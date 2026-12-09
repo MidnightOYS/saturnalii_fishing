@@ -234,13 +234,14 @@ export function initStudioSettings(form: HTMLFormElement) {
   const inertia = group(vessel,'Инерция','Тяга разгоняет лодку, вода постепенно гасит скорость. При повороте лодка сохраняет ход. 0 мс убирает задержку отклика.');
   range(inertia,'boat-acceleration',false,'мс');
   range(inertia,'boat-braking',false,'мс');
-  const trail=group(vessel,'След лодки','Шейдер рисует след от кормы и постепенно растворяет его на воде. Слои можно сочетать.');
+  const trail=group(vessel,'След лодки','Три слоя рисуются общим шейдером. Для каждого отдельно задаются ширина, яркость и включение.');
+  const wakeLabels: Record<string,string> = { glide:'Расходящиеся гребни', foam:'Пена за кормой', oars:'Дуги от вёсел' };
   for(const key of ['glide','foam','oars']) {
     const c=origin('wake-'+key+'-enabled'), originalLayer=c.closest<HTMLElement>('.wake-layer')!;
     const slot=el('div','ss-layer');
     trail.append(slot); attachCheckbox(slot,c.id);
-    const more=details(slot,'Параметры слоя'); more.parentElement!.querySelector('summary')!.setAttribute('aria-label','Параметры слоя: '+originalLayer.getAttribute('aria-label'));
-    range(more,'wake-'+key+'-scale'); range(more,'wake-'+key+'-opacity');
+    c.closest('label')!.lastChild!.textContent = wakeLabels[key];
+    range(slot,'wake-'+key+'-scale'); range(slot,'wake-'+key+'-opacity');
   }
   action(trail,'reset-wake');
   const pods = group(life,'Подводная фауна','Общие лимит и плотность действуют на все виды. В каждом виде можно отдельно задать частоту, количество и зоны появления.');
