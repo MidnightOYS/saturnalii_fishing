@@ -21,7 +21,7 @@ export interface PlantAsset {
 export interface PlantInstance {
   id: string; assetId: string; x: number; y: number; scale: number; rotation: number; flip: boolean;
   opacity: number; tint: string; depth: number; visible: boolean; locked: boolean;
-  origin: 'single' | 'brush' | 'group'; groupId?: string; brushId?: string;
+  origin: 'single' | 'brush' | 'group'; groupId?: string; brushId?: string; compositionId?: string;
 }
 export interface PlantPreset {
   id: string; name: string; assets: Array<{ assetId: string; weight: number }>;
@@ -173,6 +173,24 @@ export class VegetationEditor {
     void this.restore();
   }
 
+  get showPlants() { return !this.hidden; }
+  applyComposition(compositionId: string, placements: Array<{species:'olive'|'cypresses'|'flowers';x:number;y:number;scale?:number;flip?:boolean}>) {
+    this.commit();
+    this.data.instances = this.data.instances.filter(item => !item.compositionId);
+    for (const [index, placement] of placements.entries()) {
+      this.data.instances.push({
+        id: 'flora-' + compositionId + '-' + index,
+        assetId: 'flora-' + placement.species,
+        x: placement.x, y: placement.y, scale: placement.scale ?? 1, rotation: 0,
+        flip: placement.flip ?? false, opacity: 1, tint: '#ffffff', depth: 0,
+        visible: true, locked: false, origin: 'group', groupId: 'flora-' + compositionId,
+        compositionId,
+      });
+    }
+    this.rebuildMeshes();
+    this.scheduleSave();
+    this.renderPanel();
+  }
   get editing() { return !this.panel.hidden && !this.testMode; }
   setTestMode(test: boolean) { this.testMode = test; this.renderPanel(); }
   private readonly daylight = new Color();
@@ -259,7 +277,11 @@ export class VegetationEditor {
   private buildPanel() {
     this.panel.innerHTML = `<header class="studio-head"><div class="studio-title-block"><small class="studio-kicker"><i></i>Мастерская карты</small><h2>Спрайты</h2></div><div class="studio-head-actions"><button type="button" class="studio-square" data-action="undo" aria-label="Отменить" title="Отменить (⌘/Ctrl+Z)">${ic('undo')}</button><button type="button" class="studio-square" data-action="redo" aria-label="Повторить" title="Повторить (⌘/Ctrl+Shift+Z)">${ic('redo')}</button><button type="button" class="studio-square" data-action="close" aria-label="Закрыть редактор" title="Закрыть редактор">${ic('close')}</button></div></header>
       <nav class="veg-pages studio-segments" role="tablist" aria-label="Разделы редактора">${([['library','Палитра'],['layers','Слои'],['inspect','Инспектор']] as const).map(([k,v])=>`<button role="tab" id="veg-tab-${k}" aria-controls="veg-page-${k}" data-page="${k}">${v}${k==='layers'?'<span id="veg-count" class="veg-count"></span>':''}</button>`).join('')}</nav>
-      <div class="veg-scroll"><section id="veg-page-library" role="tabpanel" aria-labelledby="veg-tab-library" class="veg-page">
+      <div class="veg-scroll"><div class="veg-map-composition">
+        <label for="veg-map-composition">Композиция карты</label>
+        <select id="veg-map-composition" aria-describedby="veg-composition-status" disabled></select>
+        <p id="veg-composition-status" class="veg-note" role="status">Загружаем растения…</p>
+      </div><section id="veg-page-library" role="tabpanel" aria-labelledby="veg-tab-library" class="veg-page">
         <div class="veg-section-heading"><h3>Библиотека</h3><button data-action="import-assets" class="veg-add">${ic('add')} PNG</button></div>
         <div class="veg-tabs" aria-label="Тип библиотеки"><button data-tab="plants">Растения</button><button data-tab="brushes">Кисти</button><button data-tab="groups">Группы</button></div>
         <div class="veg-toolbar"><label class="veg-search">${ic('search')}<input id="veg-search" type="search" placeholder="Найти в палитре" aria-label="Поиск по палитре"></label><select id="veg-category" aria-label="Категория"><option value="">Все виды</option>${CATEGORIES.map(x => `<option>${x}</option>`).join('')}</select></div>
