@@ -18,6 +18,8 @@ import { registerSettingsSection } from './settings-export';
 import { DEFAULT_CAMERA_EASE, DEFAULT_MAP_ZOOM, MAX_GAMEPLAY_ZOOM, CAMERA_CLOSE_RELEASE_RANGE, readCameraEase, stepCameraZoom, updateZoomGoal } from './camera-zoom';
 import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
+import { vegetationCompositions } from './vegetation-compositions';
+import { VegetationSprites } from './vegetation-sprites';
 import { mountCloudSettings } from './clouds/panel';
 import { createCloudPass } from './clouds/render';
 import './fauna/panel.css';
@@ -377,6 +379,38 @@ const fishingSpotSettings = mountFishingSpotSettings(element('fish-settings'));
 const fishingSpotDarkness = { day: 0, evening: .45, night: 1 } as const;
 const stormSpriteSettings = mountStormSpriteSettings(element<HTMLFieldSetElement>('storm-sprites-settings'));
 
+function mountVegetationCompositions(editor: VegetationEditor) {
+  const select = element<HTMLSelectElement>('veg-map-composition');
+  const status = element<HTMLElement>('veg-composition-status');
+  const names = Object.keys(vegetationCompositions) as (keyof typeof vegetationCompositions)[];
+  for (const id of names) select.add(new Option(vegetationCompositions[id].label, id));
+  select.add(new Option('Без композиции', 'none'));
+
+  const initial = new URL(location.href).searchParams.get('vegetation');
+  select.value = initial === 'none' ? initial : names.find(name => name === initial) ?? 'groves';
+
+  function applySelection() {
+    const key = names.find(name => name === select.value);
+    editor.applyComposition(key ?? 'none');
+  }
+
+  select.addEventListener('change', () => {
+    applySelection();
+    const url = new URL(location.href);
+    url.searchParams.set('vegetation', select.value);
+    history.replaceState(history.state, '', url);
+  });
+  return editor.ready.then(() => {
+    applySelection();
+    select.disabled = false;
+    select.removeAttribute('aria-describedby');
+    status.hidden = true;
+  }).catch(error => {
+    status.textContent = 'Композиции не загрузились. Обновите страницу для повторной попытки.';
+    console.warn('Композиции растительности', error);
+  });
+}
+
 const directions: Record<string, Point> = {
   KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 },
   KeyD: { x: 1, y: 0 }, ArrowRight: { x: 1, y: 0 },
@@ -576,6 +610,7 @@ async function start() {
     const rect = viewport.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
+  const vegetationSprites = new VegetationSprites(HEIGHT, renderer.capabilities.maxTextureSize);
   const vegetation = new VegetationEditor({
     panel: element<HTMLElement>('vegetation-editor'),
     toggle: element<HTMLButtonElement>('vegetation-toggle'),
@@ -583,9 +618,10 @@ async function start() {
     view: mapView,
     coast,
     screenPoint: event => screenPoint(event),
+    sprites: vegetationSprites,
   });
-  editorToggle.disabled = false;
-  spriteScene.add(vegetation.root);
+  spriteScene.add(vegetation.root, vegetationSprites.root);
+  void mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
 
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
@@ -820,7 +856,8 @@ async function start() {
   let waterTime = 0;
   let previousView = '';
   document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
-  void loadPhaseArt();
+  // Let the sprite atlas decoders finish before decoding the large phase maps.
+  void vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
@@ -841,6 +878,8 @@ async function start() {
     }
     const blend = dayCycle.advance(elapsed, reducedMotion.matches);
     applyTimeOfDay(blend);
+    vegetationSprites.root.visible = vegetation.showPlants;
+    vegetationSprites.update(time, blend, reducedMotion.matches);
     nightStorm.update(dt, blend, reducedMotion.matches);
     stormPanel.setNight(stormWeight(blend) > .05);
     Object.assign(effectiveShadows, cloudSettings);
@@ -904,12 +943,14 @@ async function start() {
     nightStorm.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
     vegetation.setBoatY(y, true);
+    vegetationSprites.setBoatY(y, true);
     renderer.render(spriteScene, spriteCamera);
     renderer.render(wakes.scene, spriteCamera);
     renderer.clearDepth();
     renderer.render(boatScene, camera);
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;
     vegetation.setBoatY(y, false);
+    vegetationSprites.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
     cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
     clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);

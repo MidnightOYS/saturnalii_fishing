@@ -3,6 +3,8 @@ import {
 } from 'three';
 import type { Point } from './navigation';
 import type { MapView } from './map-view';
+import { vegetationCompositions, type VegetationSpecies } from './vegetation-compositions';
+import type { VegetationSprites } from './vegetation-sprites';
 
 import { studioIcon as ic } from './studio-icons';
 import { registerSettingsSection } from './settings-export';
@@ -11,6 +13,11 @@ const DB_NAME = 'gnev-glubin-vegetation';
 const DB_VERSION = 1;
 const MAP_ID = 'sunken-face-harbor';
 const SAVE_DELAY = 220;
+type CompositionId = keyof typeof vegetationCompositions;
+const compositionIds = Object.keys(vegetationCompositions) as CompositionId[];
+const animatedAssetIds = new Map<string, VegetationSpecies>([
+  ['flora-olive', 'olive'], ['flora-cypresses', 'cypresses'], ['flora-flowers', 'flowers'],
+]);
 const CATEGORIES = ['Деревья', 'Кусты', 'Цветы', 'Трава', 'Другое'];
 
 export type PlantTool = 'select' | 'place' | 'brush' | 'group' | 'eraser';
@@ -21,17 +28,18 @@ export interface PlantAsset {
 export interface PlantInstance {
   id: string; assetId: string; x: number; y: number; scale: number; rotation: number; flip: boolean;
   opacity: number; tint: string; depth: number; visible: boolean; locked: boolean;
-  origin: 'single' | 'brush' | 'group'; groupId?: string; brushId?: string;
+  origin: 'single' | 'brush' | 'group'; groupId?: string; brushId?: string; compositionId?: CompositionId;
 }
 export interface PlantPreset {
   id: string; name: string; assets: Array<{ assetId: string; weight: number }>;
   mode: 'uniform' | 'patch'; radius: number; density: number; minDistance: number; sizeMin: number;
   sizeMax: number; softEdge: number; rotation: number; reflection: number; tint: boolean;
 }
-export interface PlantGroupPreset { id: string; name: string; members: Array<Omit<PlantInstance, 'id' | 'origin' | 'groupId'>> }
+export interface PlantGroupPreset { id: string; name: string; members: Array<Omit<PlantInstance, 'id' | 'origin' | 'groupId' | 'compositionId'>> }
 interface SceneData {
   version: 1; mapId: string; assets: PlantAsset[]; instances: PlantInstance[];
   brushes: PlantPreset[]; groups: PlantGroupPreset[]; forbidden: Point[];
+  initializedCompositions?: CompositionId[];
 }
 interface RuntimePlant { instance: PlantInstance; mesh: Mesh; material: MeshBasicMaterial; geometry: PlaneGeometry; shadow: Mesh; shadowMaterial: MeshBasicMaterial; shadowGeometry: PlaneGeometry }
 
@@ -107,6 +115,10 @@ function zipStored(files: Array<{ name: string; data: Uint8Array }>) {
 
 export class VegetationEditor {
   readonly root = new Scene();
+  readonly ready: Promise<void>;
+  private activeComposition: CompositionId | 'none' = 'none';
+  private animatedSprites?: VegetationSprites;
+  private bundledFlora: PlantAsset[] = [];
   private data: SceneData = { version: 1, mapId: MAP_ID, assets: [], instances: [], brushes: [], groups: [], forbidden: [] };
   private images = new Map<string, HTMLImageElement>();
   private alphaMasks = new Map<string, ImageData>();
@@ -130,6 +142,7 @@ export class VegetationEditor {
   private hidden = false;
   private testMode = false;
   private saveTimer = 0;
+  private saveQueue = Promise.resolve();
   private storageStatus = 'Черновик загружается…';
   private readonly panel: HTMLElement;
   private readonly toggle: HTMLButtonElement;
@@ -141,7 +154,7 @@ export class VegetationEditor {
   private readonly cursorPreview = document.createElement('div');
   private readonly shadowTexture: CanvasTexture;
 
-  constructor(options: { panel: HTMLElement; toggle: HTMLButtonElement; map: HTMLElement; view: MapView; coast: ImageData; screenPoint: (event: PointerEvent) => Point }) {
+  constructor(options: { panel: HTMLElement; toggle: HTMLButtonElement; map: HTMLElement; view: MapView; coast: ImageData; screenPoint: (event: PointerEvent) => Point; sprites: VegetationSprites }) {
     this.panel = options.panel; this.toggle = options.toggle; this.map = options.map; this.view = options.view;
     this.coast = options.coast; this.screenPoint = options.screenPoint; this.status = document.createElement('p');
     const shadowCanvas = document.createElement('canvas'); shadowCanvas.width = 64; shadowCanvas.height = 32;
@@ -170,7 +183,59 @@ export class VegetationEditor {
       this.syncVisibility();
       this.renderPanel();
     });
-    void this.restore();
+    this.ready = this.restore();
+    void Promise.all([this.ready, options.sprites.ready]).then(() => {
+      this.animatedSprites = options.sprites;
+      this.rebuildMeshes();
+    }).catch(error => console.warn('Анимация растительности: используем PNG', error));
+  }
+
+  get showPlants() { return !this.hidden; }
+  applyComposition(compositionId: CompositionId | 'none') {
+    if (this.activeComposition === compositionId) return;
+    this.activeComposition = compositionId;
+    this.selected.clear();
+    this.drag = undefined;
+    this.brushDown = false;
+    this.lastBrush = undefined;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.listLimit = 60;
+    if (this.saveTimer) void this.persistNow();
+    this.rebuildMeshes();
+    this.renderPanel();
+  }
+
+  private isActive(item: PlantInstance) {
+    return !item.compositionId || item.compositionId === this.activeComposition;
+  }
+
+  private get activeInstances() { return this.data.instances.filter(item => this.isActive(item)); }
+
+  private get placementComposition() {
+    return this.activeComposition === 'none' ? undefined : this.activeComposition;
+  }
+
+  private initializeCompositions() {
+    const initialized = new Set(this.data.initializedCompositions);
+    for (const compositionId of compositionIds) {
+      if (initialized.has(compositionId) || this.data.instances.some(item => item.compositionId === compositionId)) continue;
+      for (const [index, placement] of vegetationCompositions[compositionId].placements.entries()) {
+        this.data.instances.push({
+          id: 'flora-' + compositionId + '-' + index,
+          assetId: 'flora-' + placement.species,
+          x: placement.x, y: placement.y, scale: placement.scale ?? 1, rotation: 0,
+          flip: placement.flip ?? false, opacity: 1, tint: '#ffffff', depth: 0,
+          visible: true, locked: false, origin: 'group', groupId: 'flora-' + compositionId,
+          compositionId,
+        });
+      }
+    }
+    this.data.initializedCompositions = [...compositionIds];
+  }
+
+  private withBundledFlora(assets: PlantAsset[]) {
+    return [...assets, ...this.bundledFlora.filter(plant => !assets.some(asset => asset.id === plant.id)).map(clone)];
   }
 
   get editing() { return !this.panel.hidden && !this.testMode; }
@@ -196,14 +261,16 @@ export class VegetationEditor {
   private async restore() {
     try {
       const hasProjectScene = await this.loadProjectScene();
+      this.bundledFlora = this.data.assets.filter(asset => animatedAssetIds.has(asset.id)).map(clone);
       const saved = await loadScene();
       if (saved?.version === 1 && saved.mapId === MAP_ID) {
-        this.data = { ...this.data, ...saved };
+        this.data = { ...this.data, ...saved, assets: this.withBundledFlora(saved.assets) };
         for (const asset of this.data.assets) await this.installAsset(asset);
-        this.rebuildMeshes();
       } else if (!hasProjectScene) await this.loadStarterPack();
       this.storageStatus = 'Сохранено в этом браузере';
     } catch (error) { this.storageStatus = `Автосохранение недоступно: ${String(error)}`; }
+    this.initializeCompositions();
+    this.rebuildMeshes();
     this.renderPanel();
   }
 
@@ -259,7 +326,11 @@ export class VegetationEditor {
   private buildPanel() {
     this.panel.innerHTML = `<header class="studio-head"><div class="studio-title-block"><small class="studio-kicker"><i></i>Мастерская карты</small><h2>Спрайты</h2></div><div class="studio-head-actions"><button type="button" class="studio-square" data-action="undo" aria-label="Отменить" title="Отменить (⌘/Ctrl+Z)">${ic('undo')}</button><button type="button" class="studio-square" data-action="redo" aria-label="Повторить" title="Повторить (⌘/Ctrl+Shift+Z)">${ic('redo')}</button><button type="button" class="studio-square" data-action="close" aria-label="Закрыть редактор" title="Закрыть редактор">${ic('close')}</button></div></header>
       <nav class="veg-pages studio-segments" role="tablist" aria-label="Разделы редактора">${([['library','Палитра'],['layers','Слои'],['inspect','Инспектор']] as const).map(([k,v])=>`<button role="tab" id="veg-tab-${k}" aria-controls="veg-page-${k}" data-page="${k}">${v}${k==='layers'?'<span id="veg-count" class="veg-count"></span>':''}</button>`).join('')}</nav>
-      <div class="veg-scroll"><section id="veg-page-library" role="tabpanel" aria-labelledby="veg-tab-library" class="veg-page">
+      <div class="veg-scroll"><div class="veg-map-composition">
+        <label for="veg-map-composition">Композиция карты</label>
+        <select id="veg-map-composition" aria-describedby="veg-composition-status" disabled></select>
+        <p id="veg-composition-status" class="veg-note" role="status">Загружаем растения…</p>
+      </div><section id="veg-page-library" role="tabpanel" aria-labelledby="veg-tab-library" class="veg-page">
         <div class="veg-section-heading"><h3>Библиотека</h3><button data-action="import-assets" class="veg-add">${ic('add')} PNG</button></div>
         <div class="veg-tabs" aria-label="Тип библиотеки"><button data-tab="plants">Растения</button><button data-tab="brushes">Кисти</button><button data-tab="groups">Группы</button></div>
         <div class="veg-toolbar"><label class="veg-search">${ic('search')}<input id="veg-search" type="search" placeholder="Найти в палитре" aria-label="Поиск по палитре"></label><select id="veg-category" aria-label="Категория"><option value="">Все виды</option>${CATEGORIES.map(x => `<option>${x}</option>`).join('')}</select></div>
@@ -307,7 +378,7 @@ export class VegetationEditor {
     if (action === 'import-scene') { this.panel.querySelector<HTMLInputElement>('#veg-archive')!.click(); return; }
     if(action==='export'||action==='import-scene'||action==='clear') this.panel.querySelector<HTMLDetailsElement>('.veg-project')!.open=false;
     if (action === 'export') return this.exportArchive();
-    if (action === 'clear') { if (confirm('Удалить все растения и пользовательские пресеты на этой карте?')) { this.commit(); this.data.instances = []; this.data.brushes = []; this.data.groups = []; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); } return; }
+    if (action === 'clear') { if (confirm('Удалить растения из всех трёх композиций, общие растения, кисти и группы?')) { this.commit(); this.data.instances = []; this.data.initializedCompositions = [...compositionIds]; this.data.brushes = []; this.data.groups = []; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); } return; }
     if (target.dataset.tool) {
       this.tool = target.dataset.tool as PlantTool;
       if(this.tool === 'place' || this.tool === 'brush' || this.tool === 'group') {
@@ -326,7 +397,7 @@ export class VegetationEditor {
     if (action === 'reset-instance') return this.resetSelected();
     if (action === 'toggle-lock' || action === 'toggle-instance') {
       const id = target.dataset.instance;
-      if (id) {const item=this.find(id); if(!item) return; this.commit(); if(action==='toggle-instance') item.visible=!item.visible; else item.locked=!item.locked; this.scheduleSave(); this.renderPanel();}
+      if (id) {const item=this.find(id); if(!item) return; this.commit(); if(action==='toggle-instance') { item.visible=!item.visible; this.updateMesh(id); } else item.locked=!item.locked; this.scheduleSave(); this.renderPanel();}
     }
   }
 
@@ -391,7 +462,7 @@ export class VegetationEditor {
   private place(point: Point, origin: PlantInstance['origin'], options: Partial<PlantInstance> = {}) {
     const asset = this.data.assets.find(x => x.id === this.selectedAsset); if (!asset) return;
     this.commit();
-    const item: PlantInstance = { id: uid('plant'), assetId: asset.id, x: point.x, y: point.y, scale: 1, rotation: 0, flip: false, opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin, ...options };
+    const item: PlantInstance = { id: uid('plant'), assetId: asset.id, x: point.x, y: point.y, scale: 1, rotation: 0, flip: false, opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin, compositionId: this.placementComposition, ...options };
     item.x = clamp(item.x, 0, 2048); item.y = clamp(item.y, 0, 1152);
     if (!this.isLand(item.x, item.y)) this.message('Опора растения в воде. Можно оставить его как прибрежный объект или сдвинуть на сушу.');
     this.data.instances.push(item); this.selected = new Set([item.id]); this.addMesh(item); this.updateMesh(item.id); this.scheduleSave(); this.renderPanel();
@@ -403,7 +474,7 @@ export class VegetationEditor {
     const members = preset.members.filter(member => this.data.assets.some(asset => asset.id === member.assetId)).map(member => ({ member, x: point.x + member.x, y: point.y + member.y }));
     const invalid = members.find(item => !this.isLand(item.x, item.y));
     if (invalid) { const name = this.data.assets.find(asset => asset.id === invalid.member.assetId)?.name ?? 'Растение'; this.message(`Группу нельзя поставить: опора «${name}» попадает в воду или за берег.`); return; }
-    for (const { member, x, y } of members) { const item = { ...clone(member), id: uid('plant'), x, y, origin: 'group' as const, groupId }; this.data.instances.push(item); created.push(item); this.addMesh(item); this.updateMesh(item.id); }
+    for (const { member, x, y } of members) { const item = { ...clone(member), id: uid('plant'), x, y, origin: 'group' as const, groupId, compositionId: this.placementComposition }; this.data.instances.push(item); created.push(item); this.addMesh(item); this.updateMesh(item.id); }
     this.selected = new Set(created.map(x => x.id)); this.scheduleSave(); this.renderPanel();
   }
 
@@ -414,7 +485,8 @@ export class VegetationEditor {
     const radius = this.brushRadius; const density = this.brushDensity;
     const area = Math.PI * radius * radius; const count = clamp(Math.round(area * density), 1, 45);
     const minDistance = preset?.minDistance ?? 22; const made: PlantInstance[] = [];
-    const seed = Math.floor((point.x * 17 + point.y * 43 + this.data.instances.length * 101) * 1000) >>> 0;
+    const instances = this.activeInstances;
+    const seed = Math.floor((point.x * 17 + point.y * 43 + instances.length * 101) * 1000) >>> 0;
     let randomState = seed || 1; const rand = () => { randomState = (randomState * 1664525 + 1013904223) >>> 0; return randomState / 4294967296; };
     const chooseAsset = () => { const sum = assets.reduce((n, item) => n + Math.max(.01, item.weight), 0); let roll = rand() * sum; return assets.find(item => (roll -= Math.max(.01, item.weight)) <= 0)?.assetId ?? assets[0].assetId; };
     if (!continueStroke) this.commit();
@@ -422,9 +494,9 @@ export class VegetationEditor {
       const angle = rand() * Math.PI * 2; const dist = radius * Math.sqrt(rand()); const x = point.x + Math.cos(angle) * dist; const y = point.y + Math.sin(angle) * dist;
       const assetId = chooseAsset(); if (!this.data.assets.some(asset => asset.id === assetId) || !this.isLand(x, y)) continue;
       if (Math.hypot(point.x - x, point.y - y) > radius + 1) continue;
-      if (this.data.instances.some(item => Math.hypot(item.x - x, item.y - y) < minDistance) || made.some(item => Math.hypot(item.x - x, item.y - y) < minDistance)) continue;
+      if (instances.some(item => Math.hypot(item.x - x, item.y - y) < minDistance) || made.some(item => Math.hypot(item.x - x, item.y - y) < minDistance)) continue;
       const sizeMin = preset?.sizeMin ?? .75; const sizeMax = preset?.sizeMax ?? 1.25;
-      const item: PlantInstance = { id: uid('plant'), assetId, x, y, scale: sizeMin + rand() * (sizeMax - sizeMin), rotation: (rand() * 2 - 1) * (preset?.rotation ?? 8) * Math.PI / 180, flip: rand() < ((preset?.reflection ?? 0) / 100), opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin: 'brush', brushId: this.activeBrush || undefined };
+      const item: PlantInstance = { id: uid('plant'), assetId, x, y, scale: sizeMin + rand() * (sizeMax - sizeMin), rotation: (rand() * 2 - 1) * (preset?.rotation ?? 8) * Math.PI / 180, flip: rand() < ((preset?.reflection ?? 0) / 100), opacity: 1, tint: '#ffffff', depth: 0, visible: true, locked: false, origin: 'brush', brushId: this.activeBrush || undefined, compositionId: this.placementComposition };
       made.push(item);
     }
     this.data.instances.push(...made); for (const item of made) { this.addMesh(item); this.updateMesh(item.id); }
@@ -432,7 +504,7 @@ export class VegetationEditor {
   }
 
   private eraseAt(point: Point, continueStroke = false) {
-    const radius = this.brushRadius; const victims = this.data.instances.filter(item => !item.locked && item.origin === 'brush' && Math.hypot(item.x - point.x, item.y - point.y) < radius);
+    const radius = this.brushRadius; const victims = this.activeInstances.filter(item => !item.locked && item.origin === 'brush' && Math.hypot(item.x - point.x, item.y - point.y) < radius);
     if (!victims.length) return; if (!continueStroke) this.commit();
     for (const item of victims) { this.data.instances = this.data.instances.filter(other => other.id !== item.id); this.removeMesh(item.id); }
     this.selected.clear(); this.renderPanel();
@@ -452,7 +524,7 @@ export class VegetationEditor {
     if (members.length < 2) { this.message('Выбери минимум два растения, чтобы сохранить группу.'); return; }
     const name = prompt('Название группы', 'Кусты у стены'); if (!name) return;
     this.commit(); const x = members.reduce((n, item) => n + item.x, 0) / members.length; const y = members.reduce((n, item) => n + item.y, 0) / members.length;
-    const preset: PlantGroupPreset = { id: uid('group'), name, members: members.map(item => ({ ...clone(item), x: item.x - x, y: item.y - y })) };
+    const preset: PlantGroupPreset = { id: uid('group'), name, members: members.map(({ id, origin, groupId, compositionId, ...item }) => ({ ...item, x: item.x - x, y: item.y - y })) };
     this.data.groups.push(preset); this.activeGroup = preset.id; this.activeTab = 'groups'; this.tool = 'group'; this.scheduleSave(); this.renderPanel();
   }
 
@@ -472,7 +544,7 @@ export class VegetationEditor {
       else if (key === 'asset-anchor-x') asset.anchorX = clamp(number / 100, 0, 1);
       else if (key === 'asset-anchor-y') asset.anchorY = clamp(number / 100, 0, 1);
       else if (key === 'asset-shadow') asset.shadow = (input as HTMLInputElement).checked;
-      for (const item of this.data.instances.filter(instance => instance.assetId === asset.id)) this.updateMesh(item.id);
+      for (const item of this.activeInstances.filter(instance => instance.assetId === asset.id)) this.updateMesh(item.id);
       this.scheduleSave();
       const output = input.closest('label')?.querySelector('output'); if (output && input instanceof HTMLInputElement && input.type === 'range') output.value = input.value;
       input.closest('label')?.querySelectorAll<HTMLInputElement>(`[data-prop="${key}"]`).forEach(control => { if (control !== input) control.value = input.value; });
@@ -497,14 +569,40 @@ export class VegetationEditor {
     this.updateMeshes(); this.scheduleSave();
   }
   private resetSelected() { this.mutateSelected(item => { item.scale = 1; item.rotation = 0; item.flip = false; item.opacity = 1; item.tint = '#ffffff'; item.depth = 0; }); this.renderPanel(); }
-  private duplicateSelected() { const selected = [...this.selected].map(id => this.find(id)).filter((x): x is PlantInstance => Boolean(x)); if (!selected.length) return; this.commit(); const copies = selected.map(item => ({ ...clone(item), id: uid('plant'), x: item.x + 18, y: item.y + 18 })); this.data.instances.push(...copies); for (const item of copies) { this.addMesh(item); this.updateMesh(item.id); } this.selected = new Set(copies.map(x => x.id)); this.scheduleSave(); this.renderPanel(); }
+  private duplicateSelected() { const selected = [...this.selected].map(id => this.find(id)).filter((x): x is PlantInstance => Boolean(x)); if (!selected.length) return; this.commit(); const copies = selected.map(item => ({ ...clone(item), id: uid('plant'), x: item.x + 18, y: item.y + 18, compositionId: this.placementComposition })); this.data.instances.push(...copies); for (const item of copies) { this.addMesh(item); this.updateMesh(item.id); } this.selected = new Set(copies.map(x => x.id)); this.scheduleSave(); this.renderPanel(); }
   private deleteSelected() { if (!this.selected.size) return; this.commit(); for (const id of this.selected) this.removeMesh(id); this.data.instances = this.data.instances.filter(item => !this.selected.has(item.id)); this.selected.clear(); this.scheduleSave(); this.renderPanel(); }
   private selectInstance(id: string, additive = false) { if (!additive) this.selected.clear(); if (additive) this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id); else this.selected.add(id); this.renderPanel(); }
-  private hitTest(point: Point) { return [...this.data.instances].reverse().find(item => { const asset = this.data.assets.find(a => a.id === item.assetId); if (!asset || !item.visible) return false; const width = asset.baseSize * item.scale; const height = width * asset.height / asset.width; if (point.x < item.x - width * asset.anchorX || point.x > item.x + width * (1 - asset.anchorX) || point.y < item.y - height * asset.anchorY || point.y > item.y + height * (1 - asset.anchorY)) return false; const image = this.images.get(item.assetId); if (!image) return true; let mask = this.alphaMasks.get(item.assetId); if (!mask) { try { mask = alphaData(image); this.alphaMasks.set(item.assetId, mask); } catch { return true; } } const nx = (point.x - item.x) / width + asset.anchorX; const ny = (point.y - item.y) / height + asset.anchorY; const alphaX = item.flip ? 1 - nx : nx; const alpha = mask.data[(clamp(Math.floor(ny * image.height), 0, image.height - 1) * image.width + clamp(Math.floor(alphaX * image.width), 0, image.width - 1)) * 4 + 3]; return alpha > 16; }); }
-  private find(id: string) { return this.data.instances.find(item => item.id === id); }
+  private hitTest(point: Point) {
+    const ordered = this.activeInstances.reverse().sort((a, b) => (b.y - a.y) * 10 + b.depth - a.depth);
+    return ordered.find(item => {
+      const asset = this.data.assets.find(candidate => candidate.id === item.assetId);
+      if (!asset || !item.visible || this.hidden) return false;
+      const width = asset.baseSize * item.scale;
+      const height = width * asset.height / asset.width;
+      const dx = point.x - item.x, dy = point.y - item.y;
+      const cos = Math.cos(item.rotation), sin = Math.sin(item.rotation);
+      const u = (dx * cos + dy * sin) / (item.flip ? -width : width) + asset.anchorX;
+      const v = (dy * cos - dx * sin) / height + asset.anchorY;
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+      const image = this.images.get(item.assetId);
+      if (!image) return false;
+      let mask = this.alphaMasks.get(item.assetId);
+      if (!mask) {
+        try { mask = alphaData(image); this.alphaMasks.set(item.assetId, mask); }
+        catch { return true; }
+      }
+      return mask.data[(Math.floor(v * mask.height) * mask.width + Math.floor(u * mask.width)) * 4 + 3] > 16;
+    });
+  }
+
+  private find(id: string) { return this.data.instances.find(item => item.id === id && this.isActive(item)); }
   private isLand(x: number, y: number) { const ix = clamp(Math.round(x), 0, this.coast.width - 1); const iy = clamp(Math.round(y), 0, this.coast.height - 1); const i = (iy * this.coast.width + ix) * 4; return this.coast.data[i + 1] >= 128; }
 
   private addMesh(item: PlantInstance) {
+    if (this.animatedSprites && animatedAssetIds.has(item.assetId)) {
+      this.updateMesh(item.id);
+      return;
+    }
     const image = this.images.get(item.assetId); if (!image) return; const asset = this.data.assets.find(x => x.id === item.assetId)!;
     const geometry = new PlaneGeometry(1, image.height / image.width); const texture = new Texture(image); texture.colorSpace = SRGBColorSpace; texture.minFilter = LinearFilter; texture.magFilter = LinearFilter; texture.needsUpdate = true;
     const material = new MeshBasicMaterial({ map: texture, transparent: true, opacity: item.opacity, depthTest: false, depthWrite: false, toneMapped: false, color: item.tint });
@@ -513,25 +611,59 @@ export class VegetationEditor {
     this.runtime.set(item.id, { instance: item, mesh, material, geometry, shadow, shadowMaterial, shadowGeometry }); this.updateMesh(item.id);
   }
   private updateMesh(id: string) {
-    const plant = this.runtime.get(id); if (!plant) return; const { instance, mesh, material, shadow, shadowMaterial } = plant; const asset = this.data.assets.find(x => x.id === instance.assetId); if (!asset) return;
+    const instance = this.find(id);
+    const asset = this.data.assets.find(candidate => candidate.id === instance?.assetId);
+    if (!instance || !asset) return;
+    const species = animatedAssetIds.get(instance.assetId);
+    if (species && this.animatedSprites) {
+      this.animatedSprites.setPlant(id, species, {
+        ...instance, baseSize: asset.baseSize, anchorX: asset.anchorX, anchorY: asset.anchorY, shadow: asset.shadow,
+      });
+      return;
+    }
+    const plant = this.runtime.get(id);
+    if (!plant) return;
+    const { mesh, material, shadow, shadowMaterial } = plant;
     const width = asset.baseSize * instance.scale;
-    mesh.scale.set(width * (instance.flip ? -1 : 1), width, 1);
-    mesh.position.set(instance.x + (0.5 - asset.anchorX) * width, 1152 - instance.y - (0.5 - asset.anchorY) * width * asset.height / asset.width, 0.35);
+    const signedWidth = instance.flip ? -width : width;
+    const x = (.5 - asset.anchorX) * signedWidth;
+    const y = (.5 - asset.anchorY) * width * asset.height / asset.width;
+    const cos = Math.cos(instance.rotation), sin = Math.sin(instance.rotation);
+    mesh.scale.set(signedWidth, width, 1);
+    mesh.position.set(instance.x + x * cos - y * sin, 1152 - instance.y - x * sin - y * cos, .35);
     mesh.rotation.z = -instance.rotation; mesh.renderOrder = instance.y * 10 + instance.depth;
     material.opacity = instance.opacity; material.color.set(instance.tint).multiply(this.daylight); mesh.visible = false;
     shadow.position.set(instance.x, 1152 - instance.y + Math.max(2, width * .025), .3); shadow.scale.set(width * .62, width * .16, 1); shadow.renderOrder = mesh.renderOrder - .1;
     shadow.visible = false; shadowMaterial.opacity = asset.shadow ? .8 : 0;
   }
-  private updateMeshes() { for (const item of this.data.instances) this.updateMesh(item.id); }
-  private removeMesh(id: string) { const item = this.runtime.get(id); if (!item) return; this.root.remove(item.mesh, item.shadow); item.geometry.dispose(); item.material.map?.dispose(); item.material.dispose(); item.shadowGeometry.dispose(); item.shadowMaterial.dispose(); this.runtime.delete(id); }
-  private rebuildMeshes() { for (const id of [...this.runtime.keys()]) this.removeMesh(id); for (const item of this.data.instances) this.addMesh(item); }
+  private updateMeshes() { for (const item of this.activeInstances) this.updateMesh(item.id); }
+  private removeMesh(id: string) { this.animatedSprites?.removePlant(id); const item = this.runtime.get(id); if (!item) return; this.root.remove(item.mesh, item.shadow); item.geometry.dispose(); item.material.map?.dispose(); item.material.dispose(); item.shadowGeometry.dispose(); item.shadowMaterial.dispose(); this.runtime.delete(id); }
+  private rebuildMeshes() {
+    this.animatedSprites?.clearPlants();
+    for (const id of [...this.runtime.keys()]) this.removeMesh(id);
+    for (const item of this.activeInstances) this.addMesh(item);
+  }
   private syncVisibility() { this.updateMeshes(); }
 
   private commit() { this.undoStack.push(clone(this.data)); if (this.undoStack.length > 80) this.undoStack.shift(); this.redoStack = []; }
   private undo() { const previous = this.undoStack.pop(); if (!previous) return; this.redoStack.push(clone(this.data)); this.data = previous; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); }
   private redo() { const next = this.redoStack.pop(); if (!next) return; this.undoStack.push(clone(this.data)); this.data = next; this.selected.clear(); this.rebuildMeshes(); this.scheduleSave(); this.renderPanel(); }
   private scheduleSave() { this.storageStatus = 'Сохраняю…'; this.renderStatus(); window.clearTimeout(this.saveTimer); this.saveTimer = window.setTimeout(() => void this.persistNow(), SAVE_DELAY); }
-  private async persistNow() { try { await saveScene(clone(this.data)); this.storageStatus = 'Сохранено в этом браузере'; } catch (error) { this.storageStatus = `Автосохранение недоступно: ${String(error)}`; } this.renderStatus(); }
+  private async persistNow() {
+    window.clearTimeout(this.saveTimer);
+    this.saveTimer = 0;
+    const snapshot = clone(this.data);
+    const write = this.saveQueue.then(() => saveScene(snapshot));
+    const tail = write.catch(() => {});
+    this.saveQueue = tail;
+    try {
+      await write;
+      if (tail === this.saveQueue && !this.saveTimer) this.storageStatus = 'Сохранено в этом браузере';
+    } catch (error) {
+      if (tail === this.saveQueue && !this.saveTimer) this.storageStatus = `Автосохранение недоступно: ${String(error)}`;
+    }
+    this.renderStatus();
+  }
   private message(text: string) { this.storageStatus = text; this.renderStatus(); }
 
   private positionMarkers() {
@@ -540,7 +672,9 @@ export class VegetationEditor {
       const item=this.find(node.dataset.id!); const asset=this.data.assets.find(a=>a.id===item?.assetId); if(!item || !asset) continue;
       const w=asset.baseSize*item.scale*this.view.scale;
       const h=w*asset.height/asset.width; const x=(item.x-this.view.left)*this.view.scale; const y=(item.y-this.view.top)*this.view.scale;
-      node.style.transform=`translate3d(${x-w*asset.anchorX}px,${y-h*asset.anchorY}px,0)`;
+      const anchorX = item.flip ? 1 - asset.anchorX : asset.anchorX;
+      node.style.transformOrigin = `${anchorX * 100}% ${asset.anchorY * 100}%`;
+      node.style.transform = `translate3d(${x - w * anchorX}px,${y - h * asset.anchorY}px,0) rotate(${item.rotation}rad)`;
       node.style.width=`${w}px`;node.style.height=`${h}px`;node.hidden=!item.visible||this.hidden;
     }
   }
@@ -551,7 +685,7 @@ export class VegetationEditor {
     const tabs=Array.from(this.panel.querySelectorAll<HTMLButtonElement>('[data-page]'));
     tabs.forEach((b,i)=>{const active=b.dataset.page===this.page; b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active)b.parentElement!.style.setProperty('--segment',String(i));});
     this.panel.querySelectorAll<HTMLElement>('[role="tabpanel"]').forEach(p=>p.hidden=p.id!=='veg-page-'+this.page);
-    this.panel.querySelector<HTMLElement>('#veg-count')!.textContent=String(this.data.instances.length);
+    this.panel.querySelector<HTMLElement>('#veg-count')!.textContent=String(this.activeInstances.length);
     this.panel.querySelector<HTMLElement>('#veg-mode')!.textContent=this.testMode?'Просмотр':this.toolLabel();
     const test = this.panel.querySelector<HTMLButtonElement>('[data-action="test"]')!;
     test.innerHTML=ic(this.testMode?'select':'play')+(this.testMode?'К правке':'Плейтест'); test.setAttribute('aria-pressed',String(this.testMode));
@@ -607,12 +741,13 @@ export class VegetationEditor {
   private range(key: string, label: string, min: number, max: number, step: number, value: number) { return `<label class="veg-range"><span>${label}</span><input aria-label="${label}: ползунок" data-prop="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><output>${Number(value.toFixed(2))}</output><input aria-label="${label}: точное значение" data-prop="${key}" class="veg-number" type="number" min="${min}" max="${max}" step="${step}" value="${Number(value.toFixed(2))}"></label>`; }
   private renderList() {
     const host = this.panel.querySelector<HTMLElement>('#veg-list'); if (!host) return;
-    const rows=this.data.instances.slice().reverse().slice(0,this.listLimit);
+    const instances = this.activeInstances;
+    const rows = instances.reverse().slice(0, this.listLimit);
     host.innerHTML=rows.map(item=>{
       const asset=this.data.assets.find(a=>a.id===item.assetId), name=this.escape(asset?.name??'Спрайт');
       return `<div class="veg-row ${this.selected.has(item.id)?'is-selected':''}"><button data-instance="${this.escape(item.id)}" aria-label="Свойства: ${name}">${asset?`<img alt="" src="${this.escape(asset.dataUrl)}">`:''}<span>${name}<small>X ${Math.round(item.x)} · Y ${Math.round(item.y)}</small></span></button><button data-action="toggle-instance" data-instance="${this.escape(item.id)}" aria-label="Слой виден: ${name}" aria-pressed="${item.visible}" title="Видимость слоя">${ic('eye')}</button><button data-action="toggle-lock" data-instance="${this.escape(item.id)}" aria-label="Слой заблокирован: ${name}" aria-pressed="${item.locked}" title="Заблокировать слой">${ic('lock')}</button></div>`;
     }).join('') || '<p class="veg-empty">Пока пусто. Выбери спрайт в палитре и поставь его на карту.</p>';
-    if(rows.length<this.data.instances.length) host.insertAdjacentHTML('beforeend',`<button data-action="more-layers">Ещё слои · ${this.data.instances.length-rows.length}</button>`);
+    if (rows.length < instances.length) host.insertAdjacentHTML('beforeend', `<button data-action="more-layers">Ещё слои · ${instances.length - rows.length}</button>`);
 
   }
   private renderStatus() {
@@ -648,8 +783,17 @@ export class VegetationEditor {
     if (incoming.version !== 1 || incoming.mapId !== MAP_ID || !Array.isArray(incoming.instances) || !Array.isArray(incoming.assets)) throw new Error('JSON расстановки повреждён или относится к другой карте');
     const missing = incoming.instances.filter(item => !incoming.assets.some(asset => asset.id === item.assetId)); if (missing.length) throw new Error(`${missing.length} объектов ссылаются на отсутствующий ассет`);
     if (!confirm(`Импортировать ${incoming.instances.length} растений и заменить текущую расстановку?`)) return;
-    for (const asset of incoming.assets) await imageFromUrl(asset.dataUrl);
-    this.commit(); this.data = incoming; this.selected.clear(); for (const asset of incoming.assets) await this.installAsset(asset); this.rebuildMeshes(); await this.persistNow(); this.renderPanel();
+    incoming.assets = this.withBundledFlora(incoming.assets);
+    const images = await Promise.all(incoming.assets.map(async asset => [asset.id, await imageFromUrl(asset.dataUrl)] as const));
+    this.commit();
+    this.data = incoming;
+    this.images = new Map(images);
+    this.alphaMasks.clear();
+    this.selected.clear();
+    this.initializeCompositions();
+    this.rebuildMeshes();
+    await this.persistNow();
+    this.renderPanel();
   }
   private async unzip(data: Uint8Array) {
     const files = new Map<string, Uint8Array>(); const view = new DataView(data.buffer, data.byteOffset, data.byteLength); let end = -1;

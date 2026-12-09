@@ -35,6 +35,24 @@
 #vegetation-editor .veg-pages button[aria-selected=true]{color:#1b1c1f;font-weight:670}
 .veg-count{font-size:10px;font-weight:700;letter-spacing:0;border-radius:8px;padding:0 4px;background:#7774;}
 .veg-scroll{min-height:72px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#55565f transparent;scroll-padding:8px;}
+#vegetation-editor .veg-map-composition {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--studio-gap-2);
+  margin: 0 var(--studio-gap-4);
+  padding: var(--studio-gap-2) 0;
+  border-bottom: 1px solid var(--studio-line);
+  font-size: 12px;
+}
+#vegetation-editor #veg-map-composition {
+  min-height: 44px;
+  padding: 0 var(--studio-gap-2);
+  border: 1px solid var(--studio-line);
+  border-radius: var(--studio-radius-control);
+  background: var(--studio-raised);
+}
+#vegetation-editor #veg-composition-status { grid-column: 1 / -1; margin: 0; }
 .veg-page{padding:18px 20px 20px;animation:studio-page .15s ease-out;}
 @keyframes studio-page{from{opacity:.55;transform:translateY(2px)}to{opacity:1;transform:none}}
 .veg-section-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;}
