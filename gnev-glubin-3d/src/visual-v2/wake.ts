@@ -39,10 +39,25 @@ interface Knot {
   beam: number;
 }
 
-const MAX_SEGMENTS = 164;
-const MAX_LIFE = 2.45;
+const MAX_KNOTS = 640;
+const MAX_LIFE = 3.25;
+const OAR_LIFE = 2.58;
+const OAR_INTERVAL = .34;
+const PREVIEW_HULL = 58;
+const MAX_STROKES = Math.ceil(OAR_LIFE / OAR_INTERVAL) + 1;
 const BREAK_TIME = .17;
 const MIN_DISTANCE = .00001;
+interface Stroke {
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  side: number;
+  unit: number;
+  time: number;
+  motion: number;
+}
+
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const length = (a: Knot, b: Knot) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -57,6 +72,9 @@ export class WakeTrail {
   private head: Knot | undefined;
   private prior: Knot | undefined;
   private progress = 0;
+  private oars: Stroke[] = [];
+  private nextStroke = 0;
+  private side = 1;
   private lastAdvance = -Infinity;
   age = 0;
 
@@ -66,6 +84,9 @@ export class WakeTrail {
     this.head = undefined;
     this.prior = undefined;
     this.progress = 0;
+    this.oars.length = 0;
+    this.nextStroke = 0;
+    this.side = 1;
     this.lastAdvance = -Infinity;
     this.age = 0;
   }
@@ -105,6 +126,7 @@ export class WakeTrail {
       this.live = [seed];
       this.strips.unshift(this.live);
       this.progress = 0;
+      this.nextStroke = this.age + .15;
       this.head = seed;
     }
     const end = this.head;
@@ -120,10 +142,31 @@ export class WakeTrail {
         });
       }
       this.progress = (this.progress + d) % spacing;
+      if (this.age >= this.nextStroke) {
+        this.addStroke(end, pose, frame.stern, this.nextStroke);
+        this.nextStroke = this.age - this.nextStroke < OAR_INTERVAL
+          ? this.nextStroke + OAR_INTERVAL : this.age + OAR_INTERVAL;
+      }
       this.head = pose;
       this.lastAdvance = this.age;
     }
     this.expire();
+  }
+
+  private addStroke(previous: Knot, pose: Knot, stern: WakeStern, time: number) {
+    const forwardLength = Math.hypot(stern.xx, stern.xy);
+    if (forwardLength < MIN_DISTANCE) return;
+    const t = clamp((time - previous.time) / Math.max(MIN_DISTANCE, pose.time - previous.time), 0, 1);
+    const fx = stern.xx / forwardLength;
+    const fy = stern.xy / forwardLength;
+    // The projected stern is behind the oarlocks. The birth point stays on the map.
+    const ahead = pose.unit * 19 / PREVIEW_HULL;
+    this.oars.push({
+      x: mix(previous.x, pose.x, t) + fx * ahead,
+      y: mix(previous.y, pose.y, t) + fy * ahead,
+      fx, fy, side: this.side, unit: pose.unit, time, motion: mix(previous.motion, pose.motion, t),
+    });
+    this.side *= -1;
   }
 
   private finalize() {
@@ -135,19 +178,22 @@ export class WakeTrail {
   }
 
   private expire() {
+    while (this.oars.length && this.age - this.oars[0].time >= OAR_LIFE) this.oars.shift();
     let count = 0;
     this.strips = this.strips.filter(strip => {
       while (strip.length > 0 && this.age - strip[strip.length - 1].time > MAX_LIFE) strip.pop();
-      if (count >= MAX_SEGMENTS || !strip.length) {
+      if (count >= MAX_KNOTS || !strip.length) {
         if (strip === this.live) this.finalize();
         return false;
       }
-      const remaining = MAX_SEGMENTS - count;
+      const remaining = MAX_KNOTS - count;
       if (strip.length > remaining) strip.length = remaining;
       count += strip.length;
       return true;
     });
   }
+
+  get strokes(): readonly Stroke[] { return this.oars; }
 
   /** Newest first for drawing; the current exact stern is not quantized to knots. */
   get curves(): ReadonlyArray<ReadonlyArray<Knot>> {
@@ -158,11 +204,14 @@ export class WakeTrail {
 
 const vertex = /* glsl */ `
   attribute vec4 a_wake;
+  attribute float a_oar;
   varying vec4 v_wake;
+  varying float v_oar;
   varying vec2 v_map;
   uniform vec2 u_map;
   void main() {
     v_wake = a_wake;
+    v_oar = a_oar;
     v_map = position.xy / u_map;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
@@ -174,121 +223,149 @@ const fragment = /* glsl */ `
   uniform vec3 u_light;
   uniform vec3 u_opacity;
   uniform vec3 u_scale;
-  uniform vec3 u_jade;
-  uniform vec3 u_mint;
+  uniform vec3 u_water;
+  uniform vec3 u_glint;
   uniform vec3 u_foam;
+  uniform vec3 u_ivory;
   varying vec4 v_wake;
+  varying float v_oar;
   varying vec2 v_map;
 
   float hash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
+    vec3 n = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+    n += dot(n, n.yzx + 33.33);
+    return fract((n.x + n.y) * n.z);
   }
+
   float noise(vec2 p) {
-    vec2 i = floor(p);
+    vec2 base = floor(p);
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),
-      mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+    vec2 s = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(base), hash(base + vec2(1.0, 0.0)), s.x),
+      mix(hash(base + vec2(0.0, 1.0)), hash(base + 1.0), s.x), s.y);
   }
-  float ribbon(float x, float center, float width, float feather) {
-    return 1.0 - smoothstep(width, width + feather, abs(x - center));
+
+  float band(float distance, float width, float feather) {
+    return 1.0 - smoothstep(width, width + feather, abs(distance));
   }
-  float reach(float d) { return 1.0 - smoothstep(.49, .99, d); }
 
-  void main() {
-    // The safe water mask uses sprite-scene coordinates, like the shore pass.
-    float dry = smoothstep(.025,.73,texture2D(u_mask, v_map).b);
-    if (dry > .998) discard;
+  vec4 over(vec4 base, vec3 color, float a) {
+    a = clamp(a, 0.0, 1.0);
+    return vec4(mix(base.rgb, color, a), a + base.a * (1.0 - a));
+  }
 
+  // x: cross-track distance in preview units, y: age, z: motion, w: birth time.
+  vec4 hullWake() {
     float cross = v_wake.x;
     float age = v_wake.y;
-    float force = v_wake.z;
-    float along = v_wake.w;
-    float fade = 1.0 - smoothstep(.38, 2.45, age);
-    float stern = smoothstep(.008,.13,along);
-    float t = u_time;
-    vec2 flow = vec2(along * 17.0 - .41 * t, cross * 4.2 + .09 * t);
-    float washNoise = noise(flow);
-    float large = noise(flow * vec2(.43, .63) + vec2(3.2, 1.9));
-    float tooth = noise(flow * vec2(2.7, 2.1) - vec2(.27 * t, 3.8));
-    float sweep = (washNoise - .50) * (.025 + .066 * stern)
-                + .026 * sin(18.9 * along + cross * 5.7 - .54 * t);
+    float born = v_wake.w;
+    float hullFade = v_wake.z * smoothstep(.012, .125, age);
+    float phase = born * 12.0;
+    float side = step(0.0, cross);
+    float cut = noise(vec2(phase * 1.32, side * 13.0 + .11 * u_time));
+    float tooth = noise(vec2(phase * 3.1 + 7.0, side * 29.0));
 
-    // Both hull waves share the bend in the sampled path, then spread apart.
-    float spread = .075 + .115 * smoothstep(0., .72, along / u_scale.x);
-    float waveLife = stern * (1.0 - smoothstep(.98, 3.22, age));
-    float breakup = noise(vec2(along * 41.0 + .7 * t, cross * 19.0));
-    float waveOffset = (breakup - .5) * (.012 + .021 * age)
-      + .009 * sin(along * 71.0 + cross * 8.0 - .31 * t);
-    float outer = abs(cross) - spread + waveOffset;
-    float shoulders = ribbon(outer, 0., .014, .030) * waveLife;
-    float crests = ribbon(outer, 0., .004, .011) * waveLife
-      * (.26 + .74 * smoothstep(.34, .76, .68 * washNoise + .32 * tooth));
-    float wake = (shoulders * (.31 + .19 * washNoise) + crests * .73)
-      * reach(along / u_scale.x);
+    float wingLife = u_opacity.x * hullFade * (1.0 - smoothstep(.98, 3.22, age));
+    float spread = 8.0 + 10.2 * age + 9.0 * smoothstep(0.0, 1.85, age);
+    float wing = abs(cross / u_scale.x) - spread + (cut - .5) * 4.4 + sin(phase * .61 + side * 1.7);
+    float shoulder = band(wing + 2.8, 1.45, 4.5) * wingLife;
+    float crest = band(wing, .62, 1.35) * wingLife * (.29 + .61 * smoothstep(.27, .67, cut * .75 + tooth * .25));
+    float echo = band(wing - 5.2, .30, 1.35) * wingLife * smoothstep(.28, .82, cut);
 
-    // Dense prop wash breaks into irregular foam flecks behind the stern.
-    float foamLife = stern * (1.0 - smoothstep(.42, 1.72, age));
-    float foamWidth = .028 + .050 * age;
-    float meander = (noise(vec2(along * 18.0, 6.2)) - .5) * (.016 + .018 * age);
-    float core = cross - meander;
-    float widthMask = 1.0 - smoothstep(foamWidth * .31, foamWidth, abs(core));
-    vec2 foamFlow = vec2(along * 43.0 - age * 1.3, cross * 13.0);
-    float clots = noise(foamFlow);
-    float tatters = noise(foamFlow * vec2(2.17, 2.65) + vec2(2.9, 7.3));
-    float crumbs = noise(foamFlow * vec2(4.7, 4.2) + vec2(8.2, 1.1));
-    float foam = smoothstep(.53, .78, clots * .69 + tatters * .31)
-      * widthMask * foamLife * reach(along / u_scale.y);
-    foam += smoothstep(.58, .81, crumbs * .52 + clots * .48)
-      * foamLife * (1. - smoothstep(foamWidth * .36, foamWidth * 1.13, abs(core)))
-      * .42 * reach(along / u_scale.y);
-    float wash = foamLife * widthMask * (.35 + .38 * clots) * .26
-      * reach(along / u_scale.y);
+    float foamLife = u_opacity.y * hullFade * (1.0 - smoothstep(.42, 1.72, age));
+    float washWidth = 6.0 + 10.2 * age;
+    float meander = (noise(vec2(born * 7.9, 6.2)) - .5) * (5.0 + 6.0 * age);
+    float foamCross = cross / u_scale.y;
+    float core = foamCross - meander;
+    float widthMask = 1.0 - smoothstep(washWidth * .31, washWidth, abs(core));
+    vec2 flow = vec2(born * 24.0 - age * 1.3, foamCross * .36);
+    float clots = noise(flow);
+    float tatters = noise(flow * vec2(2.17, 2.65) + vec2(2.9, 7.3));
+    float crumbs = noise(flow * vec2(4.7, 4.2) + vec2(8.2, 1.1));
+    float white = smoothstep(.53, .78, clots * .69 + tatters * .31) * widthMask * foamLife;
+    float wash = foamLife * widthMask * (.35 + .38 * clots);
+    float flecks = smoothstep(.58, .81, crumbs * .52 + clots * .48)
+      * foamLife * (1.0 - smoothstep(washWidth * .36, washWidth * 1.13, abs(core)));
 
-    // Alternating broken arcs travel outward from each oar stroke.
-    float oarX = abs(cross) / max(.46, sqrt(u_scale.z));
-    float cadence = along * 13.2 - .24 * t - .57 * oarX * oarX;
-    float stroke = fract(cadence + .5 * step(0., cross));
-    float arcs = ribbon(stroke, .54, .025 + .018 * washNoise, .047);
-    float oars = arcs * smoothstep(.19, .30, oarX) * (1. - smoothstep(.55, .81, oarX))
-      * smoothstep(.30, .71, large) * stern * reach(along / u_scale.z);
+    vec4 result = over(vec4(0.0), u_water, shoulder * .38);
+    result = over(result, u_glint, echo * .38 + wash * .51);
+    result = over(result, u_foam, crest * .59);
+    return over(result, mix(u_foam, u_ivory, .40), white * .85 + flecks * .40);
+  }
 
-    float a = wake * u_opacity.x;
-    float b = (foam + wash) * u_opacity.y;
-    float c = oars * u_opacity.z;
-    float total = a + b + c;
-    float edge = 1.0 - smoothstep(.74, 1.0, abs(cross));
-    float alpha = min(.66,total * 1.21) * (1.-dry) * edge * fade * force;
-    if (alpha < .0015) discard;
-    vec3 color = (u_jade * a + mix(u_mint,u_foam,.45) * b + u_mint * c) / max(.001,total);
-    gl_FragColor = vec4(color * u_light, alpha);
+  // xy: coordinates in the stroke plane, z: age, w: signed motion.
+  vec4 oarWake() {
+    vec2 local = v_wake.xy;
+    float age = v_wake.z;
+    float side = sign(v_wake.w);
+    float growth = smoothstep(0.0, 2.6, age);
+    vec2 major = vec2(9.0, 4.2) + vec2(17.0, 10.0) * growth;
+    vec2 q = local / major;
+    float envelope = smoothstep(.015, .18, age) * (1.0 - smoothstep(.82, 2.58, age))
+      * abs(v_wake.w) * u_opacity.z;
+    float ends = smoothstep(.27, .63, q.y) * (1.0 - smoothstep(.74, 1.07, abs(q.x + .14 * side)));
+    float broken = mix(.53, 1.0, noise(local * vec2(.29, .21) + vec2(side * 31.0, 0.0)));
+    float localRadius = length(q);
+    float outerRadius = length(local / (major + vec2(4.0, 3.2)));
+    float thirdRadius = length(local / (major + vec2(8.0, 6.4)));
+    float shade = band(localRadius - .88, .043, .18) * envelope * ends;
+    float crest = (band(localRadius - 1.0, .026, .095) * .55
+      + band(outerRadius - 1.0, .024, .077) * .28) * envelope * ends * broken;
+    float echo = band(thirdRadius - 1.0, .04, .09) * envelope * ends * broken;
+
+    vec4 result = over(vec4(0.0), u_water, shade * .15);
+    result = over(result, u_glint, echo * .29);
+    return over(result, u_foam, crest * .62);
+  }
+
+  vec3 displayToLinear(vec3 color) {
+    return mix(color / 12.92, pow((color + .055) / 1.055, vec3(2.4)), step(vec3(.04045), color));
+  }
+
+  void main() {
+    float wet = 1.0 - smoothstep(.025,.73,texture2D(u_mask, v_map).b);
+    if (wet < .002) discard;
+    vec4 wake = v_oar > .5 ? oarWake() : hullWake();
+    if (wake.a * wet < .0015) discard;
+    gl_FragColor = vec4(displayToLinear(wake.rgb / wake.a) * u_light, wake.a * wet);
     #include <colorspace_fragment>
   }
 `;
 
-interface Rail { x: number; y: number; nx: number; ny: number; width: number; age: number; power: number; along: number; }
+interface Rail extends Knot {
+  nx: number;
+  ny: number;
+  width: number;
+}
+
+const TRIANGLES = [0, 1, 2, 1, 3, 2] as const;
 
 export function createWake(mask: Texture, width: number, height: number) {
   const scene = new Scene();
   const trail = new WakeTrail();
+  const paletteColor = (hex: string) => new Color(hex).convertLinearToSRGB();
   const uniforms = {
     u_mask: { value: mask },
     u_map: { value: new Vector2(width, height) },
     u_time: { value: 0 },
-    u_light: { value: new Color(1,1,1) },
+    u_light: { value: new Color(1, 1, 1) },
     u_opacity: { value: new Vector3() },
-    u_scale: { value: new Vector3(1,1,1) },
-    u_jade: { value: new Color('#61c5af') },
-    u_mint: { value: new Color('#a7e4c8') },
-    u_foam: { value: new Color('#e1f4dd') },
+    u_scale: { value: new Vector3(1, 1, 1) },
+    // Visual V2 semantic colors: deep water, water glint, foam and ivory.
+    u_water: { value: paletteColor('#0D2928') },
+    u_glint: { value: paletteColor('#44756B') },
+    u_foam: { value: paletteColor('#9CCDD1') },
+    u_ivory: { value: paletteColor('#F5E8D7') },
   };
   const geometry = new BufferGeometry();
-  const positions = new Float32BufferAttribute(new Float32Array(MAX_SEGMENTS * 6 * 3), 3).setUsage(DynamicDrawUsage);
-  const fields = new Float32BufferAttribute(new Float32Array(MAX_SEGMENTS * 6 * 4), 4).setUsage(DynamicDrawUsage);
+  // Each surviving knot can contribute one quad. Reserve space for both end caps per strip.
+  const capacity = (2 * MAX_KNOTS + MAX_STROKES + 4) * 6;
+  const positions = new Float32BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
+  const fields = new Float32BufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
+  const kinds = new Float32BufferAttribute(new Float32Array(capacity), 1).setUsage(DynamicDrawUsage);
   geometry.setAttribute('position', positions);
   geometry.setAttribute('a_wake', fields);
+  geometry.setAttribute('a_oar', kinds);
   geometry.setDrawRange(0, 0);
   const material = new ShaderMaterial({
     uniforms, vertexShader: vertex, fragmentShader: fragment,
@@ -297,59 +374,104 @@ export function createWake(mask: Texture, width: number, height: number) {
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const rails: Rail[] = Array.from({ length: MAX_SEGMENTS + 1 }, () =>
-    ({ x: 0, y: 0, nx: 0, ny: 0, width: 0, age: 0, power: 0, along: 0 }));
   let clock = 0;
+  let cursor = 0;
+
+  function writeOar(stroke: Stroke, size: number) {
+    const age = trail.age - stroke.time;
+    const { fx, fy, side } = stroke;
+    const worldScale = stroke.unit / PREVIEW_HULL;
+    const centerX = stroke.x + worldScale * (-fx * age * 4.5 - fy * side * (13 + age * 11) * size);
+    const centerY = stroke.y + worldScale * (-fy * age * 4.5 + fx * side * (13 + age * 11) * size);
+    const angle = Math.atan2(fy, fx) + side * .32;
+    const tx = Math.cos(angle), ty = Math.sin(angle);
+    const corners = [[-42, 0], [42, 0], [-42, 34], [42, 34]];
+    for (const index of TRIANGLES) {
+      const [x, y] = corners[side > 0 ? index : index ^ 1];
+      const px = centerX + (x * tx - y * ty * side) * worldScale * size;
+      const py = centerY + (x * ty + y * tx * side) * worldScale * size;
+      positions.setXYZ(cursor, px, py, 0);
+      fields.setXYZW(cursor, x, y, age, stroke.motion * side);
+      kinds.setX(cursor++, 1);
+    }
+  }
+
+  function writeRail(rail: Rail, side: number) {
+    const cross = rail.width * side;
+    const worldOffset = cross * rail.unit * rail.beam / PREVIEW_HULL;
+    positions.setXYZ(cursor, rail.x + rail.nx * worldOffset, rail.y + rail.ny * worldOffset, 0);
+    fields.setXYZW(cursor, cross, trail.age - rail.time, rail.motion, rail.time);
+    kinds.setX(cursor++, 0);
+  }
+
+  function writeSegment(a: Rail, b: Rail) {
+    writeRail(a, -1); writeRail(a, 1); writeRail(b, -1);
+    writeRail(a, 1); writeRail(b, 1); writeRail(b, -1);
+  }
+
+  function writeHull(curve: readonly Knot[], life: number) {
+    let last: Rail | undefined;
+    for (const [i, knot] of curve.entries()) {
+      const before = curve[Math.max(0, i - 1)];
+      const after = curve[Math.min(curve.length - 1, i + 1)];
+      let dx = before.x - after.x, dy = before.y - after.y;
+      if (Math.hypot(dx, dy) < MIN_DISTANCE) {
+        dx = before.x - knot.x;
+        dy = before.y - knot.y;
+      }
+      if (Math.hypot(dx, dy) < MIN_DISTANCE) {
+        dx = knot.x - after.x;
+        dy = knot.y - after.y;
+      }
+      const distance = Math.max(MIN_DISTANCE, Math.hypot(dx, dy));
+      const age = trail.age - knot.time;
+      const wingWidth = uniforms.u_opacity.value.x > 0
+        ? (19 + 10.2 * age + 9 * clamp(age / 1.85, 0, 1)) * uniforms.u_scale.value.x : 0;
+      const foamWidth = uniforms.u_opacity.value.y > 0
+        ? (12 + 15 * age) * uniforms.u_scale.value.y : 0;
+      const rail = { ...knot, width: Math.max(wingWidth, foamWidth),
+        nx: -dy / distance, ny: dx / distance };
+      if (last) writeSegment(last, rail);
+      else {
+        const cap = knot.unit * .14 / distance;
+        writeSegment({ ...rail, x: rail.x + dx * cap, y: rail.y + dy * cap, motion: 0 }, rail);
+      }
+      if (i === curve.length - 1 || age >= life) {
+        const cap = knot.unit * .14 / distance;
+        writeSegment(rail, { ...rail, x: rail.x - dx * cap, y: rail.y - dy * cap, motion: 0 });
+        break;
+      }
+      last = rail;
+    }
+  }
 
   function update(frame: WakeFrame) {
     trail.update(frame);
-    if (!frame.reducedMotion) clock += Math.max(0, frame.dt);
+    if (!frame.reducedMotion) clock += clamp(frame.dt, 0, .1);
     uniforms.u_time.value = clock;
     const opacity = ({ enabled, opacity }: WakeLayerSettings) => enabled ? clamp(opacity / 100, 0, 1) : 0;
     const scale = ({ scale }: WakeLayerSettings) => clamp(scale / 100, .4, 2.2);
     const { glide, foam, oars } = frame.settings;
-    uniforms.u_opacity.value.set(opacity(glide), opacity(foam), opacity(oars));
-    uniforms.u_scale.value.set(scale(glide), scale(foam), scale(oars));
-    const maxScale = Math.max(glide.enabled ? scale(glide) : 0, foam.enabled ? scale(foam) : 0, oars.enabled ? scale(oars) : 0);
-    let cursor = 0;
-    if (uniforms.u_opacity.value.lengthSq() > .00001) {
+    const wingOpacity = opacity(glide), foamOpacity = opacity(foam), oarOpacity = opacity(oars);
+    const wingSize = scale(glide), foamSize = scale(foam), oarSize = scale(oars);
+    uniforms.u_opacity.value.set(wingOpacity, foamOpacity, oarOpacity);
+    uniforms.u_scale.value.set(wingSize, foamSize, oarSize);
+    cursor = 0;
+    // Stamp quads and the hull ribbons share one mesh and one shader draw.
+    if (oarOpacity > 0) for (const stroke of trail.strokes) writeOar(stroke, oarSize);
+    if (wingOpacity > 0 || foamOpacity > 0) {
+      const life = wingOpacity > 0 ? MAX_LIFE : 1.72;
       for (const curve of trail.curves) {
-        if (curve.length < 2) continue;
-        let distance = 0;
-        const unit = curve[0].unit;
-        const lifespan = unit * 1.63;
-        let last = 0;
-        for (let i=0; i<curve.length && i<=MAX_SEGMENTS; i++) {
-          const n=curve[i], a=curve[Math.max(0,i-1)], b=curve[Math.min(curve.length-1,i+1)];
-          if (i) distance += length(n,a);
-          // Keep the entire fade on the strip, but stop submitting invisible tail.
-          const along = distance / lifespan;
-          let dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
-          if(len<MIN_DISTANCE){dx=b.x-n.x;dy=b.y-n.y;len=Math.hypot(dx,dy);}
-          if(len<MIN_DISTANCE && i){dx=n.x-a.x;dy=n.y-a.y;len=Math.hypot(dx,dy);}
-          const age=trail.age-n.time;
-          const spread=(.022+.291*Math.pow(Math.min(along,1.3),.67)) * n.unit * n.beam;
-          const rail=rails[i];
-          rail.x=n.x; rail.y=n.y; rail.nx=dy/Math.max(len,MIN_DISTANCE); rail.ny=-dx/Math.max(len,MIN_DISTANCE);
-          rail.width=spread; rail.age=age; rail.power=n.motion; rail.along=along;
-          last=i;
-          if (along > maxScale + .075) break;
-        }
-        const set = (r: Rail, side: number) => {
-          positions.setXYZ(cursor,r.x+r.nx*side*r.width,r.y+r.ny*side*r.width,0);
-          fields.setXYZW(cursor++,side,r.age,r.power,r.along);
-        };
-        for(let i=0;i<last && cursor<MAX_SEGMENTS*6;i++){
-          const a=rails[i],b=rails[i+1];
-          set(a,-1);set(a,1);set(b,-1);
-          set(a,1);set(b,1);set(b,-1);
-        }
+        if (curve.length > 1) writeHull(curve, life);
       }
     }
-    geometry.setDrawRange(0,cursor);
+    geometry.setDrawRange(0, cursor);
     if (cursor) {
-      positions.needsUpdate = true;
-      fields.needsUpdate = true;
+      for (const attribute of [positions, fields, kinds]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, cursor * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
   }
 
@@ -357,7 +479,7 @@ export function createWake(mask: Texture, width: number, height: number) {
     scene,
     update,
     setLight(light: Color) { uniforms.u_light.value.copy(light); },
-    reset() { trail.reset(); geometry.setDrawRange(0,0); },
+    reset() { trail.reset(); clock = 0; geometry.setDrawRange(0, 0); },
     dispose() { scene.remove(mesh); geometry.dispose(); material.dispose(); },
   };
 }

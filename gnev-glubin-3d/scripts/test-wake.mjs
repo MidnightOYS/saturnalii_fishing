@@ -75,3 +75,39 @@ test('one dynamic mesh, one mask, no atlas, compatible controls and reduced moti
   wake.reset(); assert.equal(mesh.geometry.drawRange.count,0);wake.dispose();
   assert.equal(wake.scene.children.length,0);
 });
+
+test('oar strokes alternate and their birth points stay fixed after the boat stops', () => {
+  const trail = new WakeTrail();
+  for (let i = 0; i < 80; i++) trail.update(frame(200 + i * 1.6, 200));
+  const strokes = [...trail.strokes];
+  assert.ok(strokes.length >= 3);
+  assert.ok(strokes.every((stroke, i) => stroke.side === (i % 2 ? -1 : 1)));
+
+  for (let i = 0; i < 20; i++) {
+    trail.update(frame(326 + i, 200, { moving: false, stern: { x: 326 + i, y: 200, xx: 0, xy: 1, yx: -1, yy: 0 } }));
+  }
+  assert.deepEqual(trail.strokes, strokes);
+  for (let i = 0; i < 180; i++) trail.update(frame(326, 200, { moving: false }));
+  assert.deepEqual(trail.strokes, []);
+});
+
+test('both oar sides face the camera and can render without the hull trail', () => {
+  const wake = createWake(new Texture(), 2048, 1152);
+  const [mesh] = wake.scene.children;
+  const oarsOnly = { glide: layer(100, 0), foam: layer(100, 0), oars: layer(100, 100) };
+  for (let i = 0; i < 68; i++) wake.update(frame(200 + i * 1.6, 200, { settings: oarsOnly }));
+  const { count } = mesh.geometry.drawRange;
+  const { position, a_wake, a_oar } = mesh.geometry.attributes;
+  const sides = new Set();
+  for (let i = 0; i < count; i += 3) {
+    const abx = position.getX(i + 1) - position.getX(i);
+    const aby = position.getY(i + 1) - position.getY(i);
+    const acx = position.getX(i + 2) - position.getX(i);
+    const acy = position.getY(i + 2) - position.getY(i);
+    assert.ok(abx * acy - aby * acx > 0);
+    assert.equal(a_oar.getX(i), 1);
+    sides.add(Math.sign(a_wake.getW(i)));
+  }
+  assert.deepEqual(sides, new Set([1, -1]));
+  wake.dispose();
+});

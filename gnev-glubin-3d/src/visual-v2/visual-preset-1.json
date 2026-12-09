@@ -333,18 +333,18 @@
     "wake": {
       "glide": {
         "enabled": true,
-        "scale": 55,
-        "opacity": 70
+        "scale": 100,
+        "opacity": 100
       },
       "foam": {
-        "enabled": false,
-        "scale": 90,
-        "opacity": 35
+        "enabled": true,
+        "scale": 100,
+        "opacity": 100
       },
       "oars": {
-        "enabled": false,
-        "scale": 75,
-        "opacity": 25
+        "enabled": true,
+        "scale": 100,
+        "opacity": 100
       }
     },
     "water": {

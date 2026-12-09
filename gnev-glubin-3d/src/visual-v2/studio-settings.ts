@@ -234,13 +234,11 @@ export function initStudioSettings(form: HTMLFormElement) {
   const inertia = group(vessel,'Инерция','Тяга разгоняет лодку, вода постепенно гасит скорость. При повороте лодка сохраняет ход. 0 мс убирает задержку отклика.');
   range(inertia,'boat-acceleration',false,'мс');
   range(inertia,'boat-braking',false,'мс');
-  const trail=group(vessel,'След лодки','Три слоя рисуются общим шейдером. Для каждого отдельно задаются ширина, яркость и включение.');
-  const wakeLabels: Record<string,string> = { glide:'Расходящиеся гребни', foam:'Пена за кормой', oars:'Дуги от вёсел' };
+  const trail=group(vessel,'След лодки','Три слоя рисуются общим шейдером. Для каждого отдельно задаются размер, непрозрачность и включение.');
   for(const key of ['glide','foam','oars']) {
-    const c=origin('wake-'+key+'-enabled'), originalLayer=c.closest<HTMLElement>('.wake-layer')!;
+    const c=origin('wake-'+key+'-enabled');
     const slot=el('div','ss-layer');
     trail.append(slot); attachCheckbox(slot,c.id);
-    c.closest('label')!.lastChild!.textContent = wakeLabels[key];
     range(slot,'wake-'+key+'-scale'); range(slot,'wake-'+key+'-opacity');
   }
   action(trail,'reset-wake');

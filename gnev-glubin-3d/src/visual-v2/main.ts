@@ -44,9 +44,9 @@ const WAKE_SAVE_KEY = 'gnev-glubin-visual-v2-wake';
 const ELEVATION = Math.atan2(1100, 850);
 const PROJECT_Z = Math.sin(ELEVATION);
 const WAKE_LAYERS = [
-  { id: 'glide', scale: 100, opacity: 70 },
-  { id: 'foam', scale: 90, opacity: 35 },
-  { id: 'oars', scale: 75, opacity: 25 },
+  { id: 'glide', scale: 100, opacity: 100 },
+  { id: 'foam', scale: 100, opacity: 100 },
+  { id: 'oars', scale: 100, opacity: 100 },
 ] as const;
 
 interface WakeSetting {

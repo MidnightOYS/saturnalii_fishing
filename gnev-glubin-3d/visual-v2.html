@@ -109,26 +109,26 @@
       </fieldset>
       <fieldset>
         <legend>След лодки</legend>
-        <section class="wake-layer" aria-label="Тихий ход">
-          <label class="checkbox"><input id="wake-glide-enabled" type="checkbox"> Тихий ход</label>
+        <section class="wake-layer" aria-label="Расходящиеся гребни">
+          <label class="checkbox"><input id="wake-glide-enabled" type="checkbox"> Расходящиеся гребни</label>
           <div class="range-label"><label for="wake-glide-scale">Размер</label><output id="wake-glide-scale-value" for="wake-glide-scale">100%</output></div>
           <input id="wake-glide-scale" type="range" min="40" max="220" value="100" step="5">
-          <div class="range-label"><label for="wake-glide-opacity">Видимость</label><output id="wake-glide-opacity-value" for="wake-glide-opacity">70%</output></div>
-          <input id="wake-glide-opacity" type="range" min="0" max="100" value="70" step="1">
+          <div class="range-label"><label for="wake-glide-opacity">Непрозрачность</label><output id="wake-glide-opacity-value" for="wake-glide-opacity">100%</output></div>
+          <input id="wake-glide-opacity" type="range" min="0" max="100" value="100" step="1">
         </section>
-        <section class="wake-layer" aria-label="Пенный кильватер">
-          <label class="checkbox"><input id="wake-foam-enabled" type="checkbox"> Пенный кильватер</label>
-          <div class="range-label"><label for="wake-foam-scale">Размер</label><output id="wake-foam-scale-value" for="wake-foam-scale">90%</output></div>
-          <input id="wake-foam-scale" type="range" min="40" max="220" value="90" step="5">
-          <div class="range-label"><label for="wake-foam-opacity">Видимость</label><output id="wake-foam-opacity-value" for="wake-foam-opacity">35%</output></div>
-          <input id="wake-foam-opacity" type="range" min="0" max="100" value="35" step="1">
+        <section class="wake-layer" aria-label="Пена за кормой">
+          <label class="checkbox"><input id="wake-foam-enabled" type="checkbox"> Пена за кормой</label>
+          <div class="range-label"><label for="wake-foam-scale">Размер</label><output id="wake-foam-scale-value" for="wake-foam-scale">100%</output></div>
+          <input id="wake-foam-scale" type="range" min="40" max="220" value="100" step="5">
+          <div class="range-label"><label for="wake-foam-opacity">Непрозрачность</label><output id="wake-foam-opacity-value" for="wake-foam-opacity">100%</output></div>
+          <input id="wake-foam-opacity" type="range" min="0" max="100" value="100" step="1">
         </section>
-        <section class="wake-layer" aria-label="Гребки">
-          <label class="checkbox"><input id="wake-oars-enabled" type="checkbox"> Гребки</label>
-          <div class="range-label"><label for="wake-oars-scale">Размер</label><output id="wake-oars-scale-value" for="wake-oars-scale">75%</output></div>
-          <input id="wake-oars-scale" type="range" min="40" max="220" value="75" step="5">
-          <div class="range-label"><label for="wake-oars-opacity">Видимость</label><output id="wake-oars-opacity-value" for="wake-oars-opacity">25%</output></div>
-          <input id="wake-oars-opacity" type="range" min="0" max="100" value="25" step="1">
+        <section class="wake-layer" aria-label="Дуги от вёсел">
+          <label class="checkbox"><input id="wake-oars-enabled" type="checkbox"> Дуги от вёсел</label>
+          <div class="range-label"><label for="wake-oars-scale">Размер</label><output id="wake-oars-scale-value" for="wake-oars-scale">100%</output></div>
+          <input id="wake-oars-scale" type="range" min="40" max="220" value="100" step="5">
+          <div class="range-label"><label for="wake-oars-opacity">Непрозрачность</label><output id="wake-oars-opacity-value" for="wake-oars-opacity">100%</output></div>
+          <input id="wake-oars-opacity" type="range" min="0" max="100" value="100" step="1">
         </section>
         <button id="reset-wake" type="button">Сбросить след</button>
       </fieldset>
