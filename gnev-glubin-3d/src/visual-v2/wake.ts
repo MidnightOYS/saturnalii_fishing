@@ -216,36 +216,47 @@ const fragment = /* glsl */ `
     float sweep = (washNoise - .50) * (.025 + .066 * stern)
                 + .026 * sin(18.9 * along + cross * 5.7 - .54 * t);
 
-    // Silken blue shoulders bracket the whitewater; semi-transparent patches
-    // leave the painted water legible beneath the trail.
-    float gx = abs(cross / max(.46, sqrt(u_scale.x))) + sweep;
-    float shoulder = ribbon(gx, .36 + .10 * stern + .055 * (large-.5), .082, .108);
-    float second = ribbon(gx, .58 + .04 * (large-.5), .021, .036);
-    float wash = (shoulder * (.46 + .26 * washNoise) + second * .23
-      + ribbon(gx, .14, .14, .20) * .16) * stern * reach(along/u_scale.x);
+    // Both hull waves share the bend in the sampled path, then spread apart.
+    float spread = .075 + .115 * smoothstep(0., .72, along / u_scale.x);
+    float waveLife = stern * (1.0 - smoothstep(.98, 3.22, age));
+    float breakup = noise(vec2(along * 41.0 + .7 * t, cross * 19.0));
+    float waveOffset = (breakup - .5) * (.012 + .021 * age)
+      + .009 * sin(along * 71.0 + cross * 8.0 - .31 * t);
+    float outer = abs(cross) - spread + waveOffset;
+    float shoulders = ribbon(outer, 0., .014, .030) * waveLife;
+    float crests = ribbon(outer, 0., .004, .011) * waveLife
+      * (.26 + .74 * smoothstep(.34, .76, .68 * washNoise + .32 * tooth));
+    float wake = (shoulders * (.31 + .19 * washNoise) + crests * .73)
+      * reach(along / u_scale.x);
 
-    // Broken pale ridges rather than a pair of laser lines. The tapered
-    // prop wash is densest near the stern and evaporates into distinct chips.
-    float fx = abs(cross / max(.46,sqrt(u_scale.y))) + sweep * 1.17;
-    float chips = smoothstep(.36, .65, .71 * washNoise + .29 * tooth);
-    float ridge = ribbon(fx, .32 + .115 * stern + .095 * (large - .5),
-      .018 + .041 * (1.-stern), .024 + .023 * washNoise);
-    float core = ribbon(fx, .11 + .045 * sin(along*37.), .035, .070)
-      * (1.-smoothstep(.17,.48,along / u_scale.y));
-    float foam = (ridge * chips * .91 + core * (.60 + .34 * tooth))
-      * smoothstep(.012,.065,along) * reach(along/u_scale.y);
+    // Dense prop wash breaks into irregular foam flecks behind the stern.
+    float foamLife = stern * (1.0 - smoothstep(.42, 1.72, age));
+    float foamWidth = .028 + .050 * age;
+    float meander = (noise(vec2(along * 18.0, 6.2)) - .5) * (.016 + .018 * age);
+    float core = cross - meander;
+    float widthMask = 1.0 - smoothstep(foamWidth * .31, foamWidth, abs(core));
+    vec2 foamFlow = vec2(along * 43.0 - age * 1.3, cross * 13.0);
+    float clots = noise(foamFlow);
+    float tatters = noise(foamFlow * vec2(2.17, 2.65) + vec2(2.9, 7.3));
+    float crumbs = noise(foamFlow * vec2(4.7, 4.2) + vec2(8.2, 1.1));
+    float foam = smoothstep(.53, .78, clots * .69 + tatters * .31)
+      * widthMask * foamLife * reach(along / u_scale.y);
+    foam += smoothstep(.58, .81, crumbs * .52 + clots * .48)
+      * foamLife * (1. - smoothstep(foamWidth * .36, foamWidth * 1.13, abs(core)))
+      * .42 * reach(along / u_scale.y);
+    float wash = foamLife * widthMask * (.35 + .38 * clots) * .26
+      * reach(along / u_scale.y);
 
-    // Small paired oblique wavelets leave space between them. The cadence
-    // follows the advecting ribbon instead of flipping between sprite cells.
-    float ox = abs(cross) / max(.46, sqrt(u_scale.z));
-    float phase = along * 7.7 - .17 * t - .56 * ox * ox
-      + .14 * (large - .5) + .13 * step(0.,cross);
-    float crest = ribbon(fract(phase), .51, .025 + .024*washNoise, .043);
-    float oars = crest * smoothstep(.23,.36,ox) * (1.-smoothstep(.58,.88,ox))
-      * smoothstep(.25,.68,large) * stern * reach(along / u_scale.z);
+    // Alternating broken arcs travel outward from each oar stroke.
+    float oarX = abs(cross) / max(.46, sqrt(u_scale.z));
+    float cadence = along * 13.2 - .24 * t - .57 * oarX * oarX;
+    float stroke = fract(cadence + .5 * step(0., cross));
+    float arcs = ribbon(stroke, .54, .025 + .018 * washNoise, .047);
+    float oars = arcs * smoothstep(.19, .30, oarX) * (1. - smoothstep(.55, .81, oarX))
+      * smoothstep(.30, .71, large) * stern * reach(along / u_scale.z);
 
-    float a = wash * u_opacity.x;
-    float b = foam * u_opacity.y;
+    float a = wake * u_opacity.x;
+    float b = (foam + wash) * u_opacity.y;
     float c = oars * u_opacity.z;
     float total = a + b + c;
     float edge = 1.0 - smoothstep(.74, 1.0, abs(cross));
