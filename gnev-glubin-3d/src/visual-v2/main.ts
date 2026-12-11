@@ -11,7 +11,7 @@ import { createWake } from './wake';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
 import { mountStormSpriteSettings } from './storm-sprites/settings';
-import { mountDayCycle, type Phase, type PhaseBlend } from './day-cycle';
+import { mountDayCycle, phases, type Phase, type PhaseBlend } from './day-cycle';
 import { applyPhaseArt, phaseArtShader, phaseArtUniforms, pictureTexture, type PhaseTextures } from './phase-art';
 import { MapView } from './map-view';
 import { registerSettingsSection } from './settings-export';
@@ -20,6 +20,7 @@ import { createVisualFauna } from './fauna/adapter';
 import { VegetationEditor } from './vegetation';
 import { vegetationCompositions } from './vegetation-compositions';
 import { VegetationSprites } from './vegetation-sprites';
+import { createTowerFire } from './tower-fire';
 import { mountCloudSettings } from './clouds/panel';
 import { createCloudPass } from './clouds/render';
 import './fauna/panel.css';
@@ -496,6 +497,21 @@ async function start() {
   const atlas = await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
     spriteArt.filter(({ sprite }) => sprite.submerged && !sprite.baked));
   const sprites = makeOverlaySprites(spriteArt.filter(({ sprite }) => !sprite.submerged));
+  const bridge = sprites.find(sprite => sprite.id === 'stone-bridge');
+  let towerFire: ReturnType<typeof createTowerFire> | undefined;
+  if (bridge) {
+    try {
+      const images = Object.fromEntries(await Promise.all(phases.map(async phase => [
+        phase, await readImage(`day-cycle/${phase}/sprites/tower-fire.webp`),
+      ]))) as Record<Phase, HTMLImageElement>;
+      towerFire = createTowerFire(images, HEIGHT);
+      towerFire.mesh.position.sub(bridge.mesh.position);
+      towerFire.mesh.renderOrder = bridge.mesh.renderOrder + .1;
+      bridge.mesh.add(towerFire.mesh);
+    } catch (error) {
+      console.warn('Огонь башни', error);
+    }
+  }
 
   const coastContext = canvas2d(WIDTH, HEIGHT);
   coastContext.drawImage(coastImage, 0, 0, WIDTH, HEIGHT);
@@ -880,6 +896,7 @@ async function start() {
     applyTimeOfDay(blend);
     vegetationSprites.root.visible = vegetation.showPlants;
     vegetationSprites.update(time, blend, reducedMotion.matches);
+    towerFire?.update(now / 1000, blend, reducedMotion.matches);
     nightStorm.update(dt, blend, reducedMotion.matches);
     stormPanel.setNight(stormWeight(blend) > .05);
     Object.assign(effectiveShadows, cloudSettings);
