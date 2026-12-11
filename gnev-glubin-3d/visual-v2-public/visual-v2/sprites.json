@@ -693,5 +693,25 @@
     "depth": 216,
     "collision": [],
     "baked": true
+  },
+  {
+    "id": "zeus-statue",
+    "file": "sprites/zeus-statue.png",
+    "x": 421.6,
+    "y": 83.73333333333333,
+    "width": 216.53333333333333,
+    "height": 167.46666666666667,
+    "depth": 300,
+    "collision": []
+  },
+  {
+    "id": "stone-bridge",
+    "file": "sprites/stone-bridge.png",
+    "x": 623.7333333333333,
+    "y": 286.93333333333334,
+    "width": 454.6666666666667,
+    "height": 190.66666666666666,
+    "depth": 520,
+    "collision": []
   }
 ]
