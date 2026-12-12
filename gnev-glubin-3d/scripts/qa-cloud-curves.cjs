@@ -11,6 +11,7 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
     p.on('console', m => { if (/VALIDATE_STATUS|SHADER_INFO_LOG|Shader Error/i.test(m.text())) errors.push(m.text()); });
+    await p.addInitScript(() => localStorage.setItem('gd.visual-v2.intro.v1', '1'));
     await p.goto(url);
     const css = s => p.locator(s);
     async function open(id) {

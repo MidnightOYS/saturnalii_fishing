@@ -1,0 +1,75 @@
+#game-intro {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--gd-fg-primary);
+}
+
+#game-intro::backdrop { background: transparent; }
+#game-intro[data-phase="film"] { background: var(--gd-bg-canvas); }
+body:has(#game-intro[open]) :is(#studio-dock, #ithaca-shop-trigger, #vignette, #overlay) { visibility: hidden; }
+
+.intro__film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--gd-bg-canvas);
+}
+
+.intro__logo,
+.intro__filters {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.intro__controls {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+#game-intro button {
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid var(--gd-border-control);
+  border-radius: 6px;
+  background: var(--gd-bg-hud);
+  color: var(--gd-fg-primary);
+}
+
+#game-intro button:hover,
+#game-intro button[aria-pressed="true"] { background: var(--gd-action-bg); color: var(--gd-action-fg); }
+#game-intro button:focus-visible { outline: 2px solid var(--gd-focus-outer); outline-offset: 3px; }
+
+#intro-status:not(:empty) {
+  position: absolute;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 13px;
+  transform: translateX(-50%);
+  border-radius: 6px;
+  background: var(--gd-bg-hud);
+}
+
+#game-intro:has(#intro-reload:not([hidden])) #intro-status {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 56px);
+}

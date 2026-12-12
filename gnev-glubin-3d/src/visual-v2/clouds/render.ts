@@ -64,6 +64,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   const lightDirection = new Vector3();
   const fogPalette = [new Vector3(), new Vector3(), new Vector3()];
   const crownPalette = [new Vector3(), new Vector3()];
+  const sky = new Vector3();
   const groupTransforms = fogZones.map(() => new Vector4(0, 0, 1, 1));
   const edgeRatios = new Vector4();
   const edgeOffsets = new Vector4();
@@ -82,9 +83,9 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
     uHighlight: crownPalette[0], uShadow: crownPalette[1], uProgress: 0, uSeed: 275,
     uTravel: .25, uReach: 1, uHeight: 1, uThickness: 1, uClumpSize: 1, uSwells: 1,
     uDensity: 0, uDetail: 1, uSoftness: 1, uLight: 1, uShadowDepth: 1, uClearCenter: 0,
-    uSamples: 24, uLightSamples: 2, uRoundedVignette: false,
+    uSamples: 24, uLightSamples: 2, uRoundedVignette: false, uIntroCover: 0,
   });
-  const compositeUniforms = uniformsOf({ uVolume: target.texture, uOpacity: 0, uTimeTint: timeTint });
+  const compositeUniforms = uniformsOf({ uVolume: target.texture, uOpacity: 0, uTimeTint: timeTint, uIntroCover: 0, uSky: sky });
   const fog = pass(fogFragment, fogUniforms, true);
   const volume = pass(crownFragment, volumeUniforms, false);
   const composite = pass(cloudComposite, compositeUniforms, true, true);
@@ -108,6 +109,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
     displayColor(fogPalette[2], s.fogShadow);
     displayColor(crownPalette[0], s.crownHighlight);
     displayColor(crownPalette[1], s.crownShadow);
+    sky.copy(crownPalette[1]).lerp(crownPalette[0], .48);
     for (const [index, zone] of fogZones.entries()) {
       groupTransforms[index].set(
         pct(s[`${zone}X`]) * 3, pct(s[`${zone}Y`]) * 1.6875, pct(s[`${zone}Scale`]),
@@ -131,7 +133,6 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
       uShadowDepth: pct(s.crownShadowDepth), uClearCenter: pct(s.crownClearCenter),
       uSamples: s.crownSamples, uLightSamples: s.crownLightSamples, uRoundedVignette: s.crownShape === 'vignette',
     });
-    compositeUniforms.uOpacity.value = pct(s.crownOpacity);
     revision = panel.revision;
   }
 
@@ -168,13 +169,13 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   }
 
   return {
-    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3) {
+    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3, introCover = 0) {
       timeTint.copy(tint);
       const s = panel.value;
       const changed = revision !== panel.revision;
       if (changed) updateUniforms();
       viewUniform.copy(view);
-      const showFog = s.fogEnabled && s.fogDensity > 0 && s.fogOpacity > 0 && groupTransforms.some(group => group.w > 0);
+      const showFog = introCover < 1 && s.fogEnabled && s.fogDensity > 0 && s.fogOpacity > 0 && groupTransforms.some(group => group.w > 0);
       if (showFog) {
         if (!reduceMotion && !s.fogFreeze) windStep(fogWind, s.fogWindSpeed, s.fogWindAngle, dt);
         fogOffset.set(pct(s.fogX) * 3 + Math.sin(fogWind.x * 2.7) * pct(s.fogDrift) * .065,
@@ -183,7 +184,8 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
       }
       const showCrown = s.crownEnabled && s.crownDensity > 0 && s.crownOpacity > 0 && edgeRatios.lengthSq() > 0;
       const moving = updateProgress(dt, zoom, reduceMotion, showCrown);
-      if (progress <= .001 || !showCrown) return;
+      const crownProgress = showCrown ? progress : 0;
+      if (Math.max(crownProgress, introCover) <= .001) return;
 
       if (!reduceMotion && !s.crownFreeze) windStep(crownWind, s.crownWindSpeed, s.crownWindAngle, dt);
       crownOffset.set(pct(s.crownX) + Math.sin(crownWind.x * 5.2) * pct(s.crownDrift) * .20,
@@ -196,17 +198,17 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
       }
 
       renderer.getDrawingBufferSize(viewportSize);
-      const quality = pct(moving ? s.crownMotionResolution : s.crownResolution);
+      const quality = introCover > .001 ? Math.min(.38, pct(s.crownResolution)) : pct(moving ? s.crownMotionResolution : s.crownResolution);
       const scale = Math.min(quality, s.crownMaxBuffer / Math.max(viewportSize.x, viewportSize.y));
       const width = Math.max(1, Math.round(viewportSize.x * scale));
       const height = Math.max(1, Math.round(viewportSize.y * scale));
       const sizeChanged = target.width !== width || target.height !== height;
       const viewKey = view.toArray().join(',');
-      const key = `${seed}:${progress}:${crownWind.x},${crownWind.y}`;
+      const key = `${seed}:${crownProgress}:${introCover}:${crownWind.x},${crownWind.y}`;
       const canDraw = s.crownRenderFps === 0 || now - lastDraw >= 1000 / s.crownRenderFps;
       if (sizeChanged || changed || viewKey !== lastViewKey || (key !== volumeKey && canDraw)) {
         if (sizeChanged) target.setSize(width, height);
-        assign(volumeUniforms, { uProgress: progress, uSeed: seed });
+        assign(volumeUniforms, { uProgress: crownProgress, uSeed: seed, uIntroCover: introCover });
         const previousTarget = renderer.getRenderTarget();
         renderer.setRenderTarget(target);
         renderer.render(volume.scene, camera);
@@ -215,6 +217,8 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
         lastViewKey = viewKey;
         lastDraw = now;
       }
+      compositeUniforms.uOpacity.value = Math.max(showCrown ? pct(s.crownOpacity) : 0, Math.min(1, introCover * 2));
+      compositeUniforms.uIntroCover.value = introCover;
       renderer.render(composite.scene, camera);
     },
     dispose() {

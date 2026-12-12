@@ -35,6 +35,8 @@ import { createStorm, stormWeight } from './storm';
 import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
 import { mountIthacaShop } from './ithaca-shop/host';
+import { mountIntro } from './intro';
+import { createIntroLogo } from './intro-logo';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -253,6 +255,8 @@ function prepareCollisionOverlay(coast: ImageData, obstacles: Point[][]) {
 }
 
 const viewport = element<HTMLDivElement>('map');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const intro = mountIntro(ASSET_ROOT, viewport, reducedMotion);
 const status = element<HTMLParagraphElement>('status');
 const settings = element<HTMLFormElement>('settings');
 const settingsToggle = element<HTMLButtonElement>('settings-toggle');
@@ -298,6 +302,7 @@ settings.addEventListener('click', event => { if ((event.target as Element).clos
 editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
 settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
 window.addEventListener('keydown', event => {
+  if (intro.active) return;
   if (event.code === 'Escape' && !settings.hidden) showSettings(false);
   if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
       !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) {
@@ -434,6 +439,7 @@ async function start() {
   const mapView = new MapView(WIDTH, HEIGHT);
   const cloudPanel = mountCloudSettings(element('cloud-settings'));
   const clouds = createCloudPass(renderer, cloudPanel);
+  const renderIntroLogo = createIntroLogo(renderer);
   registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
   const waterView = new Vector4();
   const cloudShadows = createCloudShadows();
@@ -485,20 +491,47 @@ async function start() {
   const observer = new ResizeObserver(fit);
   observer.observe(viewport);
 
+  let preSceneFrame = 0;
+  if (intro.active) {
+    const daylight = new Vector3(1, 1, 1);
+    mapView.centerOn(SPAWN);
+    let previous = performance.now();
+    function renderSky(now: number) {
+      if (!intro.active) {
+        renderIntroLogo(null);
+        return;
+      }
+      const cover = intro.cloudCover(now);
+      if (cover) {
+        const { left, top, width, height } = mapView;
+        waterView.set(left / WIDTH, top / HEIGHT, width / WIDTH, height / HEIGHT);
+        renderer.clear();
+        clouds.render(now, Math.min(.05, (now - previous) / 1000), waterView, mapView.zoomLevel,
+          reducedMotion.matches, daylight, cover);
+        renderIntroLogo(intro.logoFrame);
+      }
+      previous = now;
+      preSceneFrame = requestAnimationFrame(renderSky);
+    }
+    preSceneFrame = requestAnimationFrame(renderSky);
+  }
+
   const faunaHost = element<HTMLElement>('fauna-settings');
   const faunaLoading = createVisualFauna(ASSET_ROOT, faunaHost).catch(error => {
     faunaHost.textContent = 'Подводная фауна не загрузилась.';
     console.warn('Подводная фауна', error);
     return null;
   });
-  const [spriteArt, coastImage, waterMask, boat] = await Promise.all([
-    readSprites(),
+  const [{ spriteArt, atlas }, coastImage, waterMask, boat] = await Promise.all([
+    readSprites().then(async spriteArt => ({
+      spriteArt,
+      atlas: await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
+        spriteArt.filter(({ sprite }) => sprite.submerged && !sprite.baked)),
+    })),
     readImage('coast.png'),
     readImage('water-mask.png'),
     makeBoat(),
   ]);
-  const atlas = await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
-    spriteArt.filter(({ sprite }) => sprite.submerged && !sprite.baked));
   const sprites = makeOverlaySprites(spriteArt.filter(({ sprite }) => !sprite.submerged));
   const bridge = sprites.find(sprite => sprite.id === 'stone-bridge');
   let towerFire: ReturnType<typeof createTowerFire> | undefined;
@@ -531,7 +564,7 @@ async function start() {
   const water = createWater(atlas, maskTexture);
   let stormSprites: Awaited<ReturnType<typeof createStormSprites>> | undefined;
   stormSpriteSettings.setStatus('Загружаем спрайты волн…');
-  void createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
+  const stormSpritesReady = createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
     stormSprites = pass;
     stormSpriteSettings.setStatus('');
   }).catch(error => {
@@ -640,12 +673,13 @@ async function start() {
     sprites: vegetationSprites,
   });
   spriteScene.add(vegetation.root, vegetationSprites.root);
-  void mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
+  const vegetationReady = mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
 
   let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
   let wasShopOpen = false;
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
+    if (intro.active) return;
     if (shopHost?.open && directions[event.code]) {
       event.preventDefault();
       keys.delete(event.code);
@@ -672,7 +706,6 @@ async function start() {
     persistEase();
     if (!ease.enabled || ease.delay === 0 || reducedMotion.matches) applyGoalImmediately();
   });
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   easeEnabled.checked = ease.enabled;
   const useCrownInput = element<HTMLInputElement>('camera-ease-use-crown');
   useCrownInput.checked = ease.useCrownThreshold;
@@ -933,7 +966,8 @@ async function start() {
   let previousView = '';
   document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
   // Let the sprite atlas decoders finish before decoding the large phase maps.
-  void vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
+  const phaseArtReady = vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
+  void Promise.all([phaseArtReady, stormSpritesReady, vegetationReady]).then(intro.loaded, reportStartupError);
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
@@ -952,7 +986,7 @@ async function start() {
       time += dt;
       waterTime += dt * waterSpeedInput.valueAsNumber / 100;
     }
-    const blend = dayCycle.advance(elapsed, reducedMotion.matches);
+    const blend = dayCycle.advance(intro.active ? 0 : elapsed, reducedMotion.matches);
     applyTimeOfDay(blend);
     vegetationSprites.root.visible = vegetation.showPlants;
     vegetationSprites.update(time, blend, reducedMotion.matches);
@@ -1038,8 +1072,10 @@ async function start() {
     vegetationSprites.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
     cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
-    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);
-    nightStorm.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
+    const introCover = intro.cloudCover(now);
+    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint, introCover);
+    renderIntroLogo(intro.logoFrame);
+    if (!intro.active) nightStorm.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);
@@ -1069,15 +1105,20 @@ async function start() {
     }
     requestAnimationFrame(frame);
   }
+  cancelAnimationFrame(preSceneFrame);
   frame(performance.now());
 }
 
 const stormPanel = mountStormPanel(settings);
 initStudioSettings(settings);
 const settingsFile = mountSettingsFile(settings);
-start().then(settingsFile.ready).catch(error => {
+function reportStartupError(error: unknown) {
+  const hadIntro = intro.active;
+  intro.failed();
   settingsFile.unavailable();
   status.textContent = 'Гавань не загрузилась. Обновите страницу и проверьте, доступен ли WebGL.';
   status.hidden = false;
+  if (hadIntro) status.focus({ preventScroll: true });
   console.error(error);
-});
+}
+void start().then(settingsFile.ready).catch(reportStartupError);

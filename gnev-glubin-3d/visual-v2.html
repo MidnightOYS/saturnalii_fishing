@@ -18,7 +18,7 @@
         <span class="shop-marker__label">Лавка</span>
         <span class="shop-marker__arrow" aria-hidden="true"></span>
       </button>
-      <p id="status" role="status" hidden></p>
+      <p id="status" role="status" tabindex="-1" hidden></p>
     </div>
 
     <nav id="studio-dock" aria-label="Инструменты разработчика">
@@ -221,5 +221,21 @@
       </fieldset>
     </form>
   </main>
+  <dialog id="game-intro" aria-label="Вступление «Гнева глубин»">
+    <video id="intro-film" class="intro__film" playsinline muted aria-label="Сюжетное вступление"></video>
+    <video id="intro-logo" class="intro__logo" playsinline muted aria-hidden="true"></video>
+    <svg class="intro__filters" aria-hidden="true">
+      <filter id="intro-motion-blur" x="-10%" y="-30%" width="120%" height="160%">
+        <feGaussianBlur stdDeviation="1.5 24"/>
+      </filter>
+    </svg>
+    <p id="intro-status" role="status" tabindex="-1"></p>
+    <div class="intro__controls">
+      <button id="intro-audio" type="button" aria-pressed="false" hidden>Звук</button>
+      <button id="intro-play" type="button" hidden>Воспроизвести</button>
+      <button id="intro-skip" type="button" autofocus>Пропустить видео</button>
+      <button id="intro-reload" type="button" hidden>Обновить страницу</button>
+    </div>
+  </dialog>
 </body>
 </html>

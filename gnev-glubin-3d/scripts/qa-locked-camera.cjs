@@ -9,6 +9,7 @@ async function watch(p) {
   p.on('console', m=> {if(m.type()==='error')err.push(m.text());});
   p.on('request', r=>{if(/visual-v2\/wake\/wake-0[123]/.test(r.url())) sprites.push(r.url());});
   await p.addInitScript(() => {
+    localStorage.setItem('gd.visual-v2.intro.v1', '1');
     const probe = window.__qaViewport = {bounds:null, hull:[], frame:0};
     const C = CanvasRenderingContext2D.prototype;
     const set = C.setTransform, begin=C.beginPath, move=C.moveTo, line=C.lineTo, close=C.closePath;

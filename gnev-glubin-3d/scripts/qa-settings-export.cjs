@@ -16,6 +16,7 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
     // A settings snapshot must not depend on working localStorage, or accidentally
     // pick up unrelated data. Only the test origin and fresh context are affected.
     await p.addInitScript(() => {
+      localStorage.setItem('gd.visual-v2.intro.v1', '1');
       localStorage.setItem('test-unrelated', 'DO_NOT_EXPORT_THIS_PRIVATE_TEST_TOKEN');
       Storage.prototype.setItem = () => { throw new DOMException('Test: storage disabled', 'SecurityError'); };
     });

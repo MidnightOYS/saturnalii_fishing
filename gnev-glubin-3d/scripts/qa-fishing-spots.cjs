@@ -24,6 +24,7 @@ async function run() {
     // Take an A/B sample in the actual water draw of a SINGLE frame. Changing
     // only the spot count rules out motion, fauna or weather creating a false diff.
     await page.addInitScript(() => {
+      localStorage.setItem('gd.visual-v2.intro.v1', '1');
       window.sampleFish = () => new Promise(resolve => {window.takeFishSample = resolve;});
       for (const kind of [window.WebGLRenderingContext, window.WebGL2RenderingContext].filter(Boolean)) {
         const original = kind.prototype.drawElements;

@@ -201,7 +201,7 @@ uniform vec4 uView, uBankView, uRim, uRimOffset;
 uniform vec2 uCrownOffset, uWindOffset;
 uniform vec3 uHighlight, uShadow, uLightDirection;
 uniform float uProgress, uSeed, uTravel, uReach, uHeight, uThickness, uClumpSize, uSwells;
-uniform float uDensity, uDetail, uSoftness, uLight, uShadowDepth, uClearCenter;
+uniform float uDensity, uDetail, uSoftness, uLight, uShadowDepth, uClearCenter, uIntroCover;
 uniform int uSamples, uLightSamples;
 uniform bool uRoundedVignette;
 const float elevationSine=.791285;
@@ -299,13 +299,29 @@ float vignetteField(vec2 uv, float height) {
 
 float cloudField(vec3 point) {
   vec2 plan = vec2(point.x, (point.y - .157 * uHeight * cameraSlope) * elevationSine);
-  vec2 uv = (plan / vec2(1.0, .5625) + .5 - uBankView.xy - uCrownOffset) / uBankView.zw;
-  if (uRoundedVignette) return vignetteField(uv, point.z);
-  float west = bankField(uv.x, uv.y, point.z, 0.0, uRim.x, uRimOffset.x);
-  float east = bankField(1.0-uv.x, 1.0-uv.y, point.z, 1.0, uRim.y, uRimOffset.y);
-  float north = bankField(uv.y, 1.0-uv.x, point.z, 2.0, uRim.z, uRimOffset.z);
-  float south = bankField(1.0-uv.y, uv.x, point.z, 3.0, uRim.w, uRimOffset.w);
-  return smoothJoin(smoothJoin(west, east, .28), smoothJoin(north, south, .28), .38);
+  vec2 mapUv = plan / vec2(1.0, .5625) + .5;
+  vec2 uv = (mapUv - uBankView.xy - uCrownOffset) / uBankView.zw;
+  float rim = -3.0;
+  if (uProgress > .001) {
+    if (uRoundedVignette) rim = vignetteField(uv, point.z);
+    else {
+      float west = bankField(uv.x, uv.y, point.z, 0.0, uRim.x, uRimOffset.x);
+      float east = bankField(1.0-uv.x, 1.0-uv.y, point.z, 1.0, uRim.y, uRimOffset.y);
+      float north = bankField(uv.y, 1.0-uv.x, point.z, 2.0, uRim.z, uRimOffset.z);
+      float south = bankField(1.0-uv.y, uv.x, point.z, 3.0, uRim.w, uRimOffset.w);
+      rim = smoothJoin(smoothJoin(west, east, .28), smoothJoin(north, south, .28), .38);
+    }
+  }
+  if (uIntroCover <= .001) return rim;
+  vec2 screen = (mapUv - uView.xy) / uView.zw;
+  vec2 flow = plan * vec2(17.0, 20.0) - uWindOffset * .55 + fract(uSeed * .173) * 28.0;
+  float swell = fbm(flow);
+  float innerEdge = mix(1.28, -.36, uIntroCover);
+  float distanceFromCenter = abs(screen.x - .5) * 2.0 + (swell - .5) * .28;
+  float spread = smoothstep(innerEdge - .08, innerEdge + .16, distanceFromCenter);
+  float rise = (point.z - (.157 + (swell - .5) * .11) * uHeight) / (.105 * uThickness);
+  float sheet = .55 + swell * .94 - rise * rise;
+  return max(rim, mix(-3.0, sheet, spread));
 }
 float cloudDensity(vec3 point, float support) {
   vec3 q = point - vec3(uWindOffset.x * .081, uWindOffset.y * .083, 0.0);
@@ -322,15 +338,15 @@ void main() {
   vec2 screen = vec2(vUv.x, 1.0-vUv.y);
   vec2 mapUv = uView.xy + screen * uView.zw;
   outColor = vec4(0.0);
-  if (uProgress <= .001) return;
+  if (max(uProgress, uIntroCover) <= .001) return;
   vec2 ground = (mapUv - .5) * vec2(1.0, .5625 / elevationSine);
-  float visibility = smoothstep(.015, .30, uProgress);
+  float visibility = smoothstep(.015, .30, max(uProgress, uIntroCover));
   float top = .254 * uHeight + .109 * uThickness + max(0.0, uSwells-1.0) * .03;
   float bottom = max(.001, .126 * uHeight - .108 * uThickness);
   float heightStep = (top - bottom) / float(uSamples);
   float rayStep = heightStep / elevationSine;
   float jitter = (cloudNoise(ground * 61.3 + .7) - .5) * .52;
-  float extinction = uDensity * 58.35;
+  float extinction = mix(uDensity, max(uDensity, 1.55), uIntroCover) * 58.35;
   vec4 sum = vec4(0.0);
 
   for (int i = 0; i < 36; i++) {
@@ -356,7 +372,7 @@ void main() {
   }
 
   float distanceToCenter = length((screen - .5) / vec2(.29,.31));
-  float centerGate = mix(1.0, smoothstep(.70,1.42,distanceToCenter), uClearCenter);
+  float centerGate = mix(1.0, smoothstep(.70,1.42,distanceToCenter), uClearCenter * (1.0 - uIntroCover));
   outColor = sum * centerGate;
 }
 `;
@@ -366,10 +382,11 @@ precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uVolume;
-uniform float uOpacity;
-uniform vec3 uTimeTint;
+uniform float uOpacity, uIntroCover;
+uniform vec3 uTimeTint, uSky;
 void main() {
   vec4 cloud = texture(uVolume,vUv);
-  outColor = vec4(cloud.rgb * uTimeTint, cloud.a) * uOpacity;
+  float backing = smoothstep(.79, .99, uIntroCover) * (1.0 - cloud.a);
+  outColor = vec4((cloud.rgb + uSky * backing) * uTimeTint, cloud.a + backing) * uOpacity;
 }
 `;

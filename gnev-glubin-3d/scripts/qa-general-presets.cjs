@@ -25,6 +25,7 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
       const f = await waiting;
       return JSON.parse(await fs.readFile(await f.path(),'utf8')).settings;
     }
+    await p.addInitScript(() => localStorage.setItem('gd.visual-v2.intro.v1', '1'));
     await p.goto(url);
     await css('#settings-toggle').focus();
     await css('#settings-toggle').press('Enter');
