@@ -21,6 +21,7 @@ import { VegetationEditor } from './vegetation';
 import { vegetationCompositions } from './vegetation-compositions';
 import { VegetationSprites } from './vegetation-sprites';
 import { createTowerFire } from './tower-fire';
+import { harborStreamTexture } from './harbor-stream';
 import { mountCloudSettings } from './clouds/panel';
 import { createCloudPass } from './clouds/render';
 import './fauna/panel.css';
@@ -562,6 +563,9 @@ async function start() {
   maskTexture.generateMipmaps = false;
   maskTexture.needsUpdate = true;
   const water = createWater(atlas, maskTexture);
+  const harborStreamReady = readImage('sprites/harbor-stream.webp')
+    .then(image => water.setHarborStream(harborStreamTexture(image, renderer.capabilities)))
+    .catch(error => console.warn('Каскад гавани', error));
   let stormSprites: Awaited<ReturnType<typeof createStormSprites>> | undefined;
   stormSpriteSettings.setStatus('Загружаем спрайты волн…');
   const stormSpritesReady = createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
@@ -967,7 +971,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
   // Let the sprite atlas decoders finish before decoding the large phase maps.
   const phaseArtReady = vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
-  void Promise.all([phaseArtReady, stormSpritesReady, vegetationReady]).then(intro.loaded, reportStartupError);
+  void Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]).then(intro.loaded, reportStartupError);
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
@@ -991,6 +995,7 @@ async function start() {
     vegetationSprites.root.visible = vegetation.showPlants;
     vegetationSprites.update(time, blend, reducedMotion.matches);
     towerFire?.update(now / 1000, blend, reducedMotion.matches);
+    water.updateHarborStream(now / 1000, reducedMotion.matches);
     nightStorm.update(dt, blend, reducedMotion.matches);
     stormPanel.setNight(stormWeight(blend) > .05);
     Object.assign(effectiveShadows, cloudSettings);

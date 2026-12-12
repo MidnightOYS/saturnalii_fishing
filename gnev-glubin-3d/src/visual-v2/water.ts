@@ -6,6 +6,7 @@ import { applyPhaseArt, phaseArtShader, phaseArtUniforms, type PhaseTextures } f
 import type { PhaseBlend } from './day-cycle';
 import { createFishingSpotLayer } from './fishing-spots/runtime';
 import { fishingSpotComposite, fishingSpotShader } from './fishing-spots/shader';
+import { harborStreamFrame, harborStreamShader } from './harbor-stream';
 
 export type WaterVariant = 0 | 1;
 
@@ -218,6 +219,7 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   return layered;
 }
 
+${harborStreamShader}
 ${fishingSpotShader}
 ${fishingSpotComposite}
 
@@ -239,7 +241,7 @@ void main() {
     painted = mix(painted, fauna.rgb, fauna.a);
   }
   if (dry >= .999 || u_strength <= 0.0) {
-    gl_FragColor = vec4(applyFishingSpots(painted, uv, mask), 1.0);
+    gl_FragColor = vec4(applyFishingSpots(paintHarborStream(painted, uv), uv, mask), 1.0);
     return;
   }
   float shore = mask.r * mask.r * 128.0;
@@ -250,7 +252,7 @@ void main() {
   color = mix(color, fauna.rgb, fauna.a);
   color = washAtShore(color, uv, shore, t, variant);
   color = mix(painted, color, u_strength * (1.0 - dry));
-  gl_FragColor = vec4(applyFishingSpots(color, uv, mask), 1.0);
+  gl_FragColor = vec4(applyFishingSpots(paintHarborStream(color, uv), uv, mask), 1.0);
 }
 `;
 
@@ -263,6 +265,9 @@ export function createWater(art: Texture, coast: Texture) {
   const uniforms = {
     ...fishingSpots.uniforms,
     ...phaseArtUniforms(art),
+    u_stream: { value: null as Texture | null },
+    u_streamFrame: { value: -1 },
+    u_streamTint: { value: new Vector3() },
     u_timeWater: { value: new Vector3(1, 1, 1) },
     u_timeFoam: { value: new Vector3(1, 1, 1) },
     u_coast: { value: coast },
@@ -282,9 +287,9 @@ export function createWater(art: Texture, coast: Texture) {
     u_foamColor: { value: new Vector3() },
   };
   const palette = {
-    day: { water: new Vector3(1, 1, 1), foam: new Vector3(1, 1, 1) },
-    evening: { water: new Vector3(.77, .77, .82), foam: new Vector3(.68, .74, .82) },
-    night: { water: new Vector3(.62, .48, .82), foam: new Vector3(.37, .62, .90) },
+    day: { water: new Vector3(1, 1, 1), foam: new Vector3(1, 1, 1), stream: new Vector3(.84, .98, .967) },
+    evening: { water: new Vector3(.77, .77, .82), foam: new Vector3(.68, .74, .82), stream: new Vector3(.65, .81, .82) },
+    night: { water: new Vector3(.62, .48, .82), foam: new Vector3(.37, .62, .90), stream: new Vector3(.46, .71, .91) },
   };
   let foamColor = '';
   const geometry = new PlaneGeometry(2, 2);
@@ -309,8 +314,15 @@ export function createWater(art: Texture, coast: Texture) {
     setPhase(textures: PhaseTextures, blend: PhaseBlend) {
       applyPhaseArt(uniforms, textures, blend);
       const from = palette[blend.from], to = palette[blend.to];
+      uniforms.u_streamTint.value.copy(from.stream).lerp(to.stream, blend.mix);
       uniforms.u_timeWater.value.copy(from.water).lerp(to.water, blend.mix);
       uniforms.u_timeFoam.value.copy(from.foam).lerp(to.foam, blend.mix);
+    },
+    setHarborStream(texture: Texture) {
+      uniforms.u_stream.value = texture;
+    },
+    updateHarborStream(seconds: number, reducedMotion: boolean) {
+      if (uniforms.u_stream.value) uniforms.u_streamFrame.value = harborStreamFrame(seconds, reducedMotion);
     },
     setFauna(texture: Texture | null, refraction: number, tint: number) {
       uniforms.u_fauna.value = texture;
@@ -336,6 +348,7 @@ export function createWater(art: Texture, coast: Texture) {
       renderer.render(scene, camera);
     },
     dispose() {
+      uniforms.u_stream.value?.dispose();
       geometry.dispose();
       material.dispose();
     },
