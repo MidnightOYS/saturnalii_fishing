@@ -178,7 +178,9 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
     film.addEventListener('playing', loadLogo, { once: true });
     film.preload = 'auto';
     const compact = matchMedia('(max-width: 760px), (max-height: 500px)').matches;
-    film.src = new URL(compact ? 'intro/prologue-720.mp4' : 'intro/prologue.mp4', assetRoot).href;
+    const filmUrl = new URL(compact ? 'intro/prologue-720.mp4' : 'intro/prologue.mp4', assetRoot);
+    filmUrl.searchParams.set('v', 'sonilo');
+    film.src = filmUrl.href;
     watch(film, () => { void enterSky(); }, 25000);
   }
 
