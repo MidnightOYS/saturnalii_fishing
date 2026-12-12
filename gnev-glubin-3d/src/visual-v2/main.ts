@@ -27,12 +27,14 @@ import './fauna/panel.css';
 import './clouds/panel.css';
 import './style.css';
 import './studio.css';
+import './shop-marker.css';
 import { studioIcon } from './studio-icons';
 import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { createStorm, stormWeight } from './storm';
 import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
+import { mountIthacaShop } from './ithaca-shop/host';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -41,6 +43,7 @@ const TILE_HEIGHT = 1080;
 const TILE_COUNT = 4;
 const ASSET_ROOT = new URL('visual-v2/', document.baseURI);
 const SPAWN = { x: 1035, y: 272 };
+const SHOP_WORLD_POINT = { x: 1008, y: 238 };
 const BOAT_LENGTH = 62;
 const BOAT_SPEED = 145;
 const WAKE_SAVE_KEY = 'gnev-glubin-visual-v2-wake';
@@ -639,8 +642,15 @@ async function start() {
   spriteScene.add(vegetation.root, vegetationSprites.root);
   void mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
 
+  let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
+  let wasShopOpen = false;
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
+    if (shopHost?.open && directions[event.code]) {
+      event.preventDefault();
+      keys.delete(event.code);
+      return;
+    }
     if (!directions[event.code] || event.target instanceof HTMLInputElement ||
         event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement || (event.target instanceof Element && !!event.target.closest('.studio-panel'))) return;
     event.preventDefault();
@@ -784,6 +794,7 @@ async function start() {
   }
   viewport.addEventListener('contextmenu', event => event.preventDefault());
   viewport.addEventListener('pointerdown', event => {
+    if (event.target instanceof Node && shopTrigger.contains(event.target)) return;
     if (event.pointerType === 'touch') {
       const point = screenPoint(event);
       if (!touchPointers.size) {
@@ -822,6 +833,55 @@ async function start() {
   viewport.addEventListener('pointerup', event => endTouch(event, false));
   viewport.addEventListener('pointercancel', event => endTouch(event, true));
   viewport.addEventListener('lostpointercapture', event => endTouch(event, true));
+
+  const shopTrigger = element<HTMLButtonElement>('ithaca-shop-trigger');
+  const shopArrow = shopTrigger.querySelector<HTMLElement>('.shop-marker__arrow');
+  const clearShopEntryInput = () => {
+    keys.clear();
+    touchPointers.clear();
+    touchStart = undefined;
+    touchDidPinch = false;
+    touchMoved = false;
+  };
+  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, clearShopEntryInput);
+  shopTrigger.hidden = false;
+  const shopMarkerWidth = shopTrigger.offsetWidth;
+  const shopMarkerHeight = shopTrigger.offsetHeight;
+  for (const eventName of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+    shopTrigger.addEventListener(eventName, event => event.stopPropagation());
+  }
+  shopTrigger.addEventListener('lostpointercapture', event => event.stopPropagation());
+
+  function updateShopMarker() {
+    const rect = viewport.getBoundingClientRect();
+    const targetX = (SHOP_WORLD_POINT.x - mapView.left) * mapView.scale;
+    const targetY = (SHOP_WORLD_POINT.y - mapView.top) * mapView.scale;
+    const width = shopMarkerWidth;
+    const height = shopMarkerHeight;
+    const safeTop = 68;
+    const horizontalMargin = Math.min(rect.width / 2, width / 2 + 12);
+    const visible = targetX >= horizontalMargin && targetX <= rect.width - horizontalMargin &&
+      targetY >= height + 8 && targetY <= rect.height - 12;
+    const pinned = String(!visible);
+    if (shopTrigger.dataset.pinned !== pinned) shopTrigger.dataset.pinned = pinned;
+    const setPosition = (left: number, top: number) => {
+      const leftValue = `${left}px`;
+      const topValue = `${top}px`;
+      if (shopTrigger.style.left !== leftValue) shopTrigger.style.left = leftValue;
+      if (shopTrigger.style.top !== topValue) shopTrigger.style.top = topValue;
+    };
+    if (visible) {
+      setPosition(targetX, targetY);
+      return;
+    }
+    const pinX = Math.min(rect.width - horizontalMargin, Math.max(horizontalMargin, targetX));
+    const verticalMargin = Math.min(rect.height / 2, height / 2 + 12);
+    const pinY = Math.min(rect.height - verticalMargin, Math.max(Math.min(safeTop, rect.height / 2), targetY));
+    setPosition(pinX, pinY);
+    const direction = Math.round((Math.atan2(targetY - pinY, targetX - pinX) / (Math.PI / 4) + 8) % 8);
+    const arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][direction];
+    if (shopArrow && shopArrow.textContent !== arrow) shopArrow.textContent = arrow;
+  }
 
   sizeInput.addEventListener('input', () => {
     const requestedScale = sizeInput.valueAsNumber / 100;
@@ -902,16 +962,24 @@ async function start() {
     Object.assign(effectiveShadows, cloudSettings);
     effectiveShadows.strength *= shadowFactors[blend.from] +
       (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
+    const shopIsOpen = shopHost?.open ?? false;
+    if (shopIsOpen !== wasShopOpen) clearShopEntryInput();
+    wasShopOpen = shopIsOpen;
     const direction = { x: 0, y: 0 };
-    for (const key of keys) {
-      direction.x += directions[key].x;
-      direction.y += directions[key].y;
+    if (!shopIsOpen) {
+      for (const key of keys) {
+        direction.x += directions[key].x;
+        direction.y += directions[key].y;
+      }
     }
-    boatMotion.update(navigation, dt, BOAT_SPEED * speedInput.valueAsNumber / 100, boatInertia,
-      direction.x || direction.y ? direction : undefined);
+    if (!shopIsOpen) {
+      boatMotion.update(navigation, dt, BOAT_SPEED * speedInput.valueAsNumber / 100, boatInertia,
+        direction.x || direction.y ? direction : undefined);
+    }
 
     const { x, y } = navigation.position;
     mapView.centerOn(navigation.position);
+    updateShopMarker();
     const dx = x - previousWakePosition.x;
     const dy = y - previousWakePosition.y;
     previousWakePosition = { x, y };

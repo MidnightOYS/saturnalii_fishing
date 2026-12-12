@@ -1,0 +1,326 @@
+:root {
+  --bronze-arrow: url("assets/cursor-arrow.png");
+  --bronze-hand: url("assets/cursor-hand.png");
+  --bronze-open: url("assets/cursor-grab.png");
+  --bronze-closed: url("assets/cursor-grip.png");
+  --grip-hotspot-y: 17;
+  --scene-cursor: var(--bronze-arrow) 1 1, default;
+  --click-cursor: var(--bronze-hand) 7 1, pointer;
+  --grab-cursor: var(--bronze-open) 16 17, grab;
+  --grip-cursor: var(--bronze-closed) 16 var(--grip-hotspot-y), grabbing;
+}
+@media (min-resolution: 1.5dppx) {
+  @supports (cursor: image-set(url("") 2x) 0 0, auto) {
+    :root {
+      --bronze-arrow: image-set(url("assets/cursor-arrow@2x.png") 2x);
+      --bronze-hand: image-set(url("assets/cursor-hand@2x.png") 2x);
+      --bronze-open: image-set(url("assets/cursor-grab@2x.png") 2x);
+      --bronze-closed: image-set(url("assets/cursor-grip@2x.png") 2x);
+    }
+  }
+}
+
+html, button:disabled, .basket-panel, #board .cell { cursor: var(--scene-cursor); }
+button:enabled { cursor: var(--click-cursor); }
+#bag { cursor: var(--scene-cursor); }
+#board .cell.occupied, #bag .fallen-fish { cursor: var(--grab-cursor); }
+#bag.carrying, #bag.carrying * { cursor: var(--grip-cursor) !important; }
+/* The fresh catch and its hand start over the basket even after pointer lock. */
+#bag.fresh-in-hand, #bag.fresh-in-hand * { cursor: none !important; }
+#bag.skip-open-animation, #bag.skip-open-animation .basket-panel { animation: none; }
+#bag.fresh-in-hand #carried-fish::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 32px; height: 32px;
+  transform: translate(-16px, calc(-1px * var(--grip-hotspot-y)));
+  background: var(--bronze-closed) center / contain no-repeat;
+}
+
+:root { --game-type: "Caesar Dressing Cyrillic", Georgia, serif; }
+#bag { touch-action: none; user-select: none; }
+#bag:focus { outline: none; }
+[data-basket="wicker"] #board { box-shadow: none; }
+/* Each inner fold darkens the linen underneath once, in its current light. */
+[data-basket="wicker"] .cell {
+  box-shadow: inset var(--fold-x, 1px) var(--fold-y, 1px) 0 rgb(0 0 0 / 15%);
+}
+[data-basket="wicker"] .cell[data-x="0"] { --fold-x: 0px; }
+[data-basket="wicker"] .cell[data-y="0"] { --fold-y: 0px; }
+[data-basket="leather"] .painted-deck ~ #bag .basket-panel {
+  width: calc(var(--basket-base-width) * 1.1493504); aspect-ratio: 1056 / 942.613;
+}
+[data-basket="leather"] #bag .basket-linen { display: none; }
+[data-basket="leather"] #leather-lining { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+[data-basket="leather"] #bag #board {
+  /* The stitched field runs from (128,148) to (928,835) in the 1056×945 source. */
+  inset: 15.6614% 12.1212% 11.6402%; border-radius: 5.3% / 7%; box-shadow: none;
+}
+[data-basket="leather"] #cells .cell:not(.fits-catch, .partial-catch, .blocked-catch) { box-shadow: none; }
+.stored-fish, .stored-bait, #carried-fish { position: absolute; pointer-events: none; translate: -50% -50%; }
+#carried-fish { z-index: 3; }
+.basket-sprite { display: block; width: 100%; height: auto; transform-origin: center; }
+/* Pointer positions must stay immediate, including under the shared reduced-motion rule. */
+.basket-sprite, #carried-fish, #discard-cue { transition: none !important; }
+#board .cell.fits-catch { background: rgb(244 183 49 / 65%); box-shadow: inset 0 0 0 1.5px #ffe692; }
+#board .cell.partial-catch { background: rgb(242 128 25 / 70%); box-shadow: inset 0 0 0 1.5px #ffae56; }
+#board .cell.blocked-catch { background: rgb(204 57 42 / 72%); box-shadow: inset 0 0 0 1.5px #fc8770; }
+#fallen-catch {
+  position: absolute; z-index: 2; inset: auto 2% 2%;
+  display: flex; justify-content: center; align-items: flex-end; gap: clamp(2px, 1cqw, 12px);
+  pointer-events: none;
+}
+.fallen-fish {
+  position: relative; flex: 0 1 auto; min-width: 0; padding: 0;
+  background: transparent; border: 0; pointer-events: auto;
+}
+.fallen-fish .basket-sprite {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: var(--sprite-width);
+}
+.fallen-fish span {
+  position: absolute; bottom: calc(100% + 2px); left: 50%; translate: -50% 0;
+  color: #fff3d4; font: normal clamp(9px, 1cqw, 15px)/1.1 var(--game-type);
+  letter-spacing: .035em; -webkit-text-stroke: .18em #201b17; paint-order: stroke fill;
+  pointer-events: none;
+}
+#discard-cue {
+  color: #fff; -webkit-text-stroke: .15em #14110e;
+  paint-order: stroke fill; text-shadow: 0 .08em .12em #000a;
+  position: absolute; width: max-content; white-space: nowrap;
+  margin: 0; z-index: 4; pointer-events: none;
+  font: normal clamp(11.5px,1.9vw,24px)/1.12 var(--game-type); letter-spacing: .045em;
+}
+#discard-cue {
+  /* The label's bottom sits 20 CSS pixels above the top of the gripping hand. */
+  top: clamp(calc(1.12em + 4px), calc(var(--pointer-y) - var(--grip-hotspot-y) * 1px - 20px), calc(100% - 4px));
+  transform: translate(-50%, -100%);
+}
+/* A bait stack is a single cell. The count stays upright and above the painted icon. */
+#board .cell.active-bait::before {
+  content: ""; position: absolute; inset: 3%; border: 2px solid #fff3a1;
+  background: #d3a03636; box-shadow: inset 0 0 0 1px #684419, 0 0 0 1px #684419;
+  border-radius: 12%; pointer-events: none;
+}
+#board .cell:is(.fits-catch,.partial-catch,.blocked-catch)::before { opacity: 0; }
+.stored-bait, #carried-fish[data-count] { container-type: inline-size; }
+.stored-bait .basket-sprite, #carried-fish[data-count] .basket-sprite { translate: -7% -2%; }
+.stored-bait[data-count]::after, #carried-fish[data-count]::before {
+  content: attr(data-count); position: absolute; right: -8%; bottom: -1%;
+  z-index: 1; pointer-events: none;
+  font: normal clamp(14px,32cqw,22px)/1 var(--game-type); letter-spacing: .03em;
+  color: #fff; -webkit-text-stroke: .13em #000; paint-order: stroke fill;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0c2628; }
+body, button, output { font-family: var(--game-type); }
+body { color: #ffe8ad; }
+button { color: inherit; }
+button:focus-visible { outline: 2px solid #fff4bf; outline-offset: 3px; }
+#shop {
+  position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+  isolation: isolate; container-type: size; touch-action: none; user-select: none;
+  --ink-shadow: 0 2px #1c130e, 1px 0 #1c130e, -1px 0 #1c130e;
+}
+#scene-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lintel {
+  position: absolute; left: 21.3%; top: 1.55%; width: 52.15%; height: 5.45%;
+  display: grid; grid-template-columns: repeat(3,1fr); align-items: stretch;
+}
+.lintel button {
+  position: relative; border: 0; background: transparent; padding: 0 4%;
+  text-shadow: 0 1px 0 #fff0a5; color: #684023;
+  font-size: clamp(13px,min(2.1cqw,3.8cqh),42px); letter-spacing: .035em;
+}
+.lintel button + button { border-left: 1px solid #7651258c; box-shadow: inset 1px 0 #fff7b16e; }
+.lintel button[aria-current] { color: #4a190f; background: linear-gradient(90deg,transparent,#ffed9f44 50%,transparent); }
+.lintel button[aria-current]::after {
+  content: ""; position: absolute; bottom: 1%; left: 24%; right: 24%; height: 2px;
+  background: #762517; box-shadow: 0 1px #ffcd7b;
+}
+.lintel button:disabled { opacity: .8; }
+h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
+.stone { position: absolute; z-index: -1; pointer-events: none; }
+/* Keep 24px between the painted rim and the plaque, excluding transparent linen margins. */
+#wallet {
+  position: absolute; left: calc(99.8% + 24px); top: .26%;
+  display: flex; justify-content: center; align-items: center; gap: .22em;
+  min-width: 4.1em; height: 1.56em; padding: 0 .76em .06em;
+  color: #102f2f; font-size: min(1.95cqw,3.55cqh); line-height: 1;
+  text-shadow: 0 1px #f7ffde; filter: drop-shadow(0 .09em .05em #130b0ac9);
+}
+[data-basket="leather"] #wallet { left: calc(98.5% + 24px); top: 1.5%; }
+/* Fit the painted face inside the control, accounting for the transparent margins. */
+#wallet .stone { left: -2.5%; top: -20.8%; width: 105%; height: 141.6%; }
+#coins { overflow: hidden; white-space: nowrap; line-height: 1.08; }
+#coins span {
+  display: inline-block; vertical-align: top; position: relative;
+  width: .56em; height: 1.08em; text-align: center;
+}
+#coins span[data-next]::after {
+  content: attr(data-next); position: absolute; left: 0; top: 100%; width: 100%;
+}
+.coin {
+  position: relative; display: inline-block; flex: none; width: 1em; aspect-ratio: 1;
+  overflow: hidden; border-radius: 50%; box-shadow: 0 1px 2px #28150691;
+}
+/* The laurel coin occupies (1150,218)–(1622,690) in the 1882 × 836 artwork. */
+.coin img { position: absolute; top: -46.18%; left: -243.64%; width: 398.73%; height: auto; }
+#bag { position: absolute; inset: 0; pointer-events: none; }
+.basket-panel {
+  position: absolute; z-index: 2; left: 30.1%; top: 40%; translate: -50% -50%;
+  width: min(29.3cqw,59cqh); aspect-ratio: 1.11; pointer-events: auto;
+  filter: drop-shadow(0 .55cqh .4cqh #03171dc7);
+}
+.basket-linen, #leather-lining { position: absolute; width: 100%; height: 100%; inset: 0; pointer-events: none; }
+#leather-lining { display: none; }
+#shop[data-basket="leather"] .basket-panel { width: min(32.8cqw,66cqh); aspect-ratio: 1056 / 945; }
+#board { position: absolute; inset: 17.75% 13.72% 13.25%; border-radius: 6.4% / 7.8%; isolation: isolate; }
+#cells, #cargo-art { position: absolute; inset: 0; }
+#cells { display: grid; border-radius: inherit; overflow: hidden; }
+#cells .cell { position: relative; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; }
+#cells .cell:focus-visible { outline-offset: -2px; }
+#cargo-art { pointer-events: none; }
+#fallen-catch { inset: auto auto 18% 18%; width: 26%; height: 15%; }
+#shop .fallen-fish { pointer-events: auto; }
+#shop .fallen-fish span { color: #ffdd8a; }
+#floor-creel { position: absolute; left: 18.1%; bottom: 6.8%; width: min(12cqw,24cqh); aspect-ratio: 1.93; pointer-events: none; filter: drop-shadow(0 3px 2px #221319ad); }
+#floor-creel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.leather-prop, [data-basket="leather"] .wicker-prop { display: none; }
+[data-basket="leather"] .leather-prop { display: block; }
+#floor-creel .leather-top { height: 54%; top: 13%; transform-origin: 54% 13%; transform: matrix(1,0,.62,-.91,0,0); }
+.actor { position: absolute; z-index: 3; object-fit: contain; object-position: center bottom; pointer-events: none; }
+#odysseus { left: 7.7%; top: 46.5%; width: 11.3%; height: 49.5%; }
+#merchant { left: 77.8%; top: 55%; width: 16.3%; height: 41%; }
+#bag #carried-fish { z-index: 8; }
+#bag #fallen-catch { z-index: 4; }
+/* Tops of the painted planks in stoa-shelves.png: y = 289, 413 and 544 of 941. */
+#stock { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.offer {
+  position: absolute; left: 56.15%; top: 43.89%; translate: -50% -100%;
+  width: 14.55%; height: 10.8%; padding: 0; border: 0; background: none;
+  pointer-events: auto; touch-action: none; color: #351709;
+  --size: min(6.25cqw,10.6cqh); --foot: 3%;
+}
+.offer[data-kind="golden-harp"] {
+  left: 64.9%; top: 30.72%; height: 11.6%; --size: min(5.1cqw,8.35cqh); --foot: 0%;
+}
+.offer[data-kind="bait-worm"] { --size: min(6.2cqw,10cqh); }
+.offer[data-kind="bait-fly"] { left: 73.55%; --size: min(6.65cqw,10.8cqh); --foot: 5.7%; }
+.offer[data-kind="bait-lure"] { top: 57.81%; --foot: 2.1%; }
+.offer[data-kind="argos-cloak"] { left: 73.55%; top: 57.81%; --size: min(7.25cqw,11.15cqh); --foot: 10%; }
+.offer[data-kind="argos-cloak"] .display { left: 73%; }
+#stock .offer[data-action="drag"] { cursor: var(--grab-cursor); }
+#stock .offer:is([data-action="buy"],[data-action="refill"]) { cursor: var(--click-cursor); }
+.offer::before {
+  content: ""; position: absolute; left: 76%; bottom: 0; translate: -50% 50%;
+  width: var(--size); height: 9%; background: radial-gradient(ellipse,#170c0bd9,transparent 71%);
+}
+.offer .display {
+  position: absolute; bottom: 0; left: 76%; width: var(--size); height: auto;
+  translate: -50% var(--foot); pointer-events: none;
+}
+.offer .goods {
+  display: block; width: 100%; height: auto; transform-origin: 50% 90%;
+  filter: drop-shadow(0 .3cqh .25cqh #090a0ed9); transition: transform .15s,filter .15s;
+}
+.offer:enabled:is(:hover,:focus-visible) .goods {
+  transform: translateY(-3%) scale(1.05); filter: drop-shadow(0 .3cqh .3cqh #090a0e) drop-shadow(0 0 .45cqh #ffc45a91);
+}
+.offer.in-hand .goods { opacity: .28; }
+.price {
+  position: absolute; left: 6%; bottom: 0; width: 37.5%; aspect-ratio: 1.876;
+  translate: 0 7.7%; display: flex; align-items: center; justify-content: center; gap: .24em;
+  font-size: min(1.66cqw,3.05cqh); line-height: 1; text-shadow: 0 1px #fff0a5;
+  filter: drop-shadow(0 .18cqh .13cqh #1a080cda); pointer-events: none;
+}
+/* Mirror the blank part of the plaque, so the coin can move with the number. */
+.price-side {
+  position: absolute; top: 0; left: -4.2%; width: 120%; height: 100%; z-index: -1;
+  clip-path: inset(0 calc(55% - 1px) 0 0);
+  filter: saturate(.52) brightness(1.14);
+}
+.price-side:last-child { left: auto; right: -4.2%; transform: scaleX(-1); }
+.price > span, .price .coin { position: relative; top: 4%; }
+.offer.expensive .price { color: #c00b18; }
+#effects .refill {
+  position: absolute; translate: -50% -50%; height: auto;
+  filter: drop-shadow(0 0 .45cqh #ffcc6c); pointer-events: none;
+}
+.shop-note {
+  position: absolute; left: 50%; translate: -50% 0; width: max-content; pointer-events: none;
+  padding: .38em .75em; border: 1px solid #bc9159; background: #101f21f7;
+  box-shadow: 0 0 0 2px #0f1014, inset 0 0 0 2px #172f30, 0 .18em .3em #08091199;
+  color: #ffebc1; text-shadow: 0 1px #0d1010; font-size: min(.97cqw,1.78cqh);
+  line-height: 1.1; text-align: center;
+}
+#packing-warning { top: 4.5%; }
+#settlement .coin { margin-left: .24em; vertical-align: -.12em; }
+.offer .shop-note { bottom: calc(108% + .35em); display: none; }
+#shop:not(:has(#bag.carrying)) .offer:enabled:is(:hover,:focus-visible) { z-index: 1; }
+#shop:not(:has(#bag.carrying)) .offer:enabled:is(:hover,:focus-visible) .shop-note { display: block; }
+#amphora {
+  position: absolute; z-index: 2; left: 60%; bottom: 5.6%; width: min(13.6cqw,26cqh); aspect-ratio: .969;
+  padding: 0; border: 0; background: transparent; isolation: isolate;
+}
+#pot { display: block; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 .65cqh .3cqh #1c100f99) drop-shadow(0 0 calc(var(--open,0)*12px) #ffdf71); }
+.lid {
+  position: absolute; left: 20.8%; top: 0%; width: 60%; height: 19%; pointer-events: none;
+  object-fit: fill; transform-origin: 84% 21%;
+  transform: translateY(calc(-45% * var(--open,0))) rotate(calc(58deg * var(--open,0))) scaleY(calc(1 - .42*var(--open,0)));
+}
+#sale-price {
+  visibility: hidden;
+  position: absolute; top: 101%; left: 50%; translate: -50% 0; width: max-content;
+  font-size: clamp(10px,min(1.25cqw,2cqh),24px); text-shadow: var(--ink-shadow); color: #ffe6ae;
+}
+#amphora:is(:hover,:focus-visible,.quoting) #sale-price { visibility: visible; }
+#amphora:not(.quoting) #sale-price {
+  top: 38%; width: 85%; white-space: normal; line-height: 1.14; text-wrap: balance;
+  text-shadow: 0 1px 3px #160b0a,0 0 6px #160b0a; background: #261b17d9;
+  padding: .3em .16em; border-block: 1px solid #d59b55;
+}
+#amphora.quoting #sale-price {
+  display: flex; align-items: center; gap: .22em; color: #fff;
+  -webkit-text-stroke: .17em #050405; paint-order: stroke fill; text-shadow: 0 .085em .04em #000;
+}
+#amphora.ready #sale-price { color: #ffda2a; }
+#sale-price .coin { width: 1.12em; }
+#tentacles,#effects { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+#tentacles { z-index: 6; }
+#effects { z-index: 5; }
+#effects .meal,#effects .spark { position: absolute; pointer-events: none; translate: -50% -50%; }
+#effects .meal { height: auto; }
+.spark { width: 7px; height: 7px; background: #ffe58d; box-shadow: 0 0 5px #f9b344; transform: rotate(45deg); }
+.spark.coin { width: clamp(11px,1.12cqw,22px); height: auto; background: none; }
+#leave {
+  position: absolute; z-index: 3; left: 50%; bottom: 7.3%; translate: -50% 0;
+  width: 10.15em; height: 2.7em; border: 0; padding: 0 0 .09em; background: transparent;
+  font-size: min(1.46cqw,2.65cqh); line-height: 1; letter-spacing: .025em; white-space: nowrap;
+  color: #481a13; text-shadow: 0 1px #fff3ae;
+  filter: drop-shadow(0 .16em .08em #140910de);
+}
+#leave .stone { left: 0; top: -10.3%; width: 100%; height: 122%; }
+#leave:is(:hover,:focus-visible) .stone { filter: brightness(1.12); }
+#leave:active { transform: translateY(.07em); filter: drop-shadow(0 .06em .06em #140910ed); }
+.receipt button {
+  pointer-events: auto; padding: .48em .92em; border: 1px solid #b8904f; background: #1f302bdc;
+  box-shadow: inset 0 0 0 2px #182520; color: #ffebb1; font: inherit; font-size: clamp(12px,1.1cqw,22px);
+}
+#departure { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: #081719bd; }
+.receipt { padding: clamp(20px,3vw,60px); background: #172f2d; border: double 4px #b99255; text-align: center; box-shadow: 0 .5em 2em #070e12; }
+.receipt p { margin: 1em 0; }
+#shop:has(#bag.carrying), #shop:has(#bag.carrying) * { cursor: var(--grip-cursor) !important; }
+#shop:has(#bag.fresh-in-hand), #shop:has(#bag.fresh-in-hand) * { cursor: none !important; }
+@media (prefers-reduced-motion: reduce) { .offer .goods { transition: none; } }
+
+
+/* A narrow viewport can pan across the original widescreen scene. */
+@media (max-aspect-ratio: 1/1) {
+  html { overflow: auto; }
+  body { width: auto; height: auto; min-height: 100%; overflow: visible; }
+  #shop {
+    width: max(720px, 100%);
+    height: auto;
+    aspect-ratio: 16 / 9;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+}

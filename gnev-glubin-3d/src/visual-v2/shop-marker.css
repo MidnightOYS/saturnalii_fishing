@@ -1,0 +1,63 @@
+#ithaca-shop-trigger {
+  position: absolute;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 13px;
+  transform: translate(-50%, -100%);
+  border: 1px solid var(--gd-currency);
+  border-radius: 999px;
+  color: var(--gd-fg-primary);
+  background: color-mix(in srgb, var(--gd-bg-hud) 94%, transparent);
+  box-shadow: 0 3px 12px #100d0bcc, 0 0 0 2px #100d0b77;
+  font: 650 13px/1 system-ui, sans-serif;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#ithaca-shop-trigger[hidden] { display: none; }
+
+#ithaca-shop-trigger::after {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 10px;
+  height: 10px;
+  content: "";
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--gd-currency);
+  border-bottom: 1px solid var(--gd-currency);
+  background: var(--gd-bg-hud);
+}
+
+#ithaca-shop-trigger:hover { background: var(--gd-bg-raised); }
+#ithaca-shop-trigger:active { background: var(--gd-action-pressed); }
+#ithaca-shop-trigger:focus-visible {
+  outline: 3px solid var(--gd-focus-outer);
+  outline-offset: 3px;
+}
+#ithaca-shop-trigger .shop-marker__label::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 2px;
+  content: "";
+  border: 2px solid var(--gd-currency);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+}
+#ithaca-shop-trigger .shop-marker__arrow {
+  display: inline;
+  flex: 0 0 15px;
+  color: var(--gd-currency);
+  font-size: 15px;
+  text-align: center;
+  visibility: hidden;
+}
+#ithaca-shop-trigger[data-pinned="true"] { transform: translate(-50%, -50%); }
+#ithaca-shop-trigger[data-pinned="true"]::after { display: none; }
+#ithaca-shop-trigger[data-pinned="true"] .shop-marker__arrow { visibility: visible; }

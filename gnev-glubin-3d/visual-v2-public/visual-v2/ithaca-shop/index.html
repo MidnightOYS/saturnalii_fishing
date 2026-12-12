@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#103633">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src data:; base-uri 'none'; form-action 'none'">
+  <title>Итака — Магазин</title>
+  <link rel="icon" href="assets/cursor-arrow.png">
+  <link rel="stylesheet" href="assets/caesar-dressing-cyrillic.css">
+  <link rel="stylesheet" href="shop.css">
+  <script defer src="basket-masks.js"></script>
+  <script defer src="trade.js"></script>
+  <script defer src="shop.js"></script>
+</head>
+<body>
+<main id="shop" data-basket="wicker" aria-label="Лавка у причала">
+  <img id="scene-art" src="assets/stoa-shelves.webp" alt="" draggable="false">
+  <nav class="lintel" aria-label="Разделы лавки">
+    <button type="button" aria-current="page">Магазин</button>
+    <button type="button" disabled title="Раздел появится позже">Улучшения</button>
+    <button type="button" disabled title="Раздел появится позже">Лудоген</button>
+  </nav>
+
+  <img id="odysseus" class="actor" src="assets/odysseus.webp" alt="Одиссей" draggable="false">
+  <img id="merchant" class="actor" src="assets/merchant.webp" alt="Торговец" draggable="false">
+  <div id="floor-creel" aria-hidden="true">
+    <img class="wicker-prop" src="assets/wicker-creel.webp" alt="">
+    <img class="leather-prop leather-base" src="assets/leather-creel.webp" alt="">
+    <img class="leather-prop leather-top" src="assets/leather-lid.webp" alt="">
+  </div>
+
+  <section id="bag" aria-label="Рыбацкая корзина" tabindex="-1">
+    <div class="basket-panel">
+      <img class="basket-linen" src="assets/basket-linen.webp" alt="">
+      <img id="leather-lining" src="assets/leather-lining.webp" alt="">
+      <div id="board"><div id="cells" role="group" aria-label="Клетки корзины"></div><div id="cargo-art" aria-hidden="true"></div></div>
+      <div id="wallet">
+        <img class="stone" src="assets/wallet-stone.webp" alt="" draggable="false">
+        <i class="coin" aria-hidden="true"><img src="assets/coin-plaque.webp" alt="" draggable="false"></i>
+        <output id="coins" aria-label="Баланс в драхмах" aria-live="off">24</output>
+      </div>
+      <output id="packing-warning" class="shop-note" aria-live="polite" hidden></output>
+    </div>
+    <div id="fallen-catch" role="group" aria-label="Предметы под корзиной"></div>
+    <div id="carried-fish" aria-hidden="true" hidden></div>
+    <p id="discard-cue" hidden></p>
+  </section>
+
+  <section id="stock" aria-label="Товары на полках"></section>
+  <button type="button" id="amphora" aria-label="Амфора торговца — продать рыбу или одну единицу наживки">
+    <img id="pot" src="assets/amphora.webp" alt="">
+    <img class="lid" src="assets/amphora-lid.webp" alt="">
+    <span id="sale-price">Сбрасывайте сюда предметы для продажи</span>
+  </button>
+  <canvas id="tentacles" aria-hidden="true"></canvas>
+  <div id="effects" aria-hidden="true"></div>
+  <button type="button" id="leave" data-leave-shop>
+    <img class="stone" src="assets/departure-stone.webp" alt="" draggable="false">
+    Покинуть лавку
+  </button>
+  <section id="departure" aria-labelledby="departure-title" hidden>
+    <div class="receipt"><h2 id="departure-title">Лавка у причала</h2><p id="settlement"></p><button id="return" type="button">Вернуться в лавку</button></div>
+  </section>
+
+  <div hidden>
+    <img id="catch-atlas" src="assets/catch-atlas.webp" alt="">
+    <img id="bait-worm" src="assets/bait-worm.webp" alt="">
+    <img id="bait-fly" src="assets/bait-fly.webp" alt="">
+    <img id="bait-lure" src="assets/bait-lure.webp" alt="">
+    <img id="golden-harp" src="assets/golden-harp.webp" alt="">
+    <img id="argos-cloak" src="assets/argos-cloak.webp" alt="">
+    <audio id="sfx-fish-hover" src="assets/fish-hover.wav"></audio>
+    <audio id="sfx-fish-take" src="assets/fish-take.wav"></audio>
+    <audio id="sfx-fish-turn" src="assets/fish-turn.wav"></audio>
+    <audio id="sfx-fish-place" src="assets/fish-place.wav"></audio>
+    <audio id="sfx-fish-eject" src="assets/fish-eject.wav"></audio>
+    <audio id="sfx-shop-hover" src="assets/shop-hover.wav" preload="auto"></audio>
+    <audio id="sfx-shop-buy" src="assets/shop-buy.wav" preload="auto"></audio>
+    <audio id="sfx-shop-sell" src="assets/shop-sell.wav" preload="auto"></audio>
+    <audio id="sfx-shop-credit" src="assets/shop-credit.wav" preload="auto"></audio>
+  </div>
+</main>
+</body>
+</html>

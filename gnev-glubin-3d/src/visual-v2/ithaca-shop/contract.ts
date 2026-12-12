@@ -1,0 +1,54 @@
+export type ShopState = {
+  version: 1;
+  basket: 'wicker' | 'leather';
+  coins: number;
+  instrument: 'wooden-harp' | 'golden-harp';
+  activeBait: 'bait-worm' | 'bait-fly' | 'bait-lure';
+  nextId: number;
+  moonSecured: boolean;
+  ownsCloak: boolean;
+  items: ShopItem[];
+};
+
+type ShopItem = {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  turns: number;
+  count: number;
+};
+
+export type ShopCommand =
+  | { type: 'open'; state?: ShopState }
+  | { type: 'request-close' };
+
+function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+export function readShopState(value: unknown): ShopState | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { version, basket, coins, instrument, activeBait, nextId, moonSecured, ownsCloak, items } =
+    value as Partial<Record<keyof ShopState, unknown>>;
+  if (version !== 1 || (basket !== 'wicker' && basket !== 'leather') || !isInteger(coins, 0)
+    || (instrument !== 'wooden-harp' && instrument !== 'golden-harp')
+    || (activeBait !== 'bait-worm' && activeBait !== 'bait-fly' && activeBait !== 'bait-lure')
+    || !isInteger(nextId, 0) || !Array.isArray(items)) return;
+
+  const cells = basket === 'leather' ? 6 : 5;
+  if (items.length > cells * cells) return;
+  const ids = new Set<number>();
+  const inventory: ShopItem[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') return;
+    const { id, kind, x, y, turns, count } = item as Partial<Record<keyof ShopItem, unknown>>;
+    if (!isInteger(id, 1, nextId) || ids.has(id) || typeof kind !== 'string' || !/^[a-z-]{1,32}$/.test(kind)
+      || !isInteger(x, 0, cells - 1) || !isInteger(y, 0, cells - 1)
+      || !isInteger(turns, 0, 3) || !isInteger(count, 1)) return;
+    ids.add(id);
+    inventory.push({ id, kind, x, y, turns, count });
+  }
+  return { version, basket, coins, instrument, activeBait, nextId, moonSecured: moonSecured === true,
+    ownsCloak: ownsCloak === true, items: inventory };
+}
