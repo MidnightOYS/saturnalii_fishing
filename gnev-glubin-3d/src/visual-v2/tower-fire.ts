@@ -2,15 +2,18 @@ import { Mesh, PlaneGeometry, ShaderMaterial } from 'three';
 import { phases, type Phase, type PhaseBlend } from './day-cycle';
 import { applyPhaseArt, phaseArtUniforms, pictureTexture, type PhaseTextures } from './phase-art';
 
-const frameCount = 4;
-const framesPerSecond = 8;
+const atlasColumns = 12;
+const atlasRows = 8;
+const frameCount = atlasColumns * atlasRows;
+const framesPerSecond = 24;
+const framePixels = { width: 168, height: 165 };
 const sourcePixelsPerUnit = 3.75;
 const source = { x: 3696, y: 1090, width: 224, height: 220 };
 
 export function createTowerFire(images: Record<Phase, HTMLImageElement>, mapHeight: number) {
   for (const phase of phases) {
     const { width, height } = images[phase];
-    if (width !== source.width * frameCount || height !== source.height) {
+    if (width !== framePixels.width * atlasColumns || height !== framePixels.height * atlasRows) {
       throw new Error(`Спрайт огня башни ${phase}: неверный размер ${width}×${height}`);
     }
   }
@@ -38,11 +41,13 @@ export function createTowerFire(images: Record<Phase, HTMLImageElement>, mapHeig
       uniform float u_artMix;
       uniform float u_frame;
       const float frameCount = ${frameCount}.0;
-      const vec2 edge = 0.5 / vec2(${source.width}.0, ${source.height}.0);
+      const vec2 atlasGrid = vec2(${atlasColumns}.0, ${atlasRows}.0);
+      const vec2 edge = 0.5 / vec2(${framePixels.width}.0, ${framePixels.height}.0);
 
       vec4 frameAt(sampler2D atlas, float index) {
-        vec2 uv = clamp(v_uv, edge, 1.0 - edge);
-        uv.x = (index + uv.x) / frameCount;
+        // The sheet is packed from the top left. Texture UVs start at the bottom left.
+        vec2 cell = vec2(mod(index, atlasGrid.x), atlasGrid.y - 1.0 - floor(index / atlasGrid.x));
+        vec2 uv = (cell + clamp(v_uv, edge, 1.0 - edge)) / atlasGrid;
         vec4 color = texture2D(atlas, uv);
         return vec4(color.rgb * color.a, color.a);
       }
