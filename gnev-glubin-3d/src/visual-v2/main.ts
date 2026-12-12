@@ -32,6 +32,8 @@ import './shop-marker.css';
 import { studioIcon } from './studio-icons';
 import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
+import { mountAcousticFishingSettings } from './fishing/settings';
+import { mountHarborFishing } from './fishing/harbor';
 import { createStorm, stormWeight } from './storm';
 import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
@@ -261,6 +263,7 @@ const intro = mountIntro(ASSET_ROOT, viewport, reducedMotion);
 const status = element<HTMLParagraphElement>('status');
 const settings = element<HTMLFormElement>('settings');
 const settingsToggle = element<HTMLButtonElement>('settings-toggle');
+let fishing: ReturnType<typeof mountHarborFishing> | undefined;
 const waterSelect = element<HTMLSelectElement>('water');
 const foamInput = element<HTMLInputElement>('foam');
 const speedInput = element<HTMLInputElement>('speed');
@@ -297,16 +300,19 @@ function showSettings(show: boolean, focusTab = false) {
   settings.hidden = !show;
   settingsToggle.setAttribute('aria-expanded', String(show));
   if (show && focusTab) settings.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-  if (!show) settingsToggle.focus({ preventScroll: true });
+  if (!show) {
+    settingsToggle.focus({ preventScroll: true });
+  }
 }
 settings.addEventListener('click', event => { if ((event.target as Element).closest('[data-studio-close]')) showSettings(false); });
 editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
 settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
 window.addEventListener('keydown', event => {
-  if (intro.active) return;
+  if (intro.active || fishing?.open) return;
   if (event.code === 'Escape' && !settings.hidden) showSettings(false);
   if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
-      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) {
+      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement) &&
+      !(event.target instanceof HTMLTextAreaElement)) {
     showSettings(settings.hidden, true);
   }
 });
@@ -684,7 +690,7 @@ async function start() {
   const keys = new Set<string>();
   window.addEventListener('keydown', event => {
     if (intro.active) return;
-    if (shopHost?.open && directions[event.code]) {
+    if ((shopHost?.open || fishing?.open) && directions[event.code]) {
       event.preventDefault();
       keys.delete(event.code);
       return;
@@ -825,6 +831,7 @@ async function start() {
   let rejected: Point | undefined;
   let rejectedAt = 0;
   function steer(pointOnScreen: Point) {
+    if (fishing?.open) return;
     const point = mapView.worldPoint(pointOnScreen);
     rejected = navigation.steerTo(point) ? undefined : point;
     rejectedAt = performance.now();
@@ -873,14 +880,30 @@ async function start() {
 
   const shopTrigger = element<HTMLButtonElement>('ithaca-shop-trigger');
   const shopArrow = shopTrigger.querySelector<HTMLElement>('.shop-marker__arrow');
-  const clearShopEntryInput = () => {
+  const clearSceneInput = () => {
     keys.clear();
     touchPointers.clear();
     touchStart = undefined;
     touchDidPinch = false;
     touchMoved = false;
   };
-  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, clearShopEntryInput);
+  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, clearSceneInput);
+  const harborFishing = mountHarborFishing({
+    host: element('harbor-fishing'),
+    assetRoot: ASSET_ROOT,
+    width: WIDTH,
+    height: HEIGHT,
+    settings: acousticFishingSettings,
+    onBegin(practice) {
+      if (practice && !settings.hidden) showSettings(false);
+      clearSceneInput();
+      navigation.stop();
+      boatMotion.reset();
+    },
+  });
+  fishing = harborFishing;
+  let liveFishingSpots = acousticFishingSettings.value.liveSpots;
+  if (liveFishingSpots) water.setFishingSpots(harborFishing.spots, WIDTH, HEIGHT);
   shopTrigger.hidden = false;
   const shopMarkerWidth = shopTrigger.offsetWidth;
   const shopMarkerHeight = shopTrigger.offsetHeight;
@@ -978,6 +1001,10 @@ async function start() {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const dt = Math.min(.05, elapsed);
     lastTime = now;
+    if (harborFishing.open) {
+      requestAnimationFrame(frame);
+      return;
+    }
     if (ease.enabled && !reducedMotion.matches && ease.delay > 0 && Math.abs(mapView.zoomLevel - zoomGoal) > .0005) {
       const current = mapView.zoomLevel;
       const next = stepCameraZoom(current, zoomGoal, elapsed, ease, cloudPanel.value.crownHideZoom);
@@ -1002,16 +1029,17 @@ async function start() {
     effectiveShadows.strength *= shadowFactors[blend.from] +
       (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
     const shopIsOpen = shopHost?.open ?? false;
-    if (shopIsOpen !== wasShopOpen) clearShopEntryInput();
+    if (shopIsOpen !== wasShopOpen) clearSceneInput();
     wasShopOpen = shopIsOpen;
     const direction = { x: 0, y: 0 };
-    if (!shopIsOpen) {
+    const boatControlsAvailable = !shopIsOpen && !harborFishing.open;
+    if (boatControlsAvailable) {
       for (const key of keys) {
         direction.x += directions[key].x;
         direction.y += directions[key].y;
       }
     }
-    if (!shopIsOpen) {
+    if (boatControlsAvailable) {
       boatMotion.update(navigation, dt, BOAT_SPEED * speedInput.valueAsNumber / 100, boatInertia,
         direction.x || direction.y ? direction : undefined);
     }
@@ -1019,6 +1047,12 @@ async function start() {
     const { x, y } = navigation.position;
     mapView.centerOn(navigation.position);
     updateShopMarker();
+    harborFishing.update(navigation.position, blend.from,
+      intro.active || shopIsOpen || !settings.hidden || !editorPanel.hidden);
+    if (liveFishingSpots !== acousticFishingSettings.value.liveSpots) {
+      liveFishingSpots = acousticFishingSettings.value.liveSpots;
+      water.setFishingSpots(liveFishingSpots ? harborFishing.spots : [], WIDTH, HEIGHT);
+    }
     const dx = x - previousWakePosition.x;
     const dy = y - previousWakePosition.y;
     previousWakePosition = { x, y };
@@ -1115,6 +1149,16 @@ async function start() {
 }
 
 const stormPanel = mountStormPanel(settings);
+const acousticFishingSettings = mountAcousticFishingSettings(element('acoustic-fishing-settings'), {
+  preview: track => fishing?.preview(track) ?? false,
+  practice: track => fishing?.practice(track) ?? false,
+  basket: () => fishing?.inventory?.getState().basket,
+  chooseBasket: basket => fishing?.inventory?.chooseBasket(basket) ?? false,
+  bait: () => fishing?.inventory?.getState().activeBait,
+  equipBait: bait => fishing?.inventory?.equipBait(bait) ?? false,
+  fishName: kind => fishing?.inventory?.fish(kind)?.name,
+  fillBasket: () => fishing?.inventory?.fillBasket() ?? false,
+});
 initStudioSettings(settings);
 const settingsFile = mountSettingsFile(settings);
 function reportStartupError(error: unknown) {

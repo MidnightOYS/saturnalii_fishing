@@ -18,6 +18,10 @@
         <span class="shop-marker__label">Лавка</span>
         <span class="shop-marker__arrow" aria-hidden="true"></span>
       </button>
+      <div id="harbor-fishing" hidden>
+        <button id="fishing-cast" type="button" aria-haspopup="dialog" aria-keyshortcuts="Space" aria-describedby="fishing-cast-hint">Закинуть удочку <kbd>Пробел</kbd></button>
+        <p id="fishing-cast-hint" role="status" hidden></p>
+      </div>
       <p id="status" role="status" tabindex="-1" hidden></p>
     </div>
 
@@ -29,6 +33,7 @@
 
     <form id="settings" aria-label="Настройки гавани" hidden>
       <div id="cloud-settings"></div>
+      <section id="acoustic-fishing-settings" aria-label="Рыбалка"></section>
       <section id="fish-settings" aria-label="Рыбные места">
         <section class="ss-group">
           <h3 class="ss-subhead">Режим</h3>

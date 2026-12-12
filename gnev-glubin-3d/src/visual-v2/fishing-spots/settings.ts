@@ -84,8 +84,8 @@ export function mountFishingSpotSettings(host: HTMLElement) {
       section.hidden = !state.enabled || (section.dataset.fishWhen !== 'on' && section.dataset.fishWhen !== state.mode);
     }
     const message = !state.enabled ? 'Свечение выключено. Настройки обоих режимов сохранены.'
-      : state.testSpots ? 'На карте две тестовые зоны: обычная в правом проливе и особая у затопленного корабля слева. Игровые места заменяют тестовые.'
-      : 'Тестовые зоны скрыты. Включите их, чтобы увидеть эффект, пока в гавани нет игровых рыбных мест.';
+      : state.testSpots ? 'Когда игровые места отключены, эффект остаётся виден в двух тестовых зонах.'
+      : 'Обычное место находится в правом проливе, особое — у затопленного корабля слева.';
     if (hint.textContent !== message) hint.textContent = message;
     for (const key of rangeKeys) outputs[key].value = state[key] + '%';
   }

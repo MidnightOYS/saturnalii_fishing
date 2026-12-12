@@ -10,7 +10,7 @@ export type ShopState = {
   items: ShopItem[];
 };
 
-type ShopItem = {
+export type ShopItem = {
   id: number;
   kind: string;
   x: number;

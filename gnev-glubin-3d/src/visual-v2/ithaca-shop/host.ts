@@ -1,7 +1,6 @@
-import { readShopState, type ShopCommand } from './contract';
+import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
+import type { ShopCommand } from './contract';
 import './host.css';
-
-const saveKey = 'gd.visual-v2.ithaca-shop.v1';
 
 export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEnter: () => void) {
   const shopUrl = new URL('ithaca-shop/index.html', assetRoot);
@@ -32,27 +31,15 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   const retry = loading.querySelector('button')!;
   const saveStatus = dialog.querySelector<HTMLElement>('.ithaca-shop-save-status')!;
 
-  let state = readSavedShop();
   let frame: HTMLIFrameElement | undefined;
   let port: MessagePort | undefined;
   let loadTimer: number | undefined;
   let closeTimer: number | undefined;
 
-  function readSavedShop() {
-    try { return readShopState(JSON.parse(localStorage.getItem(saveKey) ?? 'null')); }
-    catch { return undefined; }
-  }
-
   function save(raw: unknown) {
-    const next = readShopState(raw);
-    if (!next) return;
-    const serialized = JSON.stringify(next);
-    if (JSON.stringify(state) === serialized) return;
-    state = next;
-    try {
-      localStorage.setItem(saveKey, serialized);
-      saveStatus.textContent = '';
-    } catch {
+    const result = writeIthacaSave(raw);
+    if (result === 'saved') saveStatus.textContent = '';
+    else if (result === 'memory') {
       saveStatus.textContent = 'Прогресс лавки сохранится до закрытия страницы.';
     }
   }
@@ -77,7 +64,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     frame.style.removeProperty('visibility');
     frame.focus();
     syncViewport();
-    send({ type: 'open', state });
+    send({ type: 'open', state: readIthacaSave() });
   }
 
   function loadShop() {

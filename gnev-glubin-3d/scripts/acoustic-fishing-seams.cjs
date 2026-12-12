@@ -1,0 +1,143 @@
+'use strict';
+
+/** Injects the host bridge into the original acoustic page's private control closure. */
+module.exports = function patchScene(edit) {
+  if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
+
+  edit(
+    '  if (acoustic) {\n    window.IthacaLocation = {',
+    `  if (acoustic) {
+    let importedOwnsCloak = false;
+    function snapshotForHost() {
+      try {
+        const state = IthacaTrade.snapshot(run);
+        const activeBait = state.activeBait || run.activeBait || "bait-worm";
+        return {...state, activeBait, ownsCloak: importedOwnsCloak};
+      } catch { return null; }
+    }
+    window.IthacaLocation = {`
+  );
+
+  edit(
+    '        sync();\n      }\n    };\n  }\n  for (const button of skyButtons)',
+    `        importedOwnsCloak = state?.ownsCloak === true;
+        sync();
+      },
+      status() {
+        const end = byId("night-end"), basketDialog = byId("bag");
+        return {
+          phase: run.phase,
+          finished: !!run.finished || !!bow.over,
+          bag: !!run.bag,
+          basketVisible: !!basketDialog && !basketDialog.hidden,
+          endVisible: !!end && !end.hidden,
+          firstPerson: !!run.firstPerson,
+          bowEquipped: !!bow.equipped,
+          gameMouse: viewport.classList.contains("game-mouse"),
+          inventoryVersion: run.inventoryVersion,
+          caught: run.caught,
+          repelled: run.repelled,
+          currentFish: run.pending?.kind ?? run.fish ?? null,
+          chartId: run.rhythmFight?.chart?.id ?? null,
+          state: snapshotForHost()
+        };
+      },
+      open(payload = {}) {
+        if (!payload || typeof payload !== "object") return {ok:false, reason:"Некорректная команда."};
+        if (run.phase !== "idle" || run.bag || bow.equipped || blocked()) {
+          return {ok:false, reason:"Сначала завершите текущую рыбалку и закройте корзину."};
+        }
+        const settings = payload.settings && typeof payload.settings === "object" ? payload.settings : {};
+        window.GDFishingScene = window.GDFishingScene || {};
+        window.GDFishingScene.settings = settings;
+        if (typeof IthacaAcoustic.configure === "function") IthacaAcoustic.configure(settings);
+        if (payload.state) {
+          try {
+            importedOwnsCloak = payload.state.ownsCloak === true;
+            IthacaLocation.importState(payload.state);
+          } catch (error) {
+            return {ok:false, reason:error instanceof Error ? error.message : "Не удалось загрузить корзину."};
+          }
+        }
+        const requestedPhase = payload.phase || settings.phase;
+        if (["day", "evening", "night"].includes(requestedPhase)) {
+          bow.setPhase(requestedPhase, true);
+          playSounds();
+        }
+        const intent = payload.intent || payload.mode || "cast";
+        const trackId = payload.track || payload.chartId || settings.track || "";
+        let trackIndex = -1;
+        if (trackId) {
+          trackIndex = run.rhythmCharts.findIndex(chart => chart.id === trackId);
+          if (trackIndex < 0) return {ok:false, reason:"Партитура не найдена."};
+        } else if (intent !== "cast") {
+          trackIndex = Math.max(0, run.rhythmCharts.findIndex(chart => chart.id === "axel-f"));
+        }
+        if (trackIndex >= 0) {
+          if (!run.chooseRhythmFish(trackIndex)) return {ok:false, reason:"Не удалось выбрать партитуру."};
+        } else {
+          run.chooseRhythmFish(-1);
+        }
+        if (intent === "preview") {
+          const chart = run.rhythmCharts[trackIndex >= 0 ? trackIndex : run.rhythmIndex];
+          const previewButton = soundPanel?.querySelector("[data-listen]");
+          if (previewButton && !previewButton.disabled) previewButton.click();
+          else {
+            void music.unlock().then(() => {
+              if (!music.ctx || music.ctx.state !== "running") return;
+              music.stop();
+              const start = music.ctx.currentTime + .06;
+              const lead = chart.beats?.[0] ?? 2.45;
+              for (const note of chart.notes) music.pluck(chart, note.lane, start + note.time - lead);
+            });
+          }
+          sync();
+          return {ok:true, intent, state:snapshotForHost()};
+        }
+        if (intent === "practice") {
+          if (run.phase !== "idle" || run.bag || bow.equipped || blocked()) {
+            return {ok:false, reason:"Тренировка сейчас недоступна."};
+          }
+          void music.unlock();
+          run.landing = [960, 525];
+          run.startRhythm();
+          if (run.rhythmFight) run.rhythmFight.practice = true;
+          sync();
+          stage.focus({preventScroll:true});
+          return {ok:true, intent, state:snapshotForHost()};
+        }
+        if (intent !== "cast") return {ok:false, reason:"Неизвестный режим рыбалки."};
+        if (run.outOfBait) return {ok:false, reason:"Нет наживки."};
+        act();
+        return {ok:run.phase === "cast", intent, state:snapshotForHost(), phase:run.phase};
+      },
+      requestClose() {
+        if (run.finished || bow.over) {
+          const state = snapshotForHost();
+          return state ? {ok:true, state, phase:run.phase, finished:true} : {ok:false, reason:"Не удалось сохранить корзину."};
+        }
+        if (run.bag) {
+          run.toggleBag();
+          sync();
+        }
+        if (run.bag || run.phase === "catch") {
+          return {ok:false, reason:"Сначала разместите или отпустите новый улов."};
+        }
+        if (bow.equipped) toggleBow();
+        else if (run.firstPerson) leaveFirstPerson();
+        else if (run.phase !== "idle") {
+          run.escape("");
+          sync();
+        }
+        const state = snapshotForHost();
+        if (!state) return {ok:false, reason:"Корзина ещё не готова к сохранению."};
+        return {ok:true, state, phase:run.phase, finished:false};
+      }
+    };
+  }
+  for (const button of skyButtons)`
+  );
+
+  edit('byId("night-again").addEventListener("click", () => location.reload());',
+    'byId("night-again").addEventListener("click", () => { if (window.GDFishingScene?.leave) window.GDFishingScene.leave(); else location.reload(); });');
+};

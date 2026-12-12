@@ -1,14 +1,7 @@
 import { Vector2, Vector3, Vector4 } from 'three';
 import type { FishingSpotSettings } from './settings';
-
-export interface FishingSpot {
-  /** Visual V2 logical map coordinates with the origin at top left. */
-  x: number;
-  y: number;
-  /** Horizontal radius in the same logical map pixels. */
-  radius: number;
-  special?: boolean;
-}
+import { harborFishingSpots, type FishingSpot } from './locations';
+export type { FishingSpot } from './locations';
 
 const maxSpots = 8;
 const TAU = Math.PI * 2;
@@ -34,7 +27,9 @@ export function createFishingSpotLayer() {
     u_fishLocations: { value: Array.from({ length: maxSpots }, () => new Vector4()) },
     u_fishDarkness: { value: 0 },
   };
-  const previews = [new Vector4(.655, .658, .097, 0), new Vector4(.228, .542, .073, 1)];
+  const previews = harborFishingSpots(1, 1).map(spot =>
+    new Vector4(spot.x, spot.y, spot.radius, Number(spot.special)),
+  );
   let live: Vector4[] = [];
   let previousState: FishingSpotSettings | undefined;
   let previousLocations: Vector4[] | undefined;

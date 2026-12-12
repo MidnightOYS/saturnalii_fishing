@@ -295,7 +295,10 @@ export function initStudioSettings(form: HTMLFormElement) {
   });
   let otherIndex = keep.length;
   function preserveRoot(node:HTMLElement) {
-    if(node.id==='fish-settings'){
+    if(node.id==='acoustic-fishing-settings'){
+      tab('acoustic-fishing','Рыбалка').append(node);
+      decoratePluginControls(node);
+    } else if(node.id==='fish-settings'){
       tab('fishing-spots','Рыбные места').append(node);
       decoratePluginControls(node);
     } else if(node.id==='cloud-settings'){

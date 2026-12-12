@@ -1,0 +1,189 @@
+(() => {
+  'use strict';
+
+  if (window.parent === window) return;
+
+  let api = null;
+  let port = null;
+  let readySent = false;
+  let isOpen = false;
+  let lastSnapshot = '';
+
+  function send(message) {
+    try {
+      if (port) port.postMessage(message);
+      else window.parent.postMessage(message, '*');
+    } catch { /* The host may have navigated while the fishing scene was open. */ }
+  }
+
+  function status() {
+    try { return api?.status?.() ?? null; } catch { return null; }
+  }
+
+  function emitStatus(force = false) {
+    const current = status();
+    if (!current) return;
+    const message = {
+      type: 'state',
+      state: current.state ?? null,
+      phase: current.phase ?? null,
+      finished: !!current.finished,
+      bag: !!current.bag,
+      currentFish: current.currentFish ?? null,
+      chartId: current.chartId ?? null,
+      caught: current.caught ?? 0,
+      repelled: current.repelled ?? 0,
+    };
+    const fingerprint = JSON.stringify(message);
+    if (force || fingerprint !== lastSnapshot) {
+      lastSnapshot = fingerprint;
+      send(message);
+    }
+  }
+
+  function ensureApi() {
+    if (api || !window.IthacaLocation || typeof window.IthacaLocation.open !== 'function' ||
+        typeof window.IthacaLocation.status !== 'function') return !!api;
+    api = window.IthacaLocation;
+    if (!readySent) {
+      readySent = true;
+      send({ type: 'gd:acoustic-fishing:ready' });
+      emitStatus(true);
+      window.setInterval(() => { if (isOpen) emitStatus(); }, 180);
+    }
+    return true;
+  }
+
+  function normalizeOpen(data) {
+    return {
+      state: data.state,
+      settings: data.settings,
+      phase: data.phase,
+      intent: data.intent ?? data.mode ?? 'cast',
+      track: data.track ?? data.chartId ?? '',
+      chartId: data.chartId,
+    };
+  }
+
+  function handleOpen(data) {
+    if (isOpen) return;
+    if (!ensureApi()) {
+      send({ type: 'open-blocked', reason: 'Лодочная сцена ещё не готова.' });
+      return;
+    }
+    const payload = normalizeOpen(data);
+    if (payload.settings && typeof payload.settings === 'object') {
+      window.GDFishingScene = window.GDFishingScene || {};
+      window.GDFishingScene.settings = payload.settings;
+    }
+    let result;
+    try { result = api.open(payload); }
+    catch (error) {
+      send({ type: 'open-blocked', reason: error instanceof Error ? error.message : 'Не удалось открыть рыбалку.' });
+      return;
+    }
+    Promise.resolve(result).then(value => {
+      if (value === false || value?.ok === false) {
+        send({ type: 'open-blocked', reason: value?.reason ?? 'Рыбалка сейчас недоступна.' });
+        return;
+      }
+      isOpen = true;
+      emitStatus(true);
+    }).catch(error => send({ type: 'open-blocked', reason: error instanceof Error ? error.message : 'Не удалось открыть рыбалку.' }));
+  }
+
+  function handleClose() {
+    if (!ensureApi()) {
+      send({ type: 'close-blocked', reason: 'Лодочная сцена ещё не готова.' });
+      return;
+    }
+    let result;
+    try { result = api.requestClose?.(); }
+    catch (error) {
+      send({ type: 'close-blocked', reason: error instanceof Error ? error.message : 'Не удалось сохранить улов.' });
+      return;
+    }
+    Promise.resolve(result).then(value => {
+      if (value === false || value?.ok === false || !value) {
+        send({ type: 'close-blocked', reason: value?.reason ?? 'Сначала завершите укладку улова.' });
+        emitStatus(true);
+        return;
+      }
+      isOpen = false;
+      const finalState = value.state ?? status()?.state ?? null;
+      send({ type: 'closed', state: finalState, phase: value.phase ?? null, finished: !!value.finished });
+      emitStatus(true);
+    }).catch(error => send({ type: 'close-blocked', reason: error instanceof Error ? error.message : 'Не удалось сохранить улов.' }));
+  }
+
+  window.GDFishingScene = { leave: handleClose };
+
+  function receive(data) {
+    if (!data || typeof data !== 'object') return;
+    const type = data.type;
+    if (type === 'gd:acoustic-fishing:connect') {
+      const nextPort = data.port ?? null;
+      if (nextPort && typeof nextPort.postMessage === 'function') {
+        port = nextPort;
+        port.onmessage = event => receive(event.data);
+        port.start?.();
+        send({ type: 'connected' });
+      }
+      return;
+    }
+    if (type === 'gd:acoustic-fishing:open' || type === 'open' || type === 'gd:acoustic-fishing:connect-open') {
+      handleOpen(data);
+      return;
+    }
+    if (type === 'gd:acoustic-fishing:request-close' || type === 'request-close') {
+      handleClose();
+    }
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent) return;
+    if (event.ports?.[0] && event.data?.type === 'gd:acoustic-fishing:connect') {
+      port = event.ports[0];
+      port.onmessage = message => receive(message.data);
+      port.start?.();
+      send({ type: 'connected' });
+      return;
+    }
+    receive(event.data);
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.code !== 'Escape' || event.defaultPrevented) return;
+    const current = status();
+    if (!isOpen || !current) return;
+
+    const study = document.querySelector('#rhythm-test[open]');
+    if (study && study.contains(event.target)) {
+      study.open = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (current.bag || current.basketVisible || current.bowEquipped || current.firstPerson || current.gameMouse || document.pointerLockElement) return;
+    if (current.endVisible && !current.finished) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    handleClose();
+  }, true);
+
+  function waitForApi() {
+    if (ensureApi()) return;
+    let attempts = 0;
+    const poll = window.setInterval(() => {
+      attempts++;
+      if (ensureApi() || attempts >= 600) {
+        window.clearInterval(poll);
+        if (!readySent) send({ type: 'open-blocked', reason: 'Лодочная сцена не запустилась.' });
+      }
+    }, 50);
+  }
+
+  if (document.readyState === 'complete') waitForApi();
+  else window.addEventListener('load', waitForApi, { once: true });
+})();

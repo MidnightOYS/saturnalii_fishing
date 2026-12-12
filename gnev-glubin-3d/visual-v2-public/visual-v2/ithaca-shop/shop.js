@@ -157,7 +157,7 @@ class AcousticBasketView {
         pen.drawImage(byId(fish.imageId),0,0,w,h);
       } else {
         // Fish measurements refer to the unscaled source atlas.
-        const scaleX = this.atlas.naturalWidth/5101, scaleY = this.atlas.naturalHeight/4585;
+        const scaleX = this.atlas.naturalWidth/catchAtlas.w, scaleY = this.atlas.naturalHeight/catchAtlas.h;
         pen.drawImage(this.atlas,x*scaleX,y*scaleY,w*scaleX,h*scaleY,0,0,w,h);
       }
       this.sprites.set(item,sprite);

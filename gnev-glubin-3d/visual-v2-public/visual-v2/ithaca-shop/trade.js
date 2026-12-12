@@ -70,6 +70,7 @@ const IthacaCatches = [
 ];
 
 const catchCell = {w: 93.8, h: 80.4};
+const catchAtlas = {w: 5101, h: 4585};
 
 // Rectangular cells require separate centers for 0° and 90°, but only one scale per fish.
 // The opposite poses are half-turns about the center of the same footprint.
@@ -110,7 +111,7 @@ const IthacaTrade = (() => {
   function snapshot(run) {
     if (run.pending || run.fallen.length || run.held) throw Error("Сначала завершите укладку улова.");
     return {version:1, basket:run.basket, coins:run.coins, instrument:run.instrument,
-      activeBait:run.availableBait, nextId:run.nextId, moonSecured:!!run.moonSecured, ownsCloak:run.ownsCloak,
+      activeBait:run.availableBait ?? run.activeBait ?? "bait-worm", nextId:run.nextId, moonSecured:!!run.moonSecured, ownsCloak:run.ownsCloak,
       items:run.items.map(({id,kind,x,y,turns,count}) => ({id,kind,x,y,turns,count}))};
   }
 
@@ -378,3 +379,106 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     return {count,coins};
   }
 }
+
+function chooseFishingBasket(run, basket) {
+  if (basket === run.basket) return true;
+  if (basket === "leather") {
+    run.basket = basket;
+    return true;
+  }
+  if (basket !== "wicker") return false;
+  const size = 5;
+  let occupied = 0;
+  let cellCount = 0;
+  const displaced = [];
+  for (const item of run.items) {
+    const shape = shapeOf(item.kind, item.turns);
+    cellCount += shape.length;
+    if (cellCount > size * size) return false;
+    const lastX = size - 1 - Math.max(...shape.map(([x]) => x));
+    const lastY = size - 1 - Math.max(...shape.map(([, y]) => y));
+    const maskAt = (x, y) => shape.reduce((bits, [dx, dy]) => bits | (1 << ((y + dy) * size + x + dx)), 0);
+    if (item.x <= lastX && item.y <= lastY) occupied |= maskAt(item.x, item.y);
+    else {
+      const options = [];
+      for (let y = 0; y <= lastY; y++) for (let x = 0; x <= lastX; x++) {
+        options.push({x, y, mask: maskAt(x, y), distance: Math.abs(item.x - x) + Math.abs(item.y - y)});
+      }
+      options.sort((a, b) => a.distance - b.distance);
+      displaced.push({item, options, area: shape.length});
+    }
+  }
+  displaced.sort((a, b) => b.area - a.area);
+  function fit(index, used) {
+    if (index === displaced.length) return true;
+    const {item, options} = displaced[index];
+    for (const {x, y, mask} of options) {
+      if (!(mask & used) && fit(index + 1, used | mask)) {
+        Object.assign(item, {x, y});
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!fit(0, occupied)) return false;
+  run.basket = basket;
+  return true;
+}
+
+function fillFishingBasket(run) {
+  const w = run.gridWidth, h = run.gridHeight;
+  const choices = Array.from({length: w * h}, () => []);
+  for (const {kind} of IthacaCatches) for (let turns = 0; turns < 4; turns++) {
+    const shape = shapeOf(kind, turns);
+    const width = Math.max(...shape.map(([x]) => x)) + 1;
+    const height = Math.max(...shape.map(([, y]) => y)) + 1;
+    const offsets = shape.map(([x, y]) => y * w + x);
+    const mask = offsets.reduce((bits, i) => bits | (1n << BigInt(i)), 0n);
+    for (let y = 0; y <= h - height; y++) for (let x = 0; x <= w - width; x++) {
+      const origin = y * w + x;
+      choices[origin + Math.min(...offsets)].push({kind, x, y, turns, mask: mask << BigInt(origin)});
+    }
+  }
+  const previous = run.at(0, 0)?.kind;
+  choices[0] = choices[0].filter(option => option.kind !== previous);
+  const layout = [], deadEnds = new Set(), full = (1n << BigInt(w * h)) - 1n;
+  function tile(used) {
+    if (used === full) return true;
+    if (deadEnds.has(used)) return false;
+    let first = 0;
+    while (used & (1n << BigInt(first))) first++;
+    const options = choices[first], offset = Math.floor(Math.random() * options.length);
+    for (let i = 0; i < options.length; i++) {
+      const option = options[(i + offset) % options.length];
+      if (option.mask & used) continue;
+      layout.push(option);
+      if (tile(used | option.mask)) return true;
+      layout.pop();
+    }
+    deadEnds.add(used);
+    return false;
+  }
+  const bait = run.items.filter(item => Object.hasOwn(IthacaTrade.baits, item.kind));
+  const used = bait.reduce((mask, _, i) => mask | (1n << BigInt(w * h - 1 - i)), 0n);
+  if (!tile(used)) return false;
+  run.items = layout.map(({kind, x, y, turns}) => Object.assign(run.item(kind, x, y), {turns}));
+  bait.forEach((item, i) => {
+    const cell = w * h - 1 - i;
+    run.items.push(Object.assign(item, {x: cell % w, y: Math.floor(cell / w), turns: 0}));
+  });
+  return true;
+}
+
+// The harbor and the sandboxed shop load the same catalog and basket rules.
+globalThis.VisualV2IthacaInventory = Object.freeze({
+  baits: IthacaTrade.baits,
+  items: Items,
+  atlas: catchAtlas,
+  art: IthacaTrade.art,
+  shapeOf,
+  snapshot: IthacaTrade.snapshot,
+  restore: IthacaTrade.restore,
+  createRun: () => new IthacaShopRun(),
+  chooseBasket: chooseFishingBasket,
+  fillBasket: fillFishingBasket,
+});
