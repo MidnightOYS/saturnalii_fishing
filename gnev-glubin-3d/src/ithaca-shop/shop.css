@@ -1,0 +1,78 @@
+/* The illustrated setting is decorative; controls stay in the document flow. */
+#game #menu[data-mode="ithaca-shop"],
+#game[data-mobile-controls] #menu[data-mode="ithaca-shop"] {
+  width: min(1500px, calc(100vw - 24px)); max-width: none;
+  height: min(900px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px);
+  inset: 0; margin: auto; padding: 0; border: 1px solid var(--gd-border-control); overflow: hidden;
+  background: var(--gd-bg-canvas);
+}
+#game #menu[data-mode="ithaca-shop"] #menu-content,
+#game[data-mobile-controls] #menu[data-mode="ithaca-shop"] #menu-content {
+  height: 100%; padding: 0; border: 0; border-image: none; overflow: auto; background: transparent;
+}
+.ithaca-shop { position: relative; display: grid; min-height: 100%; color: var(--gd-fg-primary); isolation: isolate; }
+.ithaca-scene { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: var(--gd-bg-hud) url('./art/scene.webp') center / cover no-repeat; }
+.ithaca-scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--gd-bg-canvas) 52%, transparent), transparent 28%, transparent 72%, color-mix(in srgb, var(--gd-bg-canvas) 40%, transparent)), linear-gradient(0deg, color-mix(in srgb, var(--gd-bg-canvas) 72%, transparent), transparent 40%); }
+.ithaca-odysseus, .ithaca-merchant { position: absolute; bottom: 1%; background: center bottom / contain no-repeat; filter: drop-shadow(0 6px 6px var(--gd-bg-canvas)); }
+.ithaca-odysseus { left: 1%; width: 15%; height: 54%; background-image: url('./art/odysseus.webp'); }
+.ithaca-merchant { right: 1%; width: 19%; height: 49%; background-image: url('./art/merchant.webp'); }
+.ithaca-shop-content { min-height: 100%; display: flex; flex-direction: column; padding: clamp(16px, 2.2vw, 32px) clamp(18px, 4vw, 64px); }
+.ithaca-shop-head, .ithaca-shop-columns, .ithaca-shop-foot { width: min(100%, 1120px); margin-inline: auto; }
+.ithaca-shop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.ithaca-shop h2, .ithaca-shop h3, .ithaca-shop p { margin: 0; }
+.ithaca-shop h2 { font-size: clamp(1.7rem, 3.2vw, 3rem); line-height: 1; text-shadow: 0 2px 6px var(--gd-bg-canvas); }
+.ithaca-kicker { display: block; margin-bottom: 5px; color: var(--gd-currency); font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .16em; text-shadow: 0 1px 5px var(--gd-bg-canvas); }
+.ithaca-wallet { min-width: 120px; padding: 8px 18px; text-align: center; border: 1px solid var(--gd-border-control); background: color-mix(in srgb, var(--gd-bg-panel) 92%, transparent); box-shadow: inset 0 0 0 3px var(--gd-border-decor), 0 3px 12px var(--gd-bg-canvas); }
+.ithaca-wallet > span { display: block; color: var(--gd-fg-secondary); font-size: .7rem; text-transform: uppercase; letter-spacing: .12em; }
+.ithaca-wallet strong { color: var(--gd-currency); font-size: 1.4rem; }
+.ithaca-shop-columns { max-width: 930px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: clamp(12px, 2vw, 28px); align-items: start; margin-block: auto; padding-block: 22px; }
+.ithaca-cargo, .ithaca-market { padding: clamp(15px, 2vw, 24px); border: 1px solid var(--gd-border-control); background: color-mix(in srgb, var(--gd-bg-panel) 93%, transparent); box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--gd-border-decor) 80%, transparent), 0 8px 25px color-mix(in srgb, var(--gd-bg-canvas) 70%, transparent); }
+.ithaca-cargo { background-image: linear-gradient(color-mix(in srgb, var(--gd-bg-panel) 90%, transparent), color-mix(in srgb, var(--gd-bg-panel) 94%, transparent)), url('./art/basket.webp'); background-size: cover; background-position: center; }
+.ithaca-panel-head { display: flex; justify-content: space-between; gap: 12px; align-items: end; padding-bottom: 12px; border-bottom: 1px solid var(--gd-border-decor); }
+.ithaca-panel-head h3 { font-size: clamp(1.2rem, 1.6vw, 1.55rem); }
+.ithaca-cargo-count { color: var(--gd-fg-secondary); white-space: nowrap; }
+.ithaca-catch-list { max-height: min(29vh, 250px); overflow: auto; min-height: 94px; }
+.ithaca-fish, .ithaca-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--gd-border-decor); }
+.ithaca-fish { cursor: grab; }
+.ithaca-fish strong, .ithaca-fish small, .ithaca-offer small { display: block; }
+.ithaca-fish small, .ithaca-offer p, .ithaca-offer small { margin-top: 3px; color: var(--gd-fg-secondary); font-size: .83rem; line-height: 1.35; }
+.ithaca-offer small { color: var(--gd-warning-fg); }
+.ithaca-offer h3 { font-size: 1rem; }
+.ithaca-empty { padding: 24px 0; color: var(--gd-fg-secondary); line-height: 1.4; }
+.ithaca-shop button { flex: none; min-height: 44px; padding: 8px 13px; border: 1px solid var(--gd-border-control); border-radius: 2px; background: var(--gd-bg-raised); color: var(--gd-fg-primary); font: inherit; cursor: pointer; }
+.ithaca-shop button:not(:disabled):hover { border-color: var(--gd-selected-border); background: var(--gd-selected-bg); }
+.ithaca-shop button:focus-visible { outline: 3px solid var(--gd-focus-outer); outline-offset: 3px; box-shadow: 0 0 0 2px var(--gd-focus-inner); }
+.ithaca-shop button:disabled { background: var(--gd-disabled-bg); color: var(--gd-disabled-fg); cursor: not-allowed; }
+.ithaca-sale-total { display: flex; justify-content: space-between; gap: 12px; padding: 15px 0; color: var(--gd-fg-secondary); }
+.ithaca-sale-total strong, .ithaca-ledger strong { color: var(--gd-currency); }
+.ithaca-shop button.ithaca-primary { width: 100%; color: var(--gd-action-fg); background: var(--gd-action-bg); border-color: var(--gd-action-bg); font-weight: 700; }
+.ithaca-shop button.ithaca-primary:not(:disabled):hover { background: var(--gd-action-hover); }
+.ithaca-shop button.ithaca-primary:disabled { background: var(--gd-disabled-bg); color: var(--gd-disabled-fg); border-color: var(--gd-border-decor); }
+.ithaca-ledger { display: grid; gap: 8px; margin-top: 18px; font-size: .85rem; }
+.ithaca-ledger > div { display: flex; justify-content: space-between; gap: 16px; color: var(--gd-fg-secondary); }
+.ithaca-shop-foot { min-height: 72px; display: flex; align-items: end; justify-content: flex-end; gap: 16px; }
+.ithaca-shop-foot > button { border-color: var(--gd-currency); background: var(--gd-bg-panel); }
+.ithaca-notice { flex: 1; color: var(--gd-success-fg); text-shadow: 0 2px 4px var(--gd-bg-canvas); }
+.ithaca-amphora { position: relative; flex: none; width: 92px; height: 90px; background: url('./art/amphora.webp') center / contain no-repeat; filter: drop-shadow(0 3px 4px var(--gd-bg-canvas)); }
+.ithaca-amphora::before { content: ''; position: absolute; left: 20%; top: -1%; width: 60%; height: 22%; background: url('./art/lid.webp') center / contain no-repeat; transform-origin: 80% 20%; transition: transform .18s; }
+.ithaca-amphora.is-over::before { transform: translateY(-30%) rotate(35deg); }
+.ithaca-amphora span { position: absolute; left: 50%; bottom: 2%; transform: translateX(-50%); width: 120px; text-align: center; color: var(--gd-fg-primary); background: var(--gd-bg-panel); font-size: .67rem; line-height: 1.2; }
+@media (max-width: 760px), (max-height: 620px) {
+  #game #menu[data-mode="ithaca-shop"], #game[data-mobile-controls] #menu[data-mode="ithaca-shop"] { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); }
+  .ithaca-shop-content { padding: 18px; }
+  .ithaca-shop-columns { grid-template-columns: 1fr; margin-block: 16px; padding: 0; }
+  .ithaca-catch-list { max-height: 220px; }
+  .ithaca-scene { position: fixed; }
+  .ithaca-odysseus, .ithaca-merchant { opacity: .5; }
+  .ithaca-shop-foot { align-items: center; flex-wrap: wrap; }
+  .ithaca-amphora { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ithaca-amphora::before { transition: none; } }
+.ithaca-coin { display: inline-block; width: 1em; height: 1em; vertical-align: -.1em; background: url('./art/coin.webp') center / contain no-repeat; }
+.ithaca-fish-art { display: none; flex: none; width: 54px; height: 40px; background: var(--ithaca-fish-art) center / contain no-repeat; }
+.ithaca-fish[data-species="mullet"] { --ithaca-fish-art: url('../hud-tide/art/mullet.png'); }
+.ithaca-fish[data-species="perch"] { --ithaca-fish-art: url('../hud-tide/art/perch.png'); }
+.ithaca-fish[data-species="oracle"] { --ithaca-fish-art: url('../hud-tide/art/oracle.png'); }
+.ithaca-fish[data-species="viper"] { --ithaca-fish-art: url('../hud-tide/art/viper.png'); }
+.ithaca-fish:is([data-species="mullet"], [data-species="perch"], [data-species="oracle"], [data-species="viper"]) .ithaca-fish-art { display: block; }
+.ithaca-fish > div { flex: 1; min-width: 0; }

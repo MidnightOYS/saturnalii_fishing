@@ -9,14 +9,14 @@ const gameEnemyModels = ['hippocamp', 'karkinos', 'charybdis', 'cretan-bull'].ma
 const ithacaModels = ['dock', 'ithaca_fish_stall', 'ithaca_workshop'].map(name => `ithaca/${name}`);
 const locations = ['moon-cistern', 'bronze-harbor'];
 
-async function inlinePngs(css, stylesheet) {
-  const pngUrl = /url\((['"]?)(?:\.\/)?([a-z0-9_/-]+\.png)\1\)/gi;
-  const paths = new Set([...css.matchAll(pngUrl)].map(match => match[2]));
-  const images = new Map(await Promise.all([...paths].map(async path => {
+async function inlineImages(css, stylesheet) {
+  const imageUrl = /url\((['"]?)(?:\.\/)?([a-z0-9_/-]+\.(png|webp))\1\)/gi;
+  const paths = new Map([...css.matchAll(imageUrl)].map(([, , path, format]) => [path, format.toLowerCase()]));
+  const images = new Map(await Promise.all([...paths].map(async ([path, format]) => {
     const bytes = await readFile(new URL(path, stylesheet));
-    return [path, `data:image/png;base64,${bytes.toString('base64')}`];
+    return [path, `data:image/${format};base64,${bytes.toString('base64')}`];
   })));
-  return css.replace(pngUrl, (_, quote, path) => `url(${images.get(path)})`);
+  return css.replace(imageUrl, (_, _quote, path) => `url(${images.get(path)})`);
 }
 
 async function standalone(entry, output, assets = [], maps = []) {
@@ -29,7 +29,7 @@ async function standalone(entry, output, assets = [], maps = []) {
   const stylesheet = new URL(style[1], source);
   const [code, css, licenses, models, layouts] = await Promise.all([
     readFile(new URL(script[1], source), 'utf8'),
-    readFile(stylesheet, 'utf8').then(css => inlinePngs(css, stylesheet)),
+    readFile(stylesheet, 'utf8').then(css => inlineImages(css, stylesheet)),
     readFile(new URL('third-party-licenses.md', source), 'utf8'),
     Promise.all([...assets, ...maps.map(name => `locations/${name}`)].map(async path => {
       const namedGroup = path.startsWith('blind-eye/') || path.startsWith('enemies/') || path.startsWith('ithaca/');

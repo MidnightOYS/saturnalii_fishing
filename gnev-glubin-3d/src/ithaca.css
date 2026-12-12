@@ -58,7 +58,6 @@
 #game .artel-row > button:not(:disabled) { color: var(--gd-currency); }
 #game .artel-row > button:disabled { color: var(--gd-disabled-fg); }
 #game .artel-row > button:focus-visible { outline-color: var(--gd-focus-outer); }
-.artel-bonus { color: var(--gd-currency); }
 .artel-notice { color: var(--gd-success-fg); min-height: 1.25em; margin: 10px 0 0; }
 
 @media (min-width: 720px) and (min-aspect-ratio: 6/5) {

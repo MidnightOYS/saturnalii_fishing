@@ -282,10 +282,6 @@
 .poly-result[data-outcome="bitten"] .poly-result-number { color: #ffab8d; }
 .poly-settlement .poly-notice { margin-top: 6px; }
 
-.harbor-fish-sales summary { width: fit-content; cursor: pointer; color: #ecbd87; font-size: .88rem; }
-.harbor-fish-sales ul { display: grid; gap: 4px; list-style: none; padding: 0; margin: 7px 0 10px; }
-.harbor-fish-sales li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.harbor-fish-sales li button { padding: 4px 8px; font-size: .8rem; white-space: nowrap; }
 
 @media (max-width: 600px) {
 
