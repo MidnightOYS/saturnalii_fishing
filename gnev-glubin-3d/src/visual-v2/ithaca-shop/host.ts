@@ -10,6 +10,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   dialog.setAttribute('aria-label', 'Лавка Итаки');
   dialog.innerHTML = `
     <div class="ithaca-shop-bar">
+      <p class="ithaca-shop-scroll-hint">Прокрути лавку вбок</p>
       <p class="ithaca-shop-save-status" role="status"></p>
       <button class="ithaca-shop-back" type="button" autofocus>На карту</button>
     </div>
@@ -60,12 +61,22 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     port?.postMessage(command);
   }
 
+  function syncViewport() {
+    if (!dialog.open) return;
+    // Mobile WebKit can widen the framed document to fit its contents.
+    const { width, height } = screen.getBoundingClientRect();
+    if (width > 0 && height > 0) send({ type: 'viewport', width, height });
+  }
+
+  new ResizeObserver(syncViewport).observe(screen);
+
   function enterShop() {
     clearTimeout(loadTimer);
     loading.hidden = true;
     if (!frame) return;
     frame.style.removeProperty('visibility');
     frame.focus();
+    syncViewport();
     send({ type: 'open', state });
   }
 

@@ -21,6 +21,7 @@ type ShopItem = {
 
 export type ShopCommand =
   | { type: 'open'; state?: ShopState }
+  | { type: 'viewport'; width: number; height: number }
   | { type: 'request-close' };
 
 function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {

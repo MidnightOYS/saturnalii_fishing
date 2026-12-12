@@ -793,6 +793,7 @@ class ShopBasketView extends AcousticBasketView {
   constructor(run,sound,amphora) {
     super(run,byId("catch-atlas"),sound,()=>{});
     this.amphora = amphora;
+    this.viewport = byId("shop-scroll");
     this.balance = new ShopBalance(run.coins);
   }
 
@@ -811,12 +812,14 @@ class ShopBasketView extends AcousticBasketView {
   panNearEdge(x) {
     if (this.panFrame) return;
     const edge = 32;
-    const max = document.documentElement.scrollWidth - innerWidth;
-    const direction = x < edge && scrollX > 0 ? -1 : x > innerWidth - edge && scrollX < max ? 1 : 0;
+    const {left,right} = this.viewport.getBoundingClientRect();
+    const {scrollLeft,scrollWidth,clientWidth} = this.viewport;
+    const direction = x < left + edge && scrollLeft > 0 ? -1 :
+      x > right - edge && scrollLeft < scrollWidth - clientWidth ? 1 : 0;
     if (!direction) return;
     this.panFrame = requestAnimationFrame(() => {
       this.panFrame = 0;
-      window.scrollBy(direction * 8,0);
+      this.viewport.scrollLeft += direction * 8;
       if (this.drag) this.paintDrag();
     });
   }
@@ -1091,6 +1094,15 @@ function openShop() {
     port=event.ports[0];
     port.onmessage=({data})=>{
       if (data?.type==="request-close") { leave(); return; }
+      if (data?.type==="viewport") {
+        const {width,height}=data;
+        if (Number.isFinite(width) && width>0 && Number.isFinite(height) && height>0) {
+          view.viewport.style.inlineSize=width+"px";
+          view.viewport.style.blockSize=height+"px";
+          view.viewport.toggleAttribute("data-panning",width<720 && width<height);
+        }
+        return;
+      }
       if (data?.type!=="open") return;
       if (data.state!==undefined) {
         try { restoreState(data.state); }
