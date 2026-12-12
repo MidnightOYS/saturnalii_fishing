@@ -9,11 +9,8 @@ import { counter, fish, zones } from './rules/game.js';
 import { readArtelSave, type ArtelBuilding } from './artel';
 import { enemyNames, enemyTiming } from './enemies';
 import { actionCost, distance, Expedition } from './expedition';
-import { readPolyphemusSave, stakeKey } from './polyphemus/rules';
+import { conditionNames, readPolyphemusSave, stakeKey } from './polyphemus/rules';
 import { bindPolyphemusFrame, polyphemusResult, polyphemusRound, polyphemusSetup } from './polyphemus/view';
-import type { IthacaShopAction } from './ithaca-shop/contract';
-import { readIthacaShop, tradeAtIthacaShop } from './ithaca-shop/game-adapter';
-import { renderIthacaShop } from './ithaca-shop/view';
 import { disposeLocation, loadLocation, type LoadedLocation } from './location-assets';
 import type { LocationSlot } from './location-navigation';
 import { createScene } from './scene';
@@ -28,7 +25,7 @@ type FishId = keyof typeof fish;
 type Input = 'left' | 'right' | 'reel';
 type Menu = 'map' | 'shop' | 'workshop' | 'result' | 'polyphemus' | 'tasks' | 'shrine' | 'observatory';
 const menuBuilding: Partial<Record<Menu, ArtelBuilding>> = {
-  workshop: 'station', shrine: 'shrine', observatory: 'observatory',
+  shop: 'market', workshop: 'station', shrine: 'shrine', observatory: 'observatory',
 };
 const locationInfo = {
   pond: { name: 'Лунный водосбор', description: 'Тихая вода у каменной цистерны. Первый косяк у пристани.' },
@@ -163,6 +160,7 @@ let selectedZone: LocationSlot = 'pond';
 let loadingLocation: AbortController | null = null;
 let mapNotice = '';
 let artelNotice = '';
+let shopSalesExpanded = false;
 let selectedStake = '';
 let paintPolyphemus: ReturnType<typeof bindPolyphemusFrame> | null = null;
 let inspectingHold = false;
@@ -294,12 +292,6 @@ function renderMenu() {
 
   const parlor = game.polyphemus;
   paintPolyphemus = null;
-  if (currentMenu === 'shop') {
-    menu.dataset.mode = 'ithaca-shop';
-    renderIthacaShop(menuContent, readIthacaShop(game, artelNotice), handleIthacaShop);
-    return;
-  }
-
   if (currentMenu === 'polyphemus') {
     menu.dataset.mode = 'polyphemus';
     if (parlor.round) {
@@ -333,6 +325,34 @@ function renderMenu() {
       ${locked ? '<button data-action="observatory">К обсерватории</button>' : ''}
       <button class="primary" data-action="sail" ${locked || !game.hull || loadingLocation || !scene ? 'disabled' : ''}>Выйти на воду</button></div>
       <p class="map-notice" role="status">${loadingLocation ? 'Готовим лодку и локацию…' : mapNotice}</p>`;
+  } else if (currentMenu === 'shop') {
+    const catchForSale = parlor.inventory();
+    const value = game.saleValue;
+    const bonus = value - catchForSale.reduce((sum, item) => sum + item.price * item.count, 0);
+    const debt = game.meta.artel.repairDebt;
+    const rodCost = game.rodPrice;
+    const rodEffect = rodCost !== null ? 'Новая удочка увеличивает дальность заброса.'
+      : game.artelUpgradePrice('market') === null ? 'Лучшая удочка снаряжена.' : 'Следующая удочка требует улучшения рынка.';
+    const label = (item: typeof catchForSale[number]) => fish[item.id].name
+      + (item.condition ? ` (${conditionNames[item.condition].toLowerCase()})` : '');
+    const catchNames = catchForSale.map(item => `${label(item)} × ${item.count}`).join(' · ');
+    menuContent.innerHTML = `${heading('Рыбацкий рынок', `Итака · ${game.meta.gold} др.`)}
+      <div class="menu-row"><div><strong>Улов на продажу</strong><small>${catchNames || 'Пока пусто'}</small></div>
+      <button class="primary" data-action="sell" ${catchForSale.length ? '' : 'disabled'}>Продать · ${value} др.</button></div>
+      ${bonus > 0 ? `<p class="artel-bonus">Бонус за объём улова · +${bonus} др.</p>` : ''}
+      ${debt > 0 ? `<p class="panel-text">С выручки удерживается долг за ремонт · ${debt} др.</p>` : ''}
+      ${catchForSale.length ? `<details class="harbor-fish-sales" ${shopSalesExpanded ? 'open' : ''}>
+        <summary>Продать одну рыбу</summary><ul>${catchForSale.map(item => {
+          const unitPrice = game.salePrice(item);
+          return `<li><span>${label(item)} · ${item.count} шт.</span><button type="button" data-action="sell-one"
+            data-id="${stakeKey(item)}" aria-label="Продать одну · ${label(item)} · ${unitPrice} др.">+${unitPrice} др.</button></li>`;
+        }).join('')}</ul>
+      </details>` : ''}
+      ${buildingRow('market', 'Рыбацкий рынок', 'Улучшение открывает следующую удочку.')}
+      ${artelRow('Удочка', `Уровень ${game.meta.artel.rod + 1}. ${rodEffect}`,
+      'artel-rod', rodCost === null ? 'Недоступно' : `Купить · ${rodCost} др.`,
+      rodCost === null || game.meta.gold < rodCost)}
+      ${artelStatus()}`;
   } else if (currentMenu === 'workshop') {
     const canRepairOnCredit = game.hull === 0 && game.meta.gold < game.repairPrice;
     const holdCost = game.holdPrice;
@@ -724,16 +744,6 @@ function artelChange(message: string) {
   renderMenu();
 }
 
-function handleIthacaShop(action: IthacaShopAction) {
-  if (currentMenu !== 'shop' || !menu.open) return;
-  if (action.type === 'close') {
-    closeMenu();
-    return;
-  }
-  const notice = tradeAtIthacaShop(game, action);
-  if (notice !== null) artelChange(notice);
-}
-
 function action(button: HTMLButtonElement) {
   const { action, id } = button.dataset;
   if (water.contains(button)) zoneIntro.hidden = true;
@@ -743,9 +753,8 @@ function action(button: HTMLButtonElement) {
       break;
     case 'shop':
     case 'poly-shop':
-      if (game.run || game.result || game.polyphemus.round) break;
-      if (!menu.open) button.focus({ preventScroll: true });
       artelNotice = '';
+      shopSalesExpanded = false;
       showMenu('shop');
       break;
     case 'workshop':
@@ -793,6 +802,20 @@ function action(button: HTMLButtonElement) {
     case 'close-menu':
       closeMenu();
       break;
+    case 'sell':
+    case 'sell-one': {
+      if (currentMenu !== 'shop' || game.polyphemus.round) break;
+      const stake = action === 'sell-one' ? game.polyphemus.inventory().find(item => stakeKey(item) === id) : undefined;
+      if (action === 'sell-one' && !stake) break;
+      shopSalesExpanded = Boolean(menuContent.querySelector('.harbor-fish-sales[open]'));
+      const before = game.meta.gold;
+      const debt = game.meta.artel.repairDebt;
+      if (stake) game.sellStake(stake);
+      else game.sell();
+      const paid = debt - game.meta.artel.repairDebt;
+      artelChange(`За улов получено ${game.meta.gold - before} др.${paid ? ` В счёт ремонта удержано ${paid} др.` : ''}`);
+      break;
+    }
     case 'artel-build': {
       const building = currentMenu ? menuBuilding[currentMenu] : undefined;
       if (!building || building !== id) break;
@@ -802,6 +825,9 @@ function action(button: HTMLButtonElement) {
       }
       break;
     }
+    case 'artel-rod':
+      if (currentMenu === 'shop' && game.buyRod()) artelChange('Новая удочка снаряжена.');
+      break;
     case 'artel-repair':
       if (currentMenu === 'workshop' && game.repairHull()) artelChange('Корпус восстановлен.');
       break;
@@ -932,22 +958,6 @@ hold.addEventListener('keydown', event => {
 menu.addEventListener('cancel', event => {
   event.preventDefault();
   closeMenu();
-});
-
-menu.addEventListener('keydown', event => {
-  if (currentMenu !== 'shop' || event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
-  const controls = [...menuContent.querySelectorAll<HTMLElement>(
-    'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]'
-  )].filter(control => control.tabIndex >= 0 && control.getClientRects().length);
-  const first = controls[0];
-  const last = controls.at(-1);
-  const active = document.activeElement;
-  if (event.shiftKey ? active === first || !controls.some(control => control === active) : active === last) {
-    const target = event.shiftKey ? last : first;
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
-  }
 });
 
 function syncKeys() {
