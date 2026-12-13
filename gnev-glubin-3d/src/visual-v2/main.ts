@@ -343,7 +343,6 @@ async function start() {
   renderer.autoClear = false;
   renderer.outputColorSpace = SRGBColorSpace;
   const mapView = new MapView(WIDTH, HEIGHT);
-  const cloudPanel = mountCloudSettings(element('cloud-settings'));
   const clouds = createCloudPass(renderer, cloudPanel);
   const renderIntroLogo = createIntroLogo(renderer);
   registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
@@ -567,8 +566,6 @@ async function start() {
     night: { direct: .56, ambient: .83, tint: new Color(.37, .49, .68), sun: new Color(0x9cc7ff) },
   };
   const sceneTint = new Color();
-  const cloudTint = new Vector3(1, 1, 1);
-  const transition = createSceneTransition(cloudPanel, reducedMotion, cloudTint);
   const cloudTints = {
     day: new Vector3(1, 1, 1), evening: new Vector3(.74, .62, .62), night: new Vector3(.32, .42, .61),
   };
@@ -1142,7 +1139,7 @@ async function start() {
   cancelAnimationFrame(preSceneFrame);
   frame(performance.now());
   await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]);
-  return { transition, resetRun, restoreRun, syncMapInput };
+  return { resetRun, restoreRun, syncMapInput };
 }
 
 const stormPanel = mountStormPanel(settings);
@@ -1158,6 +1155,9 @@ const acousticFishingSettings = mountAcousticFishingSettings(element('acoustic-f
 });
 initStudioSettings(settings);
 const settingsFile = mountSettingsFile(settings);
+const cloudPanel = mountCloudSettings(element('cloud-settings'));
+const cloudTint = new Vector3(1, 1, 1);
+const transition = createSceneTransition(cloudPanel, reducedMotion, cloudTint);
 function reportStartupError(error: unknown) {
   const hadIntro = intro.active;
   intro.failed();
@@ -1171,27 +1171,36 @@ function reportStartupError(error: unknown) {
   console.error(error);
 }
 async function launch(newGame: boolean) {
-  if (launching || !menuVisible || (!newGame && !readIthacaSave())) return;
-  launching = true;
-  if (newGame) {
-    intro.begin();
-    menuVisible = false;
-    menu.hide();
+  if (launching || !menuVisible) return;
+  if (!newGame && !readIthacaSave()) {
+    menu.show();
+    return;
   }
+  launching = true;
   try {
-    const game = await gameReady;
-    if (!game) return;
     if (newGame) {
+      await transition.run(() => {
+        if (!menuVisible) return;
+        intro.begin();
+        menuVisible = false;
+        menu.hide();
+      }, { initialCover: .32, reveal: false });
+      const game = await gameReady;
+      if (!game) return;
       game.resetRun(false);
       intro.loaded();
     } else {
-      await game.transition.run(() => {
+      let restored = false;
+      await transition.run(async () => {
+        const game = await gameReady;
+        if (!game) return;
         game.restoreRun();
         menuVisible = false;
         menu.hide();
         game.syncMapInput();
-      });
-      viewport.focus({ preventScroll: true });
+        restored = true;
+      }, { initialCover: .32 });
+      if (restored) viewport.focus({ preventScroll: true });
     }
   } finally {
     launching = false;
@@ -1200,6 +1209,7 @@ async function launch(newGame: boolean) {
 const menu = mountGameMenu({
   newGame: () => { void launch(true); },
   continueGame: () => { void launch(false); },
+  onReady: transition.prepare,
   hasSave: () => !!readIthacaSave(),
 });
 const gameReady = start().then(game => {

@@ -5,7 +5,8 @@ import './scene-transition.css';
 
 export interface SceneTransition {
   readonly active: boolean;
-  run(swap: () => void | Promise<void>): Promise<void>;
+  prepare(): void;
+  run(swap: () => void | Promise<void>, options?: { initialCover?: number; reveal?: boolean }): Promise<void>;
 }
 
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -19,13 +20,27 @@ export function createSceneTransition(panel: CloudPanel, reducedMotion: MediaQue
   const view = new Vector4(0, 0, 1, 1);
   let renderer: WebGLRenderer | undefined;
   let clouds: ReturnType<typeof createCloudPass> | undefined;
+  let preparing = false;
+  let prepared = false;
   let active = false;
   let width = 0;
   let height = 0;
 
+  function prepare() {
+    if (preparing) return;
+    preparing = true;
+    try {
+      renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false });
+      renderer.autoClear = false;
+      renderer.setClearColor(0, 0);
+      clouds = createCloudPass(renderer, panel);
+      void clouds.prepareTransition().then(() => { prepared = true; }).catch(() => {});
+    } catch { /* The same cover and swap work without a second WebGL context. */ }
+  }
+
   function draw(now: number, dt: number, cover: number) {
-    if (!renderer || !clouds || renderer.getContext().isContextLost()) {
-      canvas.style.background = 'var(--gd-deep-water)';
+    if (!prepared || !renderer || !clouds || renderer.getContext().isContextLost()) {
+      canvas.classList.add('scene-transition--fallback');
       canvas.style.opacity = String(cover);
       return;
     }
@@ -34,7 +49,7 @@ export function createSceneTransition(panel: CloudPanel, reducedMotion: MediaQue
       height = canvas.clientHeight;
       renderer.setSize(width, height, false);
     }
-    canvas.style.removeProperty('background');
+    canvas.classList.remove('scene-transition--fallback');
     canvas.style.removeProperty('opacity');
     renderer.clear();
     clouds.render(now, dt, view, 1, reducedMotion.matches, tint, cover, true);
@@ -55,20 +70,16 @@ export function createSceneTransition(panel: CloudPanel, reducedMotion: MediaQue
 
   return {
     get active() { return active; },
-    async run(swap) {
+    prepare,
+    async run(swap, { initialCover = 0, reveal = true } = {}) {
       if (active) return;
       active = true;
       canvas.hidden = false;
       try {
-        if (!renderer && !clouds) {
-          try {
-            renderer = new WebGLRenderer({ canvas, alpha: true, antialias: false });
-            renderer.autoClear = false;
-            renderer.setClearColor(0, 0);
-            clouds = createCloudPass(renderer, panel);
-          } catch { /* The same cover and swap still work if a second context is unavailable. */ }
-        }
-        await animate(0, 1, 570);
+        const from = reducedMotion.matches ? 1 : initialCover;
+        draw(performance.now(), 0, from);
+        prepare();
+        await animate(from, 1, 570 * (1 - initialCover));
         let coverFrame = 0;
         let last = performance.now();
         const hold = (now: number) => {
@@ -80,7 +91,7 @@ export function createSceneTransition(panel: CloudPanel, reducedMotion: MediaQue
         try { await swap(); }
         finally {
           cancelAnimationFrame(coverFrame);
-          await animate(1, 0, 810);
+          if (reveal) await animate(1, 0, 810);
         }
       } finally {
         canvas.hidden = true;

@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#020c10">
-  <title>Итака — Главное меню</title>
+  <title>Итака — Подводное царство</title>
+  <link rel="preload" href="tide-poster.webp" as="image" fetchpriority="high">
   <style>
 @font-face {
   font-family: "Caesar Dressing Cyrillic";
@@ -34,8 +35,6 @@ body {
   height: 100%;
   object-fit: cover;
   object-position: 63% center;
-  /* The first camera shot has thin black strips at the two side edges. */
-  transform: scale(1.018);
   pointer-events: none;
 }
 button {
@@ -76,6 +75,7 @@ main {
   color: var(--lit);
   filter: drop-shadow(0 0 .16em #86fcdb52);
 }
+.actions button[aria-disabled="true"] { color: var(--lit); }
 .channel { position: relative; }
 .channel button, .channel button img { display: block; width: 1em; height: 1em; }
 .channel button img { pointer-events: none; opacity: .7; transition: opacity .14s; }
@@ -163,14 +163,25 @@ dialog a { color: var(--lit); }
 dialog button { margin-top: 1.5rem; }
 dialog :is(button, a):focus-visible { outline: 2px solid var(--lit); outline-offset: 4px; }
 @media (max-width: 620px) {
-  main { left: 7%; font-size: clamp(24px, 6vw, 40px); }
+  #tide { object-position: 57% center; }
+  body::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: linear-gradient(90deg, #020c10b8, #020c1070 42%, transparent 76%);
+    pointer-events: none;
+  }
+  main { z-index: 2; left: 7%; font-size: clamp(24px, 6vw, 40px); }
+  .actions button, .channel button { min-height: 44px; }
+  .channel button { display: grid; min-width: 44px; place-items: center; }
 }
 </style>
 </head>
 <body>
-  <video id="tide" autoplay muted loop playsinline preload="auto" aria-hidden="true" poster="tide-poster.webp" src="tide.mp4"></video>
+  <video id="tide" muted loop playsinline preload="none" aria-hidden="true" poster="tide-poster.webp"></video>
   <main aria-label="Главное меню">
-    <img class="title" src="title.webp" alt="Итака" draggable="false">
+    <img class="title" src="title.webp" alt="Итака" draggable="false" fetchpriority="high">
     <div class="actions">
       <button type="button" id="continue" hidden>Продолжить</button>
       <button type="button" id="new-game">Новая игра</button>
@@ -208,7 +219,7 @@ dialog :is(button, a):focus-visible { outline: 2px solid var(--lit); outline-off
   </template>
   <audio id="brush" preload="auto" src="brush.wav"></audio>
   <audio id="press" preload="auto" src="press.wav"></audio>
-  <audio id="song" loop preload="auto" src="song.mp3"></audio>
+  <audio id="song" loop preload="none" src="song.mp3"></audio>
   <script>
 "use strict";
 
@@ -399,6 +410,8 @@ const press = byId("press");
 // The sound-off confirmation finishes at the previous volume.
 const mutePress = press.cloneNode();
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+let visible = window === parent;
+let starting = false;
 
 function play(media) {
   media.play().catch(error => {
@@ -408,8 +421,24 @@ function play(media) {
 }
 
 function startMedia() {
-  if (tide.paused && !still.matches) play(tide);
+  if (!visible || starting || document.hidden) return;
+  if (!still.matches) {
+    if (!tide.hasAttribute("src")) {
+      const density = devicePixelRatio || 1;
+      const compact = innerWidth <= 760 || innerHeight <= 500;
+      const needs4K = !compact && (innerWidth * density > 1920 || innerHeight * density > 1080);
+      tide.src = needs4K ? "tide-4k.mp4" : "tide-1080.mp4";
+    }
+    if (tide.paused) play(tide);
+  }
   if (song.paused && song.volume) play(song);
+}
+
+function stopTide() {
+  if (!tide.hasAttribute("src")) return;
+  tide.pause();
+  tide.removeAttribute("src");
+  tide.load();
 }
 
 function effect(sample) {
@@ -555,8 +584,13 @@ function setupChannel(channel) {
 }
 
 document.querySelectorAll(".channel").forEach(setupChannel);
-if (still.matches) tide.pause();
-still.addEventListener("change", () => { if (still.matches) tide.pause(); else if (!document.hidden) play(tide); });
+still.addEventListener("change", () => { if (still.matches) stopTide(); else startMedia(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    tide.pause();
+    song.pause();
+  } else startMedia();
+});
 startMedia();
 document.addEventListener("click", startMedia);
 document.addEventListener("keydown", startMedia);
@@ -567,17 +601,33 @@ document.addEventListener("keydown", startMedia);
 window.addEventListener("message", event => {
   if (event.source !== parent || event.origin !== location.origin || !event.data || event.data.channel !== "ithaca-menu") return;
   if (event.data.type === "show") {
+    visible = true;
+    starting = false;
+    document.querySelector(".actions [aria-disabled]")?.removeAttribute("aria-disabled");
     byId("continue").hidden = !event.data.hasSave;
     startMedia();
     byId(event.data.hasSave ? "continue" : "new-game").focus({preventScroll: true});
   } else if (event.data.type === "hide") {
-    tide.pause(); song.pause(); brush.pause(); press.pause(); mutePress.pause(); dragging = null; show(null); if (byId("credits").open) byId("credits").close();
+    visible = false;
+    stopTide();
+    for (const media of [song, brush, press, mutePress]) media.pause();
+    dragging = null;
+    show(null);
+    if (byId("credits").open) byId("credits").close();
   }
 });
 byId("team").addEventListener("click", () => byId("credits").showModal());
 byId("credits-close").addEventListener("click", () => { effect(press); byId("credits").close(); });
 for (const [id, action] of [["new-game", "newGame"], ["continue", "continueGame"]]) {
-  byId(id).addEventListener("click", () => parent.postMessage({channel:"ithaca-menu", type:action}, location.origin));
+  const button = byId(id);
+  button.addEventListener("click", () => {
+    if (starting || !visible || window === parent) return;
+    starting = true;
+    button.setAttribute("aria-disabled", "true");
+    tide.pause();
+    song.pause();
+    parent.postMessage({channel:"ithaca-menu", type:action}, location.origin);
+  });
 }
 parent.postMessage({channel:"ithaca-menu", type:"ready"}, location.origin);
 </script>

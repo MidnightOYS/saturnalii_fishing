@@ -8,3 +8,7 @@
 }
 
 #scene-transition[hidden] { display: none; }
+
+#scene-transition.scene-transition--fallback {
+  background: linear-gradient(90deg, var(--gd-deep-water), color-mix(in srgb, var(--gd-deep-water), var(--gd-focus-outer) 29%), var(--gd-deep-water));
+}

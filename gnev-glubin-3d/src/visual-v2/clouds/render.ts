@@ -169,6 +169,12 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   }
 
   return {
+    async prepareTransition() {
+      await Promise.all([
+        renderer.compileAsync(volume.scene, camera),
+        renderer.compileAsync(composite.scene, camera),
+      ]);
+    },
     render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3, introCover = 0, transitionOnly = false) {
       timeTint.copy(tint);
       const s = panel.value;

@@ -12,6 +12,16 @@ const mapReady = page => page.waitForFunction(() =>
   !document.querySelector('main').inert && document.querySelector('#scene-transition').hidden
   && document.activeElement?.id === 'map', undefined, { timeout });
 
+async function holdHarborRequest(page) {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/coast.png', async route => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
 async function resume(page, checkpoint) {
   const state = {
     version: 1, basket: 'leather', coins: 60, instrument: 'golden-harp', activeBait: 'bait-worm',
@@ -21,15 +31,21 @@ async function resume(page, checkpoint) {
   await page.addInitScript(({ key, state }) => {
     if (window === window.top && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state));
   }, { key: saveKey, state });
+  const releaseHarbor = await holdHarborRequest(page);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const resumeGame = menu(page).locator('#continue');
   await resumeGame.waitFor({ timeout });
+  assert.equal(await menu(page).locator('#tide').getAttribute('src'), null);
   await resumeGame.press('Enter');
+  await clouds(page).waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await resumeGame.isVisible(), true);
+  releaseHarbor();
   await mapReady(page);
   assert.equal(await page.locator('#game-intro').isVisible(), false);
 }
 
 async function freshGame(page) {
+  const releaseHarbor = await holdHarborRequest(page);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const mainMenu = menu(page);
   await mainMenu.locator('#new-game').waitFor({ timeout });
@@ -37,10 +53,14 @@ async function freshGame(page) {
   assert.equal(await page.locator('#game-intro').isVisible(), false);
   await page.waitForFunction(() => document.querySelector('iframe[title="Главное меню"]')
     .contentDocument.querySelector('#tide').currentTime > 0);
+  assert.equal(await mainMenu.locator('#tide').evaluate(video => video.videoWidth), 1920);
   await mainMenu.locator('#team').press('Enter');
   await mainMenu.getByRole('link', { name: 'Проект на GitHub' }).waitFor();
   await mainMenu.locator('#credits').press('Escape');
   await mainMenu.locator('#new-game').press('Enter');
+  await clouds(page).waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('#game-intro').isVisible(), false);
+  releaseHarbor();
   const skip = page.locator('#intro-skip');
   await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > 0);
   await skip.press('Enter');
@@ -95,7 +115,7 @@ async function freshGame(page) {
   await mainMenu.locator('#continue').press('Enter');
   await mapReady(page);
   assert.equal((await readSave(page)).coins, before.coins + 6);
-  console.log('PASS menu video, prologue and logo, returning menu, boat controls, map equipment, and shop sale');
+  console.log('PASS menu video, immediate clouds on a cold launch, prologue and logo, returning menu, boat controls, map equipment, and shop sale');
 }
 
 async function fishing(page, location, checkpoint) {
