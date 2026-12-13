@@ -98,10 +98,16 @@ async function run(){
       console.log('PASS',width,height,'fixed 213%, click, drag, tap and zoom gestures do not move the boat or camera');
     }
   }
-  await set(p,'debug',true);await p.waitForFunction(()=>window.__qaViewport.hull.length>=4);
+  if (studio) {
+    await set(p,'debug',true);
+    await p.waitForFunction(()=>window.__qaViewport.hull.length>=4);
+  }
+  // Release builds do not create the collision layer. Follow their actual camera and save.
+  const center=b=>[b.left+b.w/2,b.top+b.h/2];
   const a=await sample(p);
   assert.notEqual(a.bounds.w,0);
-  const aMid=midpoint(a.hull), aCenter=[a.bounds.left+a.bounds.w/2,a.bounds.top+a.bounds.h/2];
+  const aCenter=center(a.bounds), aMid=studio ? midpoint(a.hull) : aCenter;
+  if (!studio) assert.equal(a.hull.length,0);
   assert(Math.abs(aMid[0]-aCenter[0])<24&&Math.abs(aMid[1]-aCenter[1])<24,{aMid,aCenter});
   await p.mouse.move(240,190);await p.mouse.down({button:'right'});await p.mouse.move(430,220);await p.mouse.up({button:'right'});
   const noPan=await sample(p);assert.deepEqual(noPan.bounds,a.bounds);
@@ -111,12 +117,15 @@ async function run(){
     await p.waitForFunction(([initialX, initialFrame])=> {
       const o=window.__qaViewport;
       const xs=o.hull.map(a=>a[0]);
-      const cx=(Math.min(...xs)+Math.max(...xs))/2;
+      const cx=xs.length ? (Math.min(...xs)+Math.max(...xs))/2 : o.bounds.left+o.bounds.w/2;
       return o.frame>=initialFrame+8 && cx>=initialX+8;
     },[aMid[0],a.frame],{timeout:80000});
   } finally { await p.keyboard.up('KeyD'); }
   await p.waitForTimeout(150);
-  const m=await sample(p), bMid=midpoint(m.hull);
+  const m=await sample(p), bMid=studio ? midpoint(m.hull) : center(m.bounds);
+  if (!studio) {
+    await p.waitForFunction(x=>JSON.parse(localStorage.getItem('gd.visual-v2.ithaca-shop.v1')).checkpoint.x>x+5,aMid[0]);
+  }
   assert(Math.hypot(aMid[0]-bMid[0],aMid[1]-bMid[1])>5,'boat should move via real control');
   within(m.bounds);
   assert(Math.abs(bMid[0]-(m.bounds.left+m.bounds.w/2))<24&&Math.abs(bMid[1]-(m.bounds.top+m.bounds.h/2))<24,'boat stays centered away from clipping edge');

@@ -665,8 +665,16 @@ async function run() {
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
-      await test(page);
-      assert.deepEqual(errors, []);
+      const traces = process.env.GG_QA_TRACES;
+      if (traces) await page.context().tracing.start({screenshots:true, snapshots:true});
+      try {
+        await test(page);
+        assert.deepEqual(errors, []);
+        if (traces) await page.context().tracing.stop();
+      } catch (error) {
+        if (traces) await page.context().tracing.stop({path:traces+'/game-flow.zip'});
+        throw error;
+      }
       await page.close();
     }
   } finally { await browser.close(); }

@@ -1,12 +1,13 @@
-// Opt-in local comparison build. Run from gnev-glubin-3d after npm run build.
-// The original dist, source assets and Vite workflow stay intact.
+// Pack only generated files. The artist's originals and the raw Vite build remain intact.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const sharp = require(process.env.SHARP_MODULE || 'sharp');
 
-const input = 'dist';
+const release = process.argv.includes('--release');
+const input = release ? '.generated/visual-v2-raw' : 'dist';
+if (release) fs.copyFileSync(path.join(input,'visual-v2.html'),path.join(input,'index.html'));
 fs.mkdirSync('.generated', { recursive: true });
 const folder = fs.mkdtempSync('.generated/compact-');
 const output = folder + '/game';
@@ -15,7 +16,7 @@ const prefix = 'visual-v2/acoustic-fishing/art/';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = file => fs.readFileSync(path.join(input, file));
 const files = fs.readdirSync(input, { recursive: true })
-  .filter(file => fs.statSync(path.join(input, file)).isFile())
+  .filter(file => !file.startsWith('.previous-release') && fs.statSync(path.join(input, file)).isFile())
   .map(file => file.replaceAll('\\', '/'));
 const encoded = new Map(), changed = [], emitted = new Set();
 let total = 0;
@@ -45,38 +46,54 @@ async function convert(bytes, name) {
 }
 // An isolated fishing frame can request only the resources in the build manifest.
 function serveArt(manifest) {
-  let pending;
-  async function load() {
-    const blobs = new Array(manifest.length);
+  const cache = new Map();
+  let idle;
+  async function load(frame, port) {
+    const trident = new URL(frame.src).searchParams.get('bay') === 'trident';
+    const blobs = new Array(manifest.length).fill(null);
+    const controller = new AbortController();
+    const watcher = new MutationObserver(() => {
+      if (frame.isConnected) return;
+      watcher.disconnect();
+      controller.abort();
+      idle = setTimeout(() => cache.clear(), 60000);
+    });
+    watcher.observe(frame.parentElement, {childList:true});
+    clearTimeout(idle);
     let next = 0;
     async function read() {
-      while (next < manifest.length) {
+      while (next < manifest.length && !controller.signal.aborted) {
         const i = next++;
-        const [file, size, mime] = manifest[i];
-        const response = await fetch(file, { mode: 'same-origin' });
-        if (!response.ok) throw new Error(file);
-        const blob = await response.blob();
-        if (blob.size !== size) throw new Error(file);
-        blobs[i] = blob.slice(0, size, mime);
+        const [file, size, mime, shipOnly] = manifest[i];
+        if (trident && shipOnly) continue;
+        if (!cache.has(file)) {
+          const response = await fetch(file, {mode:'same-origin',signal:controller.signal});
+          if (!response.ok) throw new Error(file);
+          const blob = await response.blob();
+          if (blob.size !== size) throw new Error(file);
+          if (controller.signal.aborted) return;
+          cache.set(file,blob.slice(0,size,mime));
+          frame.dispatchEvent(new Event('fishing-progress'));
+        }
+        blobs[i] = cache.get(file);
       }
     }
-    await Promise.all(Array.from({ length: 6 }, read));
-    return blobs;
+    try {
+      await Promise.all(Array.from({length:6},read));
+      if (frame.isConnected) port.postMessage(blobs);
+    } catch (error) {
+      controller.abort();
+      if (frame.isConnected) {
+        console.error(error);
+        port.postMessage(null);
+      }
+    } finally { port.close(); }
   }
-  window.addEventListener('message', async event => {
+  window.addEventListener('message', event => {
     if (event.origin !== 'null' || event.data !== 'ithaca:request-art' || !event.ports[0]) return;
     const frame = document.querySelector('#acoustic-prototype-dialog iframe');
     if (!frame || event.source !== frame.contentWindow) return;
-    const port = event.ports[0];
-    try {
-      // Share immutable encoded data between visits. Decoded images belong to the frame.
-      pending ??= load().catch(error => { pending = undefined; throw error; });
-      const blobs = await pending;
-      if (frame.isConnected) port.postMessage(blobs);
-    } catch (error) {
-      console.error(error);
-      port.postMessage(null);
-    } finally { port.close(); }
+    void load(frame,event.ports[0]);
   });
 }
 
@@ -85,12 +102,16 @@ function openScene(source, count) {
   const channel = new MessageChannel();
   channel.port1.onmessage = ({ data }) => {
     channel.port1.close();
-    if (!Array.isArray(data) || data.length !== count || !data.every(b => b instanceof Blob)) {
+    if (!Array.isArray(data) || data.length !== count || !data.every(b => b === null || b instanceof Blob)) {
       parent.postMessage({ type: 'open-blocked', reason: 'Не загрузились изображения рыбалки.' }, '*');
       return;
     }
     // Only the static build template and locally generated object URLs enter the document.
-    const urls = data.map(blob => URL.createObjectURL(blob));
+    // The Trident deck cannot switch bay without leaving the sandbox.
+    if (new URL(location.href).searchParams.get('bay') === 'trident') {
+      source = source.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
+    }
+    const urls = data.map(blob => blob && URL.createObjectURL(blob));
     const html = source.replace(/__ITHACA_ART_(\d+)__/g, (_, i) => urls[i]);
     document.open();
     document.write(html);
@@ -136,10 +157,16 @@ async function packScene(index) {
   chunks.push(html.slice(last));
   const template = chunks.join('');
   assert(refs.length > 0 && !/data:(image|font)\/[^;]+;base64,/.test(template));
+  const trident = template.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
+  const indices = new Set([...trident.matchAll(/__ITHACA_ART_(\d+)__/g)].map(m=>Number(m[1])));
+  manifest.forEach((entry,i) => { if (!indices.has(i)) entry.push(true); });
+  assert(manifest.some(entry => entry[3]), 'Expected separate shipwreck art');
+  assert(Buffer.byteLength(template) < 4500000, 'Fishing boot budget exceeded');
+  assert(manifest.reduce((n,[,size,,ship]) => n+(ship?0:size),0) < 120000000, 'Trident art budget exceeded');
   write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js"></script></html>');
   write('visual-v2/acoustic-fishing/boot.js', '(' + openScene + ')(' + JSON.stringify(template) + ',' + manifest.length + ');');
   write('fishing-art.js', '(' + serveArt + ')(' + JSON.stringify(manifest) + ');');
-  return { refs: refs.length, unique: manifest.length, shared, artBytes: manifest.reduce((n, [,s]) => n+s, 0) };
+  return { refs: refs.length, unique: manifest.length, shared, tridentBytes: manifest.reduce((n,[,s,,ship])=>n+(ship?0:s),0), artBytes: manifest.reduce((n, [,s]) => n+s, 0) };
 }
 // The shop's lossless masters are also the fallback for 4K. Preserve dimensions
 // and every alpha value. Measure colour error on the visible pixels only.
@@ -197,6 +224,17 @@ async function build() {
     index.set(sha(bytes), file);
   }
   const pack = await packScene(index);
+  const packBoatModel = require('./pack-boat-model.cjs');
+  let modelSavings = 0;
+  for (const file of files.filter(f => /^assets\/(?:boat-dog|fishing-boat|oar|odysseus|quiver)-[\w-]+\.glb$/.test(f))) {
+    const original = read(file);
+    const reduced = packBoatModel(original);
+    if (reduced === original) continue;
+    const target = file.replace(/\.glb$/, '-' + sha(reduced).slice(0,10) + '.glb');
+    names.set(file,target);
+    modelSavings += original.length - reduced.length;
+    write(target,reduced);
+  }
   const missing = new Set([...names.keys()].filter(f => !tiles.includes(f)));
   let tileReferences = 0;
   for (const file of files) {
@@ -227,11 +265,26 @@ async function build() {
   assert.equal(tileReferences, 1);
   assert.deepEqual([...missing], []);
   const before = files.reduce((n, file) => n + fs.statSync(path.join(input, file)).size, 0);
-  const stats = { before, after: total, saved: before - total, pack, exact: changed.length,
+  const stats = { before, after: total, saved: before - total, pack, modelSavings, exact: changed.length,
     nativeShopFiles: fullSize.size,
     nativeShopSavings: [...fullSize.values()].reduce((n, item) => n + item.from - item.to, 0),
     imageSavings: changed.reduce((n, item) => n + item.from - item.to, 0) };
-  console.log(output, stats);
+  if (release) {
+    // Only swap completed builds in the application root. Keep the last output for recovery.
+    assert.equal(path.resolve(process.cwd()),path.resolve(__dirname,'..'));
+    // The following raw build replaces this backup in Vite's own output tree.
+    const backup = path.join(input,'.previous-release');
+    if (fs.existsSync('dist')) {
+      assert(!fs.lstatSync('dist').isSymbolicLink() && fs.statSync('dist').isDirectory());
+      fs.renameSync('dist',backup);
+    }
+    try { fs.renameSync(output,'dist'); }
+    catch (error) {
+      if (fs.existsSync(backup)) fs.renameSync(backup,'dist');
+      throw error;
+    }
+  }
+  console.log(release ? 'dist' : output, stats);
   fs.writeFileSync(folder + '/results.json', JSON.stringify({ ...stats, changed, fullSize: Object.fromEntries(fullSize) }, null, 2));
 }
 sharp.cache(false);

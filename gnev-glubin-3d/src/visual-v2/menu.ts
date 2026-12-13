@@ -58,6 +58,11 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   }
   function onMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;
+    if (visible && event.data.type === 'shown') {
+      frame.hidden = false;
+      frame.contentWindow?.postMessage({ channel:'ithaca-menu', type:'focus' }, location.origin);
+      return;
+    }
     if (event.data.type === 'audio') {
       const { name, level } = event.data;
       if ((name === 'sound' || name === 'music') && Number.isInteger(level) && level >= 0 && level <= 100) {
@@ -80,7 +85,7 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   window.addEventListener('message', onMessage);
   load();
   return {
-    show() { visible = true; frame.hidden = false; sync(); },
+    show() { visible = true; sync(); },
     hide() { visible = false; frame.hidden = true; sync(); },
     setAudio(name, level) {
       frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: 'audio', name, level }, location.origin);

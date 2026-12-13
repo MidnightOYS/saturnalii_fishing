@@ -103,6 +103,9 @@ module.exports = function patchScene(edit) {
     `    if (this.phase !== "night" && !this.enemies.length && !this.arrivals.length && !this.arrows.length) return;
     this.releaseArrivals();`);
 
+  // A hosted deck has one fixed bay until the player returns to the map.
+  edit('  mountLocations() {', '  mountLocations() {\n    if (new URL(location.href).searchParams.get("bay")==="trident") return;');
+  edit('if (pen===this.sail.pen)', 'if (pen===this.sail?.pen)');
   edit('function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house) {',
     'function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house, selectLocation) {');
   edit('const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house);',

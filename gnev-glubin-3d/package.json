@@ -8,15 +8,20 @@
     "dev:visual-v2": "vite --mode visual-v2 --open /visual-v2.html",
     "import:fishing-scene": "node scripts/import-acoustic-fishing.cjs",
     "check": "tsc --noEmit",
-    "build": "npm run build:visual-v2 -- --outDir dist && node -e \"require('node:fs').copyFileSync('dist/visual-v2.html', 'dist/index.html')\"",
+    "build": "tsc --noEmit && vite build --mode visual-v2 --outDir .generated/visual-v2-raw && node scripts/build-compact-preview.cjs --release",
     "build:water": "vite build --mode water-demo && vite build --mode watercolor-demo && vite build --mode water-lab && vite build --mode water-layers && vite build --mode water-collection",
     "preview": "vite preview",
-    "build:visual-v2": "npm run check && vite build --mode visual-v2"
+    "build:visual-v2": "npm run check && vite build --mode visual-v2",
+    "test": "node --experimental-transform-types --test scripts/test-*.mjs",
+    "test:game": "node scripts/qa-release.cjs",
+    "build:raw": "npm run build:visual-v2 -- --outDir dist && node -e \"require('node:fs').copyFileSync('dist/visual-v2.html', 'dist/index.html')\""
   },
   "devDependencies": {
     "@types/three": "0.160.0",
     "typescript": "5.9.3",
-    "vite": "8.0.13"
+    "vite": "8.4.2",
+    "sharp": "0.35.6",
+    "playwright": "1.66.0"
   },
   "dependencies": {
     "three": "0.160.1"

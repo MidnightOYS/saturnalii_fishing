@@ -12,13 +12,31 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: gnev-glubin-3d
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm --prefix gnev-glubin-3d install --no-audit --no-fund
-      - run: npm --prefix gnev-glubin-3d run build
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: gnev-glubin-3d/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: git diff --exit-code -- package-lock.json
+      - run: npm test
+      - run: npm run build
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run test:game
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-v2-qa
+          path: gnev-glubin-3d/.generated/release-qa/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: gnev-glubin-visual-v2

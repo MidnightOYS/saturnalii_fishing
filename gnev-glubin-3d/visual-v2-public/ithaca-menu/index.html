@@ -233,22 +233,57 @@ function play(media) {
   });
 }
 
+let videoRequest = 0, checkingVideo = false, avoid4K = false, qualityCheck = 0;
+function useVideo(large) {
+  clearTimeout(qualityCheck);
+  tide.src = large ? "tide-4k.mp4" : "tide-1080.mp4";
+  play(tide);
+  if (!large || !tide.getVideoPlaybackQuality) return;
+  const before = tide.getVideoPlaybackQuality();
+  qualityCheck = setTimeout(() => {
+    if (!visible || starting || document.hidden || !tide.src.endsWith("tide-4k.mp4")) return;
+    const after = tide.getVideoPlaybackQuality();
+    const frames = after.totalVideoFrames - before.totalVideoFrames;
+    const dropped = after.droppedVideoFrames - before.droppedVideoFrames;
+    if ((frames > 60 && dropped > frames * .1) || (frames < 2 && tide.readyState < 3)) {
+      avoid4K = true;
+      useVideo(false);
+    }
+  }, 6000);
+}
+
+async function chooseVideo() {
+  const request = ++videoRequest;
+  checkingVideo = true;
+  let large = !avoid4K && (graphics ? graphics.height === 2160 :
+    innerWidth > 760 && innerHeight > 500 && (innerWidth * devicePixelRatio > 1920 || innerHeight * devicePixelRatio > 1080));
+  if (large && navigator.mediaCapabilities?.decodingInfo) {
+    try {
+      const result = await navigator.mediaCapabilities.decodingInfo({type:"file", video:{
+        contentType:'video/mp4; codecs="avc1.640034"',width:3840,height:2160,bitrate:13700000,framerate:60,
+      }});
+      large = result.supported && result.smooth;
+    } catch { large = false; }
+  }
+  if (request !== videoRequest) return;
+  checkingVideo = false;
+  if (visible && !starting && !document.hidden && !still.matches) useVideo(large);
+}
+
 function startMedia() {
   if (!visible || starting || document.hidden) return;
   if (!still.matches && !graphics?.posterOnly) {
     if (!tide.hasAttribute("src")) {
-      const density = devicePixelRatio || 1;
-      const compact = innerWidth <= 760 || innerHeight <= 500;
-      const needs4K = graphics ? graphics.height === 2160 :
-        !compact && (innerWidth * density > 1920 || innerHeight * density > 1080);
-      tide.src = needs4K ? "tide-4k.mp4" : "tide-1080.mp4";
-    }
-    if (tide.paused) play(tide);
+      if (!checkingVideo) void chooseVideo();
+    } else if (tide.paused) play(tide);
   }
   if (song.paused && song.volume) play(song);
 }
 
 function stopTide() {
+  videoRequest++;
+  checkingVideo = false;
+  clearTimeout(qualityCheck);
   if (!tide.hasAttribute("src")) return;
   tide.pause();
   tide.removeAttribute("src");
@@ -304,7 +339,9 @@ window.addEventListener("message", event => {
     byId("continue").hidden = !event.data.hasSave;
     byId("bad-save").hidden = !event.data.damaged;
     startMedia();
-    byId(event.data.hasSave ? "continue" : "new-game").focus({preventScroll: true});
+    parent.postMessage({channel:"ithaca-menu",type:"shown"}, location.origin);
+  } else if (event.data.type === "focus" && visible && !starting) {
+    byId(byId("continue").hidden ? "new-game" : "continue").focus({preventScroll:true});
   } else if (event.data.type === "hide") {
     visible = false;
     stopTide();

@@ -123,11 +123,18 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     // The scene skips creating its developer controls when rhythm-test is off.
     const source = new URL(url);
     source.searchParams.set('render-height', String(pageGraphics().height));
+    if (options.mode === 'deck') source.searchParams.set('bay', options.location);
     if (options.mode === 'deck') source.searchParams.set('rhythm-test', '0');
     frame.src = source.href;
     frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });
     screen.prepend(frame);
-    loadTimer = window.setTimeout(() => fail('Рыбалка не загрузилась. Попробуй ещё раз.'), 60_000);
+    function progress() {
+      if (!completeLoad && port) return;
+      clearTimeout(loadTimer);
+      loadTimer = window.setTimeout(() => fail('Рыбалка не загрузилась. Попробуй ещё раз.'), 60_000);
+    }
+    frame.addEventListener('fishing-progress', progress);
+    progress();
     return new Promise<void>(resolve => { completeLoad = resolve; });
   }
   function openUnderCover() {

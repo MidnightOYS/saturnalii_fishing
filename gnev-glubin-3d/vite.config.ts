@@ -5,8 +5,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
-const { copyScene, prepareBundledFishingScene } = createRequire(import.meta.url)('./scripts/import-acoustic-fishing.cjs') as {
-  copyScene(source: string, destination: string): void;
+const { prepareBundledFishingScene } = createRequire(import.meta.url)('./scripts/import-acoustic-fishing.cjs') as {
   prepareBundledFishingScene(destination: string): Promise<string>;
 };
 const acousticOverride = '.generated/acoustic-fishing.html';
@@ -59,8 +58,8 @@ export default defineConfig(({ mode }) => {
         // Windows. Build the bundled scene directly in the output directory.
         const destination = resolve(output.dir, acousticEntry);
         mkdirSync(dirname(destination), { recursive: true });
-        if (existsSync(acousticOverride)) copyScene(acousticOverride, destination);
-        else await prepareBundledFishingScene(destination);
+        // Only the dev server accepts a local override. Releases use the tracked archive.
+        await prepareBundledFishingScene(destination);
       },
     }] : [],
     publicDir: visual ? 'visual-v2-public' : 'public',

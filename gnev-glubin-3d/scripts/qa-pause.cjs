@@ -190,6 +190,7 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('#scene').width === 1440);
     for (const phase of ['evening','night','day']) {
       await page.locator('[data-time-phase="' + phase + '"]').evaluate(el => el.click());
+      await page.waitForFunction(phase=>document.getElementById('scene').dataset.phase===phase,phase);
       await trigger.click();
       await card.waitFor();
       assert.equal(await card.evaluate(node => node.style.getPropertyValue('--moon')), phase === 'night' ? '1' : '0');

@@ -81,7 +81,8 @@ function element<T extends HTMLElement>(id: string) {
 function readImage(file: string) {
   const image = new Image();
   image.src = new URL(file, ASSET_ROOT).href;
-  return image.decode().then(() => image);
+  const deadline = window.setTimeout(() => image.removeAttribute('src'), 45000);
+  return image.decode().then(() => image).finally(() => clearTimeout(deadline));
 }
 
 function canvas2d(width: number, height: number) {
@@ -609,6 +610,7 @@ async function start(initialTime: number) {
     if (previousBlend && blend.from === previousBlend.from && blend.to === previousBlend.to &&
         blend.mix === previousBlend.mix) return;
     previousBlend = blend;
+    if (sceneCanvas.dataset.phase !== blend.from) sceneCanvas.dataset.phase = blend.from;
     const from = lights[blend.from], to = lights[blend.to];
     sunlight.intensity = from.direct + (to.direct - from.direct) * blend.mix;
     ambient.intensity = from.ambient + (to.ambient - from.ambient) * blend.mix;
