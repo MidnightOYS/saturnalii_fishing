@@ -33,7 +33,7 @@ const colorKeys = Object.keys(fishingSpotColors) as ColorKey[];
 
 export function defaultFishingSpotSettings(): FishingSpotSettings {
   const numeric = Object.fromEntries(rangeKeys.map(key => [key, fishingSpotRanges[key].initial])) as NumericSettings;
-  return { ...numeric, ...fishingSpotColors, enabled: true, testSpots: false, mode: 'edge' };
+  return { ...numeric, ...fishingSpotColors, enabled: false, testSpots: false, mode: 'edge' };
 }
 
 export function readFishingSpotSettings(input: unknown): FishingSpotSettings {
@@ -60,7 +60,9 @@ export function readFishingSpotSettings(input: unknown): FishingSpotSettings {
 export function mountFishingSpotSettings(host: HTMLElement) {
   let saved: unknown;
   try {
-    saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    const previous = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    // Keep existing tuning but start with a clear map until the player opts back in.
+    saved = previous?.mapVisibilitySet ? previous : { ...previous, enabled: false };
   } catch {
     // Invalid or unavailable storage starts the panel at its defaults.
   }
@@ -101,7 +103,7 @@ export function mountFishingSpotSettings(host: HTMLElement) {
 
   function persist() {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      localStorage.setItem(storageKey, JSON.stringify({ ...state, mapVisibilitySet: true }));
     } catch {
       // The settings remain active for this session.
     }

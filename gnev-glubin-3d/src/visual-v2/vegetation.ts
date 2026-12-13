@@ -219,14 +219,23 @@ export class VegetationEditor {
   private initializeCompositions() {
     const initialized = new Set(this.data.initializedCompositions);
     for (const compositionId of compositionIds) {
-      if (initialized.has(compositionId) || this.data.instances.some(item => item.compositionId === compositionId)) continue;
+      const restored = initialized.has(compositionId) || this.data.instances.some(item => item.compositionId === compositionId);
       for (const [index, placement] of vegetationCompositions[compositionId].placements.entries()) {
+        const id = 'flora-' + compositionId + '-' + index;
+        const assetId = 'flora-' + placement.species;
+        if (restored) {
+          // Clear only the original plants at Zeus, keeping hand-moved or custom plants.
+          if (placement.hidden) {
+            const saved = this.data.instances.find(item => item.id === id);
+            if (saved && saved.assetId === assetId && saved.x === placement.x && saved.y === placement.y) saved.visible = false;
+          }
+          continue;
+        }
         this.data.instances.push({
-          id: 'flora-' + compositionId + '-' + index,
-          assetId: 'flora-' + placement.species,
+          id, assetId,
           x: placement.x, y: placement.y, scale: placement.scale ?? 1, rotation: 0,
           flip: placement.flip ?? false, opacity: 1, tint: '#ffffff', depth: 0,
-          visible: true, locked: false, origin: 'group', groupId: 'flora-' + compositionId,
+          visible: !placement.hidden, locked: false, origin: 'group', groupId: 'flora-' + compositionId,
           compositionId,
         });
       }

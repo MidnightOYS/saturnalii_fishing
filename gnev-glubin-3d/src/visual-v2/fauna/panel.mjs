@@ -6,19 +6,30 @@ import {
 const STORAGE_KEY = 'gnev-glubin.visual-v2.fauna.v1';
 let nextPanel = 0;
 
+function mapDefaults() {
+  const config = preset('balanced');
+  config.global.enabled = false;
+  return config;
+}
+
 export function loadFaunaSettings() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return readPreset(saved);
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (saved?.version === 1) {
+      const config = normalizeSettings(saved);
+      // Old presets enabled schools and jellyfish by default. Keep all other tuning.
+      if (!saved.mapVisibilitySet) config.global.enabled = false;
+      return config;
+    }
   } catch {
     // The local preview can run with storage disabled.
   }
-  return preset('balanced');
+  return mapDefaults();
 }
 
 function persist(config) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...config, mapVisibilitySet: true }));
   } catch {
     // Import and export remain available.
   }
@@ -205,7 +216,7 @@ export function mountFaunaPanel(host, {initial = loadFaunaSettings(), onChange, 
       message.textContent = 'Группы расставлены заново.';
     }),
     button('Сбросить настройки фауны', () => {
-      commit(preset('balanced'));
+      commit(mapDefaults());
       onRestart?.();
       message.textContent = 'Восстановлен исходный микс.';
     }),

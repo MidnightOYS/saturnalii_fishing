@@ -5,7 +5,9 @@ const path = require('node:path');
 const { createServer } = require('node:http');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { seedSaveOnFirstLoad, gotoGame, reloadGame } = require('./qa-game-entry.cjs');
-const root = path.resolve(__dirname, '../dist/visual-v2');
+const dist = path.resolve(__dirname, '../dist');
+const root = fs.existsSync(path.join(dist, 'visual-v2.html')) ? dist : path.join(dist, 'visual-v2');
+const desktop = process.env.GG_QA_DESKTOP === '1';
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.webp':'image/webp' };
 const server = createServer((req, res) => {
   const file = path.resolve(root, '.' + new URL(req.url, 'http://localhost').pathname);
@@ -15,9 +17,9 @@ const server = createServer((req, res) => {
 });
 async function run() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH, args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const browser = await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH, args:['--use-angle=' + (process.env.GG_QA_ANGLE || 'swiftshader'),'--enable-unsafe-swiftshader']});
   try {
-    const page = await browser.newPage({viewport:{width:864,height:540}, reducedMotion:'reduce'});
+    const page = await browser.newPage({viewport:desktop ? {width:1920,height:1080} : {width:864,height:540}, reducedMotion:'reduce'});
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => {if(m.type() === 'error') errors.push(m.text());});
@@ -42,7 +44,7 @@ async function run() {
           this.uniform1i(count,n);original.apply(this,args);const after=pixels();
           let delta=0, energy=0;
           for (let i=0;i<after.length;i+=4) {const d=Math.abs(after[i]-before[i])+Math.abs(after[i+1]-before[i+1])+Math.abs(after[i+2]-before[i+2]); if(d>8) delta++; energy+=d;}
-          cb({count:n, mode:get('u_fishMode'), time:get('u_fishTime'), sweep:get('u_fishSweep'), darkness:get('u_fishDarkness'), delta, energy});
+          cb({count:n, fauna:get('u_hasFauna'), mode:get('u_fishMode'), time:get('u_fishTime'), sweep:get('u_fishSweep'), darkness:get('u_fishDarkness'), delta, energy});
         };
       }
     });
@@ -50,6 +52,13 @@ async function run() {
     const settings=page.locator('#settings-toggle');const openFish=async()=>{await settings.click();await page.locator('#s-tab-fishing-spots').click();};
     const sample=()=>page.evaluate(()=>Promise.race([window.sampleFish(),new Promise((_,no)=>setTimeout(()=>no(Error('No water draw')),45000))]));
     await gotoGame(page, url); await openFish();
+    assert(!await page.locator('#fish-enabled').isChecked());
+    const initial = await sample();
+    assert.equal(initial.count, 0);
+    assert.equal(initial.delta, 0);
+    assert.equal(initial.fauna, false);
+    console.log('PASS default map without markings, orbit, fish or jellyfish');
+    await page.locator('#fish-enabled').check();
     assert(await page.locator('#fish-edgeSpeed').isVisible());assert(!await page.locator('#fish-centerSize').isVisible());
     await page.locator('#fish-testSpots').check();
     const edge=await sample(); assert.equal(edge.count,2);assert.equal(edge.mode,1);assert(edge.delta>50);console.log('PASS edge',edge);
@@ -62,15 +71,15 @@ async function run() {
     const still=await sample();assert(still.delta>50);console.log('PASS still water',still);
     await page.locator('#s-tab-day-cycle').click();const night=page.locator('[data-time-phase="night"]'); await night.click();
     const dark=await sample();assert(dark.darkness>.95);assert(dark.delta>50);console.log('PASS night',dark);
-    await page.setViewportSize({width:390,height:844});await page.locator('#s-tab-fishing-spots').click();
-    const bb=await page.locator('#settings').boundingBox();assert(bb.x>=0&&bb.x+bb.width<=391);
+    await page.setViewportSize(desktop ? {width:1440,height:900} : {width:390,height:844});await page.locator('#s-tab-fishing-spots').click();
+    const bb=await page.locator('#settings').boundingBox();assert(bb.x>=0&&bb.x+bb.width<=page.viewportSize().width+1);
     await page.locator('#fish-enabled').focus();await page.keyboard.press('Space');
     assert(!await page.locator('#fish-mode').isVisible());const off=await sample();assert.equal(off.count,0);assert.equal(off.delta,0);
     await page.keyboard.press('Space');await page.keyboard.press('Escape');
     assert.equal(await settings.getAttribute('aria-expanded'),'false');assert(await settings.evaluate(x=>x===document.activeElement));
     await reloadGame(page);await openFish();assert.equal(await page.locator('#fish-mode').inputValue(),'center');assert.equal(await page.locator('#fish-centerSize').inputValue(),'175');assert(await page.locator('#fish-testSpots').isChecked());
     await page.locator('#fish-reset').click();assert.equal(await page.locator('#fish-mode').inputValue(),'edge');assert.equal(await page.locator('#fish-centerSize').inputValue(),'100');assert(!await page.locator('#fish-testSpots').isChecked());
-    assert.deepEqual(errors,[]);console.log('PASS mobile / keyboard / persistence / reset / page, HTTP and shader errors');
+    assert.deepEqual(errors,[]);console.log('PASS keyboard / persistence / reset / page, HTTP and shader errors');
   } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());
