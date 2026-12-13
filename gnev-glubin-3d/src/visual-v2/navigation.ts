@@ -123,7 +123,7 @@ export class BoatNavigation {
 
   private safeSpawn(spawn: Point) {
     const { width, height } = this.map;
-    const safeSpawn = this.canOccupy(spawn) ? spawn : this.nearestCell(spawn, Math.hypot(width, height), [this.heading]);
+    const safeSpawn = this.canManeuver(spawn) ? spawn : this.nearestCell(spawn, Math.hypot(width, height), [this.heading], true);
     if (!safeSpawn) throw new Error('В гавани не нашлось свободного места для лодки.');
     return { ...safeSpawn };
   }
@@ -142,7 +142,7 @@ export class BoatNavigation {
   }
 
   setScale(scale: number) {
-    if (!Number.isFinite(scale) || scale <= 0 || !this.canOccupy(this.position, this.heading, scale)) return false;
+    if (!Number.isFinite(scale) || scale <= 0 || !this.canManeuver(this.position, this.heading, scale)) return false;
     const destination = this.destination;
     const grows = scale > this.scale;
     this.scale = scale;
@@ -192,6 +192,16 @@ export class BoatNavigation {
       }
     }
     return true;
+  }
+
+  // A pose must leave at least one short, navigable keyboard exit. This also
+  // repairs old checkpoints wedged in tiny pockets of the rasterised coast.
+  canManeuver(point: Point, heading = this.heading, scale = this.scale) {
+    if (!this.canOccupy(point, heading, scale)) return false;
+    if (this.clearance[this.cellAt(point)] > this.hullRadius * scale + cellSize) return true;
+    return directions.some(([dx, dy]) =>
+      this.canOccupy({ x: point.x + dx * movementStep, y: point.y + dy * movementStep }, heading, scale)
+      && this.canOccupy({ x: point.x + dx * .5, y: point.y + dy * .5 }, heading, scale));
   }
 
   steerTo(point: Point) {
@@ -257,7 +267,7 @@ export class BoatNavigation {
     };
   }
 
-  private nearestCell(point: Point, limit: number, possibleHeadings = headings) {
+  private nearestCell(point: Point, limit: number, possibleHeadings = headings, requireExit = false) {
     const left = Math.max(0, Math.floor((point.x - limit) / cellSize));
     const top = Math.max(0, Math.floor((point.y - limit) / cellSize));
     const right = Math.min(this.columns - 1, Math.floor((point.x + limit) / cellSize));
@@ -268,7 +278,8 @@ export class BoatNavigation {
       for (let column = left; column <= right; column++) {
         const candidate = this.pointAt(row * this.columns + column);
         const separation = distance(candidate, point);
-        if (separation < bestDistance && possibleHeadings.some(heading => this.canOccupy(candidate, heading))) {
+        if (separation < bestDistance && possibleHeadings.some(heading => requireExit
+          ? this.canManeuver(candidate, heading) : this.canOccupy(candidate, heading))) {
           nearest = candidate;
           bestDistance = separation;
         }

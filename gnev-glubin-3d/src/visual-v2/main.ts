@@ -3,6 +3,7 @@ import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { simulationSeconds } from './simulation';
 import { mapResolution, pageGraphics, pixelRatio } from './graphics';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { BoatNavigation, type Point } from './navigation';
@@ -33,7 +34,7 @@ import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
-import { loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, writeIthacaSave } from './fishing/inventory-state';
+import { damagedSave, loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, writeIthacaSave } from './fishing/inventory-state';
 import { mountMapPrompts } from './map-prompts';
 import { mountPauseMenu, type AudioChannel, type SceneControls } from './pause-menu';
 import { mountGameMenu } from './menu';
@@ -134,7 +135,7 @@ async function readSprites(): Promise<SpriteArt[]> {
   const response = await fetch(new URL('sprites.json', ASSET_ROOT));
   if (!response.ok) throw new Error(`Слои гавани: HTTP ${response.status}`);
   const metadata: HarborSprite[] = await response.json();
-  return Promise.all(metadata.sort((a, b) => a.depth - b.depth).map(async sprite => ({
+  return Promise.all(metadata.filter(sprite => !(sprite.submerged && sprite.baked)).sort((a, b) => a.depth - b.depth).map(async sprite => ({
     sprite, image: await readImage(sprite.file),
   })));
 }
@@ -524,7 +525,7 @@ async function start() {
   dayCycle.onRetry(() => { void loadPhaseArt(); });
   const obstacles = sprites.map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
   const navigationMap = { width: WIDTH, height: HEIGHT, coast, obstacles };
-  const collisionOverlay = prepareCollisionOverlay(coast, obstacles);
+  let collisionOverlay: HTMLCanvasElement | undefined;
   let boatScale = sizeInput.valueAsNumber / 100;
   let navigation: BoatNavigation;
   let audioContext: AudioContext | undefined;
@@ -550,7 +551,7 @@ async function start() {
   const boat = createPoseidonBoat({
     length: BOAT_LENGTH,
     initial: boatPose(SPAWN),
-    canOccupy: (x, z, angle) => navigation.canOccupy(
+    canOccupy: (x, z, angle) => navigation.canManeuver(
       boatPoint(x, z), Math.atan2(Math.sin(angle) * PROJECT_Z, Math.cos(angle)),
     ),
     isWater: (x, z) => navigation?.isWater(boatPoint(x, z)) ?? true,
@@ -995,7 +996,7 @@ async function start() {
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
-    const elapsed = Math.max(0, (now - lastTime) / 1000);
+    const elapsed = simulationSeconds((now - lastTime) / 1000, document.hidden);
     const dt = Math.min(.05, elapsed);
     lastTime = now;
     syncMapInput();
@@ -1054,7 +1055,7 @@ async function start() {
     if (blocked && !wasBoatBlocked) clearSceneInput();
     wasBoatBlocked = blocked;
     direction.y /= PROJECT_Z;
-    boat.update(dt, {
+    boat.update(elapsed, {
       direction, speedMultiplier, blocked, scale: boatScale,
       reducedMotion: reducedMotion.matches,
       isNight: (blend.mix < .5 ? blend.from : blend.to) === 'night',
@@ -1121,7 +1122,8 @@ async function start() {
     const scaleX = overlay.width / width;
     const scaleY = overlay.height / height;
     overlayContext!.setTransform(scaleX, 0, 0, scaleY, -left * scaleX, -top * scaleY);
-    if (debugInput.checked) {
+    if (studioEnabled && debugInput.checked) {
+      collisionOverlay ??= prepareCollisionOverlay(coast, obstacles);
       overlayContext!.drawImage(collisionOverlay, 0, 0);
       overlayContext!.strokeStyle = '#fce5b6';
       overlayContext!.lineWidth = 2;
@@ -1221,4 +1223,5 @@ const menu = mountGameMenu({
     syncMixer();
   },
   hasSave: () => !!readIthacaSave(),
+  saveDamaged: damagedSave,
 });

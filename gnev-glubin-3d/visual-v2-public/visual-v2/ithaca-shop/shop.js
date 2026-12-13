@@ -795,7 +795,6 @@ class ShopBasketView extends AcousticBasketView {
 
 function openShop(port, setSceneActive) {
   const run = new IthacaShopRun();
-  const initialState = IthacaTrade.snapshot(run);
   const standalone = !port;
   let lastState;
   let active=standalone;
@@ -1181,10 +1180,8 @@ function openShop(port, setSceneActive) {
         return;
       }
       if (data?.type!=="open") return;
-      if (data.state!==undefined) {
-        try { restoreState(data.state); }
-        catch { restoreState(initialState); lastState=undefined; }
-      }
+      try { restoreState(data.state); }
+      catch { port.postMessage({type:"load-error"}); return; }
       if (data.time) harbor.setSharedTime(data.time);
       enter();
       port.postMessage({type:"opened"});

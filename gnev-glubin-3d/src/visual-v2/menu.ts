@@ -9,6 +9,7 @@ export interface GameMenuOptions {
   onAudio: (channel: AudioChannel, level: number) => void;
   /** Re-evaluated every time the menu is shown. */
   hasSave: boolean | (() => boolean);
+  saveDamaged?: () => boolean;
   /** Optional URL for an alternate copy of the menu assets. */
   assetRoot?: string;
 }
@@ -35,7 +36,7 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   function sync() {
     if (!ready || destroyed) return;
     const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
-    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, graphics: pageGraphics() }, location.origin);
+    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, damaged: options.saveDamaged?.(), graphics: pageGraphics() }, location.origin);
   }
   function onMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;

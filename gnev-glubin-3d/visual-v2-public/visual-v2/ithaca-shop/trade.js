@@ -528,6 +528,11 @@ globalThis.VisualV2IthacaInventory = Object.freeze({
   shapeOf,
   snapshot: IthacaTrade.snapshot,
   restore: IthacaTrade.restore,
+  // Run the same geometry and catalogue validation without creating a demo basket.
+  accepts(state) {
+    try { IthacaTrade.restore({ select() {} },state); return true; }
+    catch { return false; }
+  },
   createRun: () => new IthacaShopRun(),
   chooseBasket: chooseFishingBasket,
   fillBasket: fillFishingBasket,

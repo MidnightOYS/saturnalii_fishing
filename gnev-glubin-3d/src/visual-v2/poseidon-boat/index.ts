@@ -1,6 +1,8 @@
 import { Group, Vector2, Vector3 } from 'three';
+import { stepCoastMotion } from './coast-motion';
+import { motionSteps } from '../simulation';
 import type { Material, Object3D, Texture } from 'three';
-import { animateHull, BoatWater, createCrew, HullWaterline, stepBoatMotion } from './published-runtime.mjs';
+import { animateHull, BoatWater, createCrew, HullWaterline } from './published-runtime.mjs';
 import type { Direction, NativeMotion } from './published-runtime.mjs';
 
 export { createRowingAudio } from './rowing-audio';
@@ -118,38 +120,6 @@ function hullOutline(hull: Object3D, waterline: HullWaterline, scale: number) {
   });
 }
 
-// The handoff moves in increments of at most four source units. On a raster coast,
-// project the blocked increment onto a nearby passable direction to retain side slip.
-const COAST_SLIDE_ANGLES = [Math.PI / 8, Math.PI / 4, 3 * Math.PI / 8];
-function moveAlongCoast(
-  motion: NativeMotion,
-  dx: number,
-  dz: number,
-  canOccupy: BoatOptions['canOccupy'],
-) {
-  const increments = Math.ceil(Math.hypot(dx, dz) / 4);
-  if (!increments) return;
-  dx /= increments;
-  dz /= increments;
-
-  function move(x: number, z: number) {
-    if (!canOccupy(x, z, motion.angle)) return false;
-    motion.x = x;
-    motion.y = z;
-    return true;
-  }
-
-  for (let i = 0; i < increments; i++) {
-    if (move(motion.x + dx, motion.y + dz)) continue;
-    for (const angle of COAST_SLIDE_ANGLES) {
-      const along = Math.cos(angle) ** 2;
-      const across = Math.sin(angle) * Math.cos(angle);
-      if (move(motion.x + dx * along - dz * across, motion.y + dz * along + dx * across) ||
-          move(motion.x + dx * along + dz * across, motion.y + dz * along - dx * across)) break;
-    }
-  }
-}
-
 export function createPoseidonBoat(options: BoatOptions) {
   const crewRoot = new Group();
   const waterRoot = new Group();
@@ -215,8 +185,10 @@ export function createPoseidonBoat(options: BoatOptions) {
     const dt = Math.min(seconds, 0.06);
     if (blocked) stop();
     if (!blocked) {
-      stepBoatMotion(native, direction, 80 * speedMultiplier, false, dt,
-        (state, dx, dz) => moveAlongCoast(state, dx, dz, canOccupy), canOccupy);
+      const steps = motionSteps(seconds);
+      for (let i = 0; i < steps; i++) {
+        stepCoastMotion(native, direction, 80 * speedMultiplier, seconds / steps, canOccupy);
+      }
     }
 
     Object.assign(world, native, {

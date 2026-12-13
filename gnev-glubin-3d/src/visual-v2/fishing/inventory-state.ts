@@ -38,12 +38,37 @@ interface TradeModel {
 type IthacaSave = ShopState & { checkpoint?: HarborCheckpoint };
 let memorySave: IthacaSave | undefined;
 let storageAvailable = true;
+let damaged = false;
+export function damagedSave() { return damaged; }
+
+function rejectSave(source: string) {
+  damaged = true;
+  memorySave = undefined;
+  try {
+    const prefix = ITHACA_SAVE_KEY + '.recovery.';
+    // Never overwrite an earlier recovery copy, even on a later failed run.
+    if (!Object.keys(localStorage).some(key => key.startsWith(prefix) && localStorage.getItem(key) === source)) {
+      let index = 1;
+      while (localStorage.getItem(prefix + index) !== null) index++;
+      localStorage.setItem(prefix + index, source);
+    }
+  } catch {
+    // Preserve the damaged original if a backup cannot be written.
+    storageAvailable = false;
+  }
+  return undefined;
+}
 
 function readSave() {
   if (storageAvailable) {
     try {
-      const raw = JSON.parse(localStorage.getItem(ITHACA_SAVE_KEY) ?? 'null');
+      const source = localStorage.getItem(ITHACA_SAVE_KEY);
+      let raw;
+      try { raw = source === null ? null : JSON.parse(source); }
+      catch { return rejectSave(source!); }
       const state = readShopState(raw);
+      if (source !== null && !state) return rejectSave(source);
+      damaged = false;
       if (!state) memorySave = undefined;
       else {
         const checkpoint = raw.checkpoint;
@@ -62,6 +87,8 @@ function readSave() {
 
 function writeSave(state: ShopState, checkpoint?: HarborCheckpoint) {
   memorySave = { ...state, checkpoint };
+  damaged = false;
+  if (!storageAvailable) return 'memory';
   try {
     localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(memorySave));
     storageAvailable = true;
@@ -82,7 +109,7 @@ export function readHarborCheckpoint() {
 
 export function writeIthacaSave(raw: unknown, checkpoint = readHarborCheckpoint()) {
   const state = readShopState(raw);
-  return state ? writeSave(state, checkpoint) : 'invalid';
+  return state && !damaged ? writeSave(state, checkpoint) : 'invalid';
 }
 
 export function saveHarborCheckpoint(checkpoint: HarborCheckpoint) {
@@ -96,10 +123,10 @@ function createFishingInventory(model: TradeModel) {
   function readBasket() {
     const saved = readIthacaSave();
     const basket = model.createRun();
-    if (saved) {
-      try { model.restore(basket, saved); }
-      catch { /* The same starter basket is used if the shop rejects a damaged save. */ }
-    }
+    model.restore(basket, saved ?? {
+      version: 1, basket: 'wicker', coins: 0, instrument: 'wooden-harp', activeBait: 'bait-worm',
+      nextId: 0, moonSecured: false, ownsCloak: false, items: [],
+    });
     return basket;
   }
 

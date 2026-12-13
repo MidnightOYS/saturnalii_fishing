@@ -43,6 +43,10 @@ export function readShopState(value: unknown): ShopState | undefined {
     || (activeBait !== 'bait-worm' && activeBait !== 'bait-fly' && activeBait !== 'bait-lure')
     || !isInteger(nextId, 0) || !Array.isArray(items)) return;
 
+  const catalog = (globalThis as typeof globalThis & {
+    VisualV2IthacaInventory?: { accepts(value: unknown): boolean };
+  }).VisualV2IthacaInventory;
+  if (catalog && !catalog.accepts(value)) return;
   const cells = basket === 'leather' ? 6 : 5;
   if (items.length > cells * cells) return;
   const ids = new Set<number>();

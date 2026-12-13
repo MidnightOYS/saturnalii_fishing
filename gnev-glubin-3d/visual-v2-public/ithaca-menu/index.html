@@ -7,6 +7,11 @@
   <title>Итака — Подводное царство</title>
   <link rel="preload" href="tide-poster.webp" as="image" fetchpriority="high">
   <style>
+#bad-save {
+  position: fixed; inset: 12px auto auto 50%; transform: translateX(-50%); z-index: 20;
+  max-width: 90vw; border-radius: 10px; padding: 10px 18px; text-align: center;
+  font: 16px/1.35 system-ui, sans-serif; color: #fff3ce; background: #051d22ed;
+}
 @font-face {
   font-family: "Caesar Dressing Cyrillic";
   src: url("font.otf") format("opentype");
@@ -177,6 +182,7 @@ dialog :is(button, a):focus-visible { outline: none; color: var(--lit); text-sha
 </head>
 <body>
   <video id="tide" muted loop playsinline preload="none" aria-hidden="true" poster="tide-poster.webp"></video>
+  <p id="bad-save" role="status" hidden>Корзина повреждена. Исходная запись сохранена в браузере. Можно начать новую игру.</p>
   <main aria-label="Главное меню">
     <img class="title" src="title.webp" alt="Итака" draggable="false" fetchpriority="high">
     <div class="actions">
@@ -296,6 +302,7 @@ window.addEventListener("message", event => {
     starting = false;
     document.querySelector(".actions [aria-disabled]")?.removeAttribute("aria-disabled");
     byId("continue").hidden = !event.data.hasSave;
+    byId("bad-save").hidden = !event.data.damaged;
     startMedia();
     byId(event.data.hasSave ? "continue" : "new-game").focus({preventScroll: true});
   } else if (event.data.type === "hide") {
