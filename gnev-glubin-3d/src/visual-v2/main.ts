@@ -886,7 +886,7 @@ async function start(initialTime: number) {
       // Debit happens on cast. Wait for the result, including basket placement, then check only once.
       if (firstOuting && firstCasts && progress.idle && !state.items.some(item => item.kind.startsWith('bait-'))) {
         firstOuting = false;
-        if (!nightSeen && !pause.paused) dayCycle.finishShortDusk();
+        if (!nightSeen && !pause.paused && !harborFishing.nightPending) dayCycle.finishShortDusk();
       }
       writeIthacaSave(state, checkpoint());
     },
@@ -1040,7 +1040,9 @@ async function start(initialTime: number) {
       if (!installed.has(plan.from)) void preparePhase(plan.from);
       if (plan.remaining <= 60 && !installed.has(plan.to)) void preparePhase(plan.to);
     }
-    const waiting = !installed.has(plan.from)
+    // Do not start a wave if its background download still needs a retry.
+    const waiting = (plan.to === 'night' && plan.remaining <= 11 && harborFishing.nightPending)
+      || !installed.has(plan.from)
       || (plan.remaining <= plan.transition + 1.5 && !installed.has(plan.to));
     const blend = waiting ? gameTime : dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
     if (running && !waiting && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);

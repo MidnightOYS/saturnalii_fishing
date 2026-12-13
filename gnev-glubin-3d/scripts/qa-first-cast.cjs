@@ -15,6 +15,21 @@ async function run(width, height) {
   try {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'no-preference' });
     const errors = [];
+    // In the release build, hold one real night sprite until the daytime
+    // hook succeeds. This must not block opening, casting or starting a fight.
+    let releaseNight, requested = false;
+    if (process.env.GG_QA_DELAY_NIGHT) {
+      const file = require('node:fs').readFileSync('dist/fishing-art.js', 'utf8');
+      const manifest = JSON.parse(file.slice(file.lastIndexOf('})([') + 3, file.lastIndexOf(');')));
+      const night = manifest.filter(entry => entry[3] === 'night');
+      assert.equal(night.length, 28);
+      const gate = new Promise(resolve => { releaseNight = resolve; });
+      await page.route('**/' + night[0][0].split('/').pop(), async route => {
+        requested = true;
+        await gate;
+        await route.continue();
+      });
+    }
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
     await page.addInitScript(() => {
@@ -67,6 +82,15 @@ async function run(width, height) {
     await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'bite', null, { timeout: 6000 });
     await page.keyboard.press('Space');
     await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'fight', null, { timeout: 5000 });
+    if (releaseNight) {
+      assert(requested, 'Expected a separate request for night art');
+      const selector = '#acoustic-prototype-dialog iframe[data-night-pending]';
+      assert.equal(await page.locator(selector).count(), 1);
+      releaseNight();
+      await page.locator(selector).waitFor({ state: 'detached', timeout: 30000 });
+      assert.equal(await frame.evaluate(() => [...document.querySelectorAll('img[data-night-slot]')]
+        .filter(image => image.naturalWidth && image.naturalHeight).length), 28);
+    }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ width, height, enter, ...result }));
   } finally { await browser.close(); }

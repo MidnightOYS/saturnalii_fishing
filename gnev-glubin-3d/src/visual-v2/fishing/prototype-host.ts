@@ -1,3 +1,4 @@
+import { offerRetry } from '../load-retry';
 import { pageGraphics } from '../graphics';
 import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
@@ -10,6 +11,7 @@ import './prototype-host.css';
 export type AcousticPrototypeMode = 'deck' | 'practice' | 'preview';
 export interface AcousticPrototypeOptions {
   mode: AcousticPrototypeMode;
+  firstDay?: boolean;
   state: ShopState;
   settings: unknown;
   chartId?: string;
@@ -49,6 +51,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   let completeLoad: (() => void) | undefined;
   let lastTime: PhaseBlend | undefined;
   let loadTimer = 0, closeTimer = 0;
+  let nightRetry: HTMLElement | undefined;
 
   function loaded() {
     clearTimeout(loadTimer);
@@ -60,6 +63,8 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     clearTimeout(closeTimer);
     port?.close();
     port = undefined;
+    nightRetry?.remove();
+    nightRetry = undefined;
     frame?.remove();
     frame = undefined;
     lastTime = undefined;
@@ -125,6 +130,12 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     source.searchParams.set('render-height', String(pageGraphics().height));
     if (options.mode === 'deck') source.searchParams.set('bay', options.location);
     if (options.mode === 'deck') source.searchParams.set('rhythm-test', '0');
+    if (options.firstDay && options.getTime().from === 'day') frame.dataset.firstDay = 'true';
+    frame.addEventListener('night-art-error', () => {
+      nightRetry?.remove();
+      nightRetry = offerRetry('fishing-night-retry', 'Ночные рисунки не загрузились.',
+        () => frame?.dispatchEvent(new Event('retry-night-art')));
+    });
     frame.src = source.href;
     frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });
     screen.prepend(frame);
@@ -222,6 +233,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   return {
     get open() { return !!options || exiting; },
     get visible() { return dialog.open; },
+    get nightPending() { return frame?.dataset.nightPending === 'true'; },
     start(next: AcousticPrototypeOptions) {
       if (options || exiting || transition.active) return false;
       options = next;

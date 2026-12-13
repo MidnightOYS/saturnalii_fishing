@@ -1,3 +1,4 @@
+import { pageGraphics } from '../graphics';
 import type { MenuBridge } from '../pause-menu';
 import type { Point } from '../navigation';
 import type { Phase, PhaseBlend } from '../day-cycle';
@@ -72,6 +73,7 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
+    if (!message && !pageGraphics().slow) window.dispatchEvent(new Event('ithaca:near-fishing'));
     const label = loadFailed ? 'Повторить загрузку' : 'Начать рыбалку';
     button.querySelector('span')!.textContent = label.toUpperCase();
     button.setAttribute('aria-label', label);
@@ -89,6 +91,7 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
       state: inventory.getState(),
       getTime,
       location: atSpot?.location ?? 'trident',
+      firstDay: live && !checkpoint?.nightSeen && import.meta.env.VITE_STUDIO !== '1',
       settings: live ? {
         ...settings.value, firstCasts: checkpoint?.firstCasts, nightSeen: checkpoint?.nightSeen, wormPrice: inventory.wormPrice,
       } : settings.value,
@@ -124,6 +127,7 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
     get activeSpot() { return host.hidden ? undefined : atSpot; },
     get open() { return scene.open; },
     get visible() { return scene.visible; },
+    get nightPending() { return scene.nightPending; },
     update(position: Point, mapPhase: Phase, inputBlocked: boolean) {
       const inReach = settings.value.liveSpots
         ? fishingSpotAt(position, spots, width, height, settings.value.harbor.spotReach)

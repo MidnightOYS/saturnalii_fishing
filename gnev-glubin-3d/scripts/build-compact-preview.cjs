@@ -44,86 +44,13 @@ async function convert(bytes, name) {
   changed.push({ name, width: a.info.width, height: a.info.height, from: bytes.length, to: compressed.length });
   return compressed;
 }
-// An isolated fishing frame can request only the resources in the build manifest.
-function serveArt(manifest) {
-  const cache = new Map();
-  let idle;
-  async function load(frame, port) {
-    const trident = new URL(frame.src).searchParams.get('bay') === 'trident';
-    const blobs = new Array(manifest.length).fill(null);
-    const controller = new AbortController();
-    const watcher = new MutationObserver(() => {
-      if (frame.isConnected) return;
-      watcher.disconnect();
-      controller.abort();
-      idle = setTimeout(() => cache.clear(), 60000);
-    });
-    watcher.observe(frame.parentElement, {childList:true});
-    clearTimeout(idle);
-    let next = 0;
-    async function read() {
-      while (next < manifest.length && !controller.signal.aborted) {
-        const i = next++;
-        const [file, size, mime, shipOnly] = manifest[i];
-        if (trident && shipOnly) continue;
-        if (!cache.has(file)) {
-          const response = await fetch(file, {mode:'same-origin',signal:controller.signal});
-          if (!response.ok) throw new Error(file);
-          const blob = await response.blob();
-          if (blob.size !== size) throw new Error(file);
-          if (controller.signal.aborted) return;
-          cache.set(file,blob.slice(0,size,mime));
-          frame.dispatchEvent(new Event('fishing-progress'));
-        }
-        blobs[i] = cache.get(file);
-      }
-    }
-    try {
-      await Promise.all(Array.from({length:6},read));
-      if (frame.isConnected) port.postMessage(blobs);
-    } catch (error) {
-      controller.abort();
-      if (frame.isConnected) {
-        console.error(error);
-        port.postMessage(null);
-      }
-    } finally { port.close(); }
-  }
-  window.addEventListener('message', event => {
-    if (event.origin !== 'null' || event.data !== 'ithaca:request-art' || !event.ports[0]) return;
-    const frame = document.querySelector('#acoustic-prototype-dialog iframe');
-    if (!frame || event.source !== frame.contentWindow) return;
-    void load(frame,event.ports[0]);
-  });
-}
-
-// Blob URLs must be created inside the sandbox for canvas and worker access.
-function openScene(source, count) {
-  const channel = new MessageChannel();
-  channel.port1.onmessage = ({ data }) => {
-    channel.port1.close();
-    if (!Array.isArray(data) || data.length !== count || !data.every(b => b === null || b instanceof Blob)) {
-      parent.postMessage({ type: 'open-blocked', reason: 'Не загрузились изображения рыбалки.' }, '*');
-      return;
-    }
-    // Only the static build template and locally generated object URLs enter the document.
-    // The Trident deck cannot switch bay without leaving the sandbox.
-    if (new URL(location.href).searchParams.get('bay') === 'trident') {
-      source = source.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
-    }
-    const urls = data.map(blob => blob && URL.createObjectURL(blob));
-    const html = source.replace(/__ITHACA_ART_(\d+)__/g, (_, i) => urls[i]);
-    document.open();
-    document.write(html);
-    document.close();
-  };
-  parent.postMessage('ithaca:request-art', '*', [channel.port2]);
-}
+const { serveArt, openScene } = require('./fishing-art.cjs');
 
 async function packScene(index) {
   const html = read(scene).toString('utf8');
   assert(!html.includes('__ITHACA_ART_'));
   const refs = [], manifest = [], slots = new Map(), chunks = [];
+  let optimized = 0, saved = 0;
   const pattern = /data:(image\/(?:png|webp)|font\/otf);base64,/g;
   let m, last = 0, shared = 0;
   while ((m = pattern.exec(html))) {
@@ -138,8 +65,21 @@ async function packScene(index) {
       let file = index.get(hash), bytes = original;
       if (file) shared++;
       else {
+        const tag = html.slice(m.index - 155,m.index).split('<').pop();
+        const label = tag.match(/id="([^"]+)"/)?.[1];
+        // Restrict perceptual encoding to illustration layers, never data masks.
+        if (mime.startsWith('image/') && original.length > 420000 &&
+          (/^(?:rod-hand|boat-set|creel-interior|sea|rhythm-panel-|wreck-|bay-(?!depth|light)|bow-ready|arrow-perspective)/.test(label || '') ||
+           tag.includes('data-bow-region=') || tag.includes('data-bay-coast'))) {
+          const result = await compressArt(original,96,40);
+          if (result) {
+            bytes = result.bytes;
+            mime = 'image/webp';
+            optimized++;
+            saved += original.length - bytes.length;
+          }
+        }
         if (mime === 'image/png' && original.length > 45000) {
-          const label = html.slice(m.index - 100, m.index).match(/id="([^"]+)"\s+src="$/)?.[1];
           const webp = await convert(original, 'fishing/' + (label || refs.length));
           if (webp) { bytes = webp; mime = 'image/webp'; }
         }
@@ -155,31 +95,56 @@ async function packScene(index) {
     pattern.lastIndex = last = end;
   }
   chunks.push(html.slice(last));
-  const template = chunks.join('');
+  // This early script precedes the importer's editable tail. Wait for the
+  // actual image URL instead of fetching the page from inside the sandbox.
+  const wave = 'async function prepareWaveRows(image, side) {';
+  const template = chunks.join('').replace(wave, wave + `
+  if (!image.hasAttribute('src')) {
+    image.addEventListener('load', () => prepareWaveRows(image, side), {once:true});
+    return;
+  }`);
+  assert(template.includes("() => prepareWaveRows(image, side)"));
   assert(refs.length > 0 && !/data:(image|font)\/[^;]+;base64,/.test(template));
   const trident = template.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
   const indices = new Set([...trident.matchAll(/__ITHACA_ART_(\d+)__/g)].map(m=>Number(m[1])));
-  manifest.forEach((entry,i) => { if (!indices.has(i)) entry.push(true); });
-  assert(manifest.some(entry => entry[3]), 'Expected separate shipwreck art');
+  const night = new Set();
+  for (const [tag,slot] of template.matchAll(/<img\b[^>]*\bsrc="__ITHACA_ART_(\d+)__"[^>]*>/g)) {
+    if (/data-bow-region=|id="(?:wave-(?:shoal|abyss)[^"]*|bow-ready|arrow-perspective)"/.test(tag)) night.add(Number(slot));
+  }
+  assert.equal(night.size,28,'Night artwork layout changed');
+  manifest.forEach((entry,i) => {
+    if (!indices.has(i)) entry.push('wreck');
+    else if (night.has(i)) entry.push('night');
+  });
+  assert(manifest.some(entry => entry[3] === 'wreck'), 'Expected separate shipwreck art');
   assert(Buffer.byteLength(template) < 4500000, 'Fishing boot budget exceeded');
-  assert(manifest.reduce((n,[,size,,ship]) => n+(ship?0:size),0) < 120000000, 'Trident art budget exceeded');
+  const dayBytes = manifest.reduce((n,[,size,,group]) => n+(group?0:size),0);
+  assert(dayBytes < 54000000, 'First daytime entry exceeded the artwork budget: '+dayBytes);
   write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js"></script></html>');
   write('visual-v2/acoustic-fishing/boot.js', '(' + openScene + ')(' + JSON.stringify(template) + ',' + manifest.length + ');');
   write('fishing-art.js', '(' + serveArt + ')(' + JSON.stringify(manifest) + ');');
-  return { refs: refs.length, unique: manifest.length, shared, tridentBytes: manifest.reduce((n,[,s,,ship])=>n+(ship?0:s),0), artBytes: manifest.reduce((n, [,s]) => n+s, 0) };
+  return { refs:refs.length, unique:manifest.length, shared, dayBytes,
+    tridentBytes:manifest.reduce((n,[,s,,group])=>n+(group==='wreck'?0:s),0),
+    artBytes:manifest.reduce((n,[,s])=>n+s,0),
+    optimized, saved };
 }
 // The shop's lossless masters are also the fallback for 4K. Preserve dimensions
 // and every alpha value. Measure colour error on the visible pixels only.
 const shopFiles = new Set(require('../src/visual-v2/ithaca-shop/adaptive.json')
   .map(name => 'visual-v2/ithaca-shop/assets/' + name + '.webp'));
 const fullSize = new Map();
-async function optimizeShop(file, bytes) {
+async function compressArt(bytes, quality, minPsnr) {
   // Avoid a second lossy encode. A simple lossless WebP has one VP8L chunk.
-  if (!shopFiles.has(file) || bytes.toString('ascii', 12, 16) !== 'VP8L') return;
+  const png = bytes.toString('ascii',1,4) === 'PNG';
+  if (!png && bytes.toString('ascii', 12, 16) !== 'VP8L') return;
+  if (png) {
+    const meta = await sharp(bytes).metadata();
+    if (meta.depth !== 'uchar' || meta.hasProfile || meta.pages > 1 || meta.orientation > 1) return;
+  }
   const raw = b => sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const a = await raw(bytes);
   const converted = await sharp(bytes).webp({
-    quality: 98, alphaQuality: 100, smartSubsample: true, effort: 4,
+    quality, alphaQuality: 100, smartSubsample: true, effort: quality === 98 ? 4 : 3,
   }).toBuffer();
   if (converted.length > .85 * bytes.length) return;
   const b = await raw(converted);
@@ -194,9 +159,18 @@ async function optimizeShop(file, bytes) {
     for (let c = i; c < i + 3; c++) error += weight * (a.data[c] - b.data[c]) ** 2;
   }
   const psnr = 10 * Math.log10(3 * visible * 255 ** 2 / Math.max(1, error));
-  if (psnr < 40) return;
-  fullSize.set(file, {from: bytes.length, to: converted.length, psnr: +psnr.toFixed(2)});
-  write(file, converted);
+  if (psnr < minPsnr) return;
+  return {bytes:converted, psnr:+psnr.toFixed(2)};
+}
+
+async function optimizeShop(file, bytes) {
+  if (!shopFiles.has(file)) return;
+  // The full-size catch sheet is shared by the shop and both fishing spots.
+  const result = file.endsWith('/catch-atlas-shop.webp')
+    ? await compressArt(bytes,96,38) : await compressArt(bytes,98,40);
+  if (!result) return;
+  fullSize.set(file, {from:bytes.length, to:result.bytes.length, psnr:result.psnr});
+  write(file, result.bytes);
 }
 
 async function build() {

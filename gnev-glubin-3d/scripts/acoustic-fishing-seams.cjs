@@ -17,9 +17,29 @@ module.exports = function patchScene(edit) {
   edit('if (bay) bay.resize(box.width * devicePixelRatio / 1600);',
     'if (bay) bay.resize(box.width * density / 1600);');
 
+  // The host can provide the first daytime deck before the night illustrations.
+  edit('if ([...stage.querySelectorAll("img")].some(img => !img.naturalWidth))',
+    'if ([...stage.querySelectorAll("img:not([data-night-slot])")].some(img => !img.naturalWidth))');
+  edit('const bow = new BoatBow(painting, actors), bowArt = new IthacaNightBow(document);',
+    `const bow = new BoatBow(painting, actors);
+  let bowArt = new IthacaNightBow(document);
+  let pendingScale;
+  if (bowArt.art?.hasAttribute("data-night-slot")) {
+    window.addEventListener("night-art-ready", () => {
+      // Recompute atlas coordinates from the real image dimensions.
+      bowArt = new IthacaNightBow(document);
+      if (pendingScale) bowArt.prepareTextures(pendingScale);
+    }, {once:true});
+  }`);
+  edit('prepareBowTextures(scale) { bowArt.prepareTextures(scale); }',
+    `prepareBowTextures(scale) {
+      pendingScale = scale;
+      if (bowArt.art?.naturalWidth) bowArt.prepareTextures(scale);
+    }`);
+
   // Run once before the first render, outside gameplay and its clocks.
   edit('  if (set) controls.prepareNightView(bowView);',
-    `  if (set) controls.prepareNightView(bowView);
+    `  if (set && byId("night-bow-art")?.naturalWidth) controls.prepareNightView(bowView);
   if (set) {
     // Keep the coast composited as the view zooms in. Warm both source
     // images on the existing foreground while the transition covers it.
