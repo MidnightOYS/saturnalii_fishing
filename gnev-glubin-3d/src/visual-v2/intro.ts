@@ -1,11 +1,10 @@
 import './intro.css';
 
-const SEEN_KEY = 'gd.visual-v2.intro.v1';
 const REVEAL_MS = 1150;
 const SLOW_LOAD_MS = 20000;
 type Phase = 'film' | 'ascent' | 'logo' | 'loading' | 'reveal';
 
-export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: MediaQueryList) {
+export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, onFinish: () => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#game-intro')!;
   const film = dialog.querySelector<HTMLVideoElement>('#intro-film')!;
   const logo = dialog.querySelector<HTMLVideoElement>('#intro-logo')!;
@@ -17,6 +16,7 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
   let phase: Phase = 'film';
   let finishedLoading = false;
   let revealAt = 0;
+  let ascentAt = 0;
   let slowLoadTimer = 0;
   let ascent: Animation | undefined;
   let stopWatching = () => {};
@@ -90,8 +90,7 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
 
   function finish() {
     dialog.close();
-    try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* Optional storage. */ }
-    map.focus({ preventScroll: true });
+    onFinish();
   }
 
   function revealWhenReady() {
@@ -126,6 +125,7 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
     if (phase !== 'film') return;
     stopWatching();
     film.pause();
+    ascentAt = performance.now();
     show('ascent');
     loadLogo();
     if (!reducedMotion.matches) await animateAscent();
@@ -160,22 +160,26 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
     else if (phase === 'logo') finishLogo();
   }
 
-  let seen = false;
-  try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch { /* Optional storage. */ }
-  if (!seen) {
+  skip.addEventListener('click', skipVideo);
+  reload.addEventListener('click', () => location.reload());
+  dialog.addEventListener('cancel', event => { event.preventDefault(); skipVideo(); });
+  play.addEventListener('click', () => retryPlayback());
+  audio.addEventListener('click', () => {
+    const video = phase === 'film' ? film : logo;
+    video.muted = !video.muted;
+    audio.setAttribute('aria-pressed', String(!video.muted));
+    retryPlayback();
+  });
+  film.addEventListener('playing', loadLogo);
+
+  function begin() {
+    if (dialog.open) return;
+    finishedLoading = false;
+    film.hidden = false;
+    film.muted = false;
+    audio.setAttribute('aria-pressed', 'true');
     show('film');
     dialog.showModal();
-    skip.addEventListener('click', skipVideo);
-    reload.addEventListener('click', () => location.reload());
-    dialog.addEventListener('cancel', event => { event.preventDefault(); skipVideo(); });
-    play.addEventListener('click', () => retryPlayback());
-    audio.addEventListener('click', () => {
-      const video = phase === 'film' ? film : logo;
-      video.muted = !video.muted;
-      audio.setAttribute('aria-pressed', String(!video.muted));
-      retryPlayback();
-    });
-    film.addEventListener('playing', loadLogo, { once: true });
     film.preload = 'auto';
     const compact = matchMedia('(max-width: 760px), (max-height: 500px)').matches;
     const filmUrl = new URL(compact ? 'intro/prologue-720.mp4' : 'intro/prologue.mp4', assetRoot);
@@ -185,10 +189,12 @@ export function mountIntro(assetRoot: URL, map: HTMLElement, reducedMotion: Medi
   }
 
   return {
+    begin,
     get active() { return dialog.open; },
     get logoFrame() { return dialog.open && phase === 'logo' && logo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA ? logo : null; },
     cloudCover(now: number) {
       if (!dialog.open || phase === 'film') return 0;
+      if (phase === 'ascent' && !reducedMotion.matches) return Math.min(1, Math.max(0, (now - ascentAt) / 320));
       if (phase !== 'reveal') return 1;
       const t = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (now - revealAt) / REVEAL_MS));
       if (t === 1) finish();

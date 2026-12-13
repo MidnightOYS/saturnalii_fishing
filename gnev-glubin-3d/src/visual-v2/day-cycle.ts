@@ -142,6 +142,15 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
 
   return {
     setStatus,
+    get elapsed() { return elapsed; },
+    restoreTime(seconds: number, resume = false) {
+      elapsed = seconds % total();
+      if (resume) {
+        playing = true;
+        updatePlayback();
+      }
+      updateTimeline();
+    },
     onRetry(action: () => void) { retry.addEventListener('click', action); },
     advance(dt: number, reducedMotion: boolean): PhaseBlend {
       if (!ready) return { from: 'day', to: 'day', mix: 0 };

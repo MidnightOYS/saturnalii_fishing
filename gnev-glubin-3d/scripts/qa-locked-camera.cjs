@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:48261/visual-v2.html';
 assert.equal(new URL(url).hostname, '127.0.0.1');
 
@@ -8,8 +9,8 @@ async function watch(p) {
   p.on('pageerror', e => err.push(e.message));
   p.on('console', m=> {if(m.type()==='error')err.push(m.text());});
   p.on('request', r=>{if(/visual-v2\/wake\/wake-0[123]/.test(r.url())) sprites.push(r.url());});
+  await seedSaveOnFirstLoad(p);
   await p.addInitScript(() => {
-    localStorage.setItem('gd.visual-v2.intro.v1', '1');
     const probe = window.__qaViewport = {bounds:null, hull:[], frame:0};
     const C = CanvasRenderingContext2D.prototype;
     const set = C.setTransform, begin=C.beginPath, move=C.moveTo, line=C.lineTo, close=C.closePath;
@@ -26,7 +27,7 @@ async function watch(p) {
     C.lineTo=function(x,y){ if(this.canvas.id==='overlay')path.push([x,y]);return line.call(this,x,y); };
     C.closePath=function(...a){ if(this.canvas.id==='overlay'&&path.length>=4)probe.hull=path.slice();return close.apply(this,a); };
   });
-  await p.goto(url);
+  await gotoGame(p, url);
   await p.waitForFunction(()=>window.__qaViewport?.frame>3, null, {timeout:80000});
   return { err, sprites };
 }

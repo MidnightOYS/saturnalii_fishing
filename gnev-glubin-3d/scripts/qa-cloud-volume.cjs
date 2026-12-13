@@ -1,12 +1,13 @@
 // Dev-server WebGL test: compile the real volumetric shader and inspect its opacity, not a CPU sketch.
 const assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {seedSaveOnFirstLoad,gotoGame}=require('./qa-game-entry.cjs');
 const url=process.env.GG_QA_URL||'http://127.0.0.1:48257/visual-v2.html';
 assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
  try{
-  const page=await b.newPage();await page.goto(url);
+  const page=await b.newPage();await seedSaveOnFirstLoad(page);await gotoGame(page,url);
   const stats=await page.evaluate(async()=>{
     const {cloudVertex,crownFragment}=await import('/src/visual-v2/clouds/shaders.ts');
     const c=document.createElement('canvas'), gl=c.getContext('webgl2',{premultipliedAlpha:false});

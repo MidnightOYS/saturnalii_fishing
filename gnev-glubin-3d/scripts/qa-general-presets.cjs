@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame, reloadGame } = require('./qa-game-entry.cjs');
 const source = require('../src/visual-v2/visual-preset-1.json').settings;
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:48257/visual-v2.html';
 assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
@@ -25,8 +26,8 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
       const f = await waiting;
       return JSON.parse(await fs.readFile(await f.path(),'utf8')).settings;
     }
-    await p.addInitScript(() => localStorage.setItem('gd.visual-v2.intro.v1', '1'));
-    await p.goto(url);
+    await seedSaveOnFirstLoad(p);
+    await gotoGame(p, url);
     await css('#settings-toggle').focus();
     await css('#settings-toggle').press('Enter');
     await css('#s-tab-view').focus();
@@ -60,7 +61,7 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     await css('#size').evaluate(el=>{el.value='165';el.dispatchEvent(new Event('input',{bubbles:true}));});
     await css('#s-tab-presets').click();
     await save2.click(); assert((await notice.innerText()).includes('сохранены'));
-    await p.reload();
+    await reloadGame(p);
     await css('#settings-toggle').click();
     await css('#s-tab-presets').click();
     await apply2.click(); assert.equal(await notice.innerText(),'Пресет 2 применён.');

@@ -2,6 +2,12 @@ import { readShopState, type ShopItem, type ShopState } from '../ithaca-shop/con
 
 export const ITHACA_SAVE_KEY = 'gd.visual-v2.ithaca-shop.v1';
 
+export interface HarborCheckpoint {
+  x: number;
+  y: number;
+  time: number;
+}
+
 export type BaitKind = ShopState['activeBait'];
 type BasketRun = {
   items: ShopItem[];
@@ -10,7 +16,8 @@ type BasketRun = {
 };
 
 interface TradeModel {
-  items: Record<string, { basketFish?: { name: string } } | undefined>;
+  items: Record<string, { name: string; basketFish?: { name: string } } | undefined>;
+  shapeOf(kind: string, turns: number): [number, number][];
   snapshot(run: BasketRun): ShopState;
   restore(run: BasketRun, raw: ShopState): void;
   createRun(): BasketRun;
@@ -18,29 +25,56 @@ interface TradeModel {
   fillBasket(run: BasketRun): boolean;
 }
 
-let memorySave: ShopState | undefined;
+type IthacaSave = ShopState & { checkpoint?: HarborCheckpoint };
+let memorySave: IthacaSave | undefined;
 let storageAvailable = true;
 
-export function readIthacaSave(): ShopState | undefined {
+function readSave() {
   if (storageAvailable) {
-    try { memorySave = readShopState(JSON.parse(localStorage.getItem(ITHACA_SAVE_KEY) ?? 'null')); }
-    catch { /* Continue with the last in-memory save. */ }
+    try {
+      const raw = JSON.parse(localStorage.getItem(ITHACA_SAVE_KEY) ?? 'null');
+      const state = readShopState(raw);
+      if (!state) memorySave = undefined;
+      else {
+        const checkpoint = raw.checkpoint;
+        memorySave = checkpoint && [checkpoint.x, checkpoint.y, checkpoint.time].every(Number.isFinite)
+          && checkpoint.x >= 0 && checkpoint.y >= 0 && checkpoint.time >= 0
+          ? { ...state, checkpoint: { x: checkpoint.x, y: checkpoint.y, time: checkpoint.time } }
+          : state;
+      }
+    } catch { /* Continue with the last in-memory save. */ }
   }
-  return memorySave && structuredClone(memorySave);
+  return memorySave;
 }
 
-export function writeIthacaSave(raw: unknown) {
-  const state = readShopState(raw);
-  if (!state) return 'invalid';
-  memorySave = state;
+function writeSave(state: ShopState, checkpoint?: HarborCheckpoint) {
+  memorySave = { ...state, checkpoint };
   try {
-    localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(memorySave));
     storageAvailable = true;
     return 'saved';
   } catch {
     storageAvailable = false;
     return 'memory';
   }
+}
+
+export function readIthacaSave(): ShopState | undefined {
+  return readShopState(readSave());
+}
+
+export function readHarborCheckpoint() {
+  return readSave()?.checkpoint;
+}
+
+export function writeIthacaSave(raw: unknown) {
+  const state = readShopState(raw);
+  return state ? writeSave(state, readHarborCheckpoint()) : 'invalid';
+}
+
+export function saveHarborCheckpoint(checkpoint: HarborCheckpoint) {
+  const state = readIthacaSave();
+  if (state) writeSave(state, checkpoint);
 }
 
 export type FishingInventory = ReturnType<typeof createFishingInventory>;
@@ -54,6 +88,16 @@ function createFishingInventory(model: TradeModel) {
       catch { /* The same starter basket is used if the shop rejects a damaged save. */ }
     }
     return basket;
+  }
+
+  function startRun(checkpoint: HarborCheckpoint, afterDeath: boolean) {
+    const starter = model.snapshot(model.createRun());
+    if (afterDeath) {
+      starter.coins = 0;
+      starter.nextId = 1;
+      starter.items = [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 1 }];
+    }
+    writeSave(starter, checkpoint);
   }
 
   function getState() {
@@ -83,7 +127,9 @@ function createFishingInventory(model: TradeModel) {
   }
 
   return {
-    getState, equipBait, chooseBasket, fillBasket,
+    getState, equipBait, chooseBasket, fillBasket, startRun,
+    itemName: (kind: string) => model.items[kind]?.name,
+    itemShape: (kind: string, turns: number) => model.items[kind] ? model.shapeOf(kind, turns) : [],
     availableBait: () => readBasket().availableBait,
     fish: (kind: string) => model.items[kind]?.basketFish,
   };

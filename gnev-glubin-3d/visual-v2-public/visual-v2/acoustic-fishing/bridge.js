@@ -7,6 +7,7 @@
   let port = null;
   let readySent = false;
   let isOpen = false;
+  let hasDied = false;
   let lastSnapshot = '';
 
   function send(message) {
@@ -20,9 +21,21 @@
     try { return api?.status?.() ?? null; } catch { return null; }
   }
 
+  function emitDeath() {
+    if (hasDied) return;
+    hasDied = true;
+    isOpen = false;
+    send({ type: 'died' });
+  }
+
   function emitStatus(force = false) {
+    if (hasDied) return;
     const current = status();
     if (!current) return;
+    if (current.dead) {
+      emitDeath();
+      return;
+    }
     const message = {
       type: 'state',
       state: current.state ?? null,
@@ -59,6 +72,8 @@
       state: data.state,
       settings: data.settings,
       phase: data.phase,
+      location: data.location,
+      time: data.time,
       intent: data.intent ?? data.mode ?? 'cast',
       track: data.track ?? data.chartId ?? '',
       chartId: data.chartId,
@@ -66,7 +81,7 @@
   }
 
   function handleOpen(data) {
-    if (isOpen) return;
+    if (isOpen || hasDied) return;
     if (!ensureApi()) {
       send({ type: 'open-blocked', reason: 'Лодочная сцена ещё не готова.' });
       return;
@@ -93,6 +108,7 @@
   }
 
   function handleClose() {
+    if (hasDied) return;
     if (!ensureApi()) {
       send({ type: 'close-blocked', reason: 'Лодочная сцена ещё не готова.' });
       return;
@@ -104,6 +120,10 @@
       return;
     }
     Promise.resolve(result).then(value => {
+      if (hasDied || value?.dead) {
+        emitDeath();
+        return;
+      }
       if (value === false || value?.ok === false || !value) {
         send({ type: 'close-blocked', reason: value?.reason ?? 'Сначала завершите укладку улова.' });
         emitStatus(true);
@@ -116,7 +136,7 @@
     }).catch(error => send({ type: 'close-blocked', reason: error instanceof Error ? error.message : 'Не удалось сохранить улов.' }));
   }
 
-  window.GDFishingScene = { leave: handleClose };
+  window.GDFishingScene = { leave: handleClose, died: emitDeath };
 
   function receive(data) {
     if (!data || typeof data !== 'object') return;
@@ -137,7 +157,9 @@
     }
     if (type === 'gd:acoustic-fishing:request-close' || type === 'request-close') {
       handleClose();
+      return;
     }
+    if (type === 'time' && isOpen) api.setTime?.(data.time);
   }
 
   window.addEventListener('message', event => {

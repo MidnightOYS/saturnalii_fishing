@@ -1,6 +1,7 @@
 // Optical regression against the actual game shader and map textures, not a mock.
 // Run against npm run dev:visual-v2 (Vite dev modules); never instruments the shipped build.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame } = require('./qa-game-entry.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:5173/visual-v2.html';
 assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
@@ -10,6 +11,7 @@ try {
 const p=await b.newPage({viewport:{width:720,height:405}});
 const errors=[]; p.on('pageerror',e=>errors.push(e.message));
 p.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,400))});
+await seedSaveOnFirstLoad(p);
 await p.route('**/src/visual-v2/main.ts*',async r=>{
 let res=await r.fetch(),s=await res.text(),three=s.match(/from "(\/node_modules\/\.vite\/deps\/three[^"]*)"/)?.[1];if(!three)throw Error('three import');
 s='import { WebGLRenderTarget as TestTarget } from "'+three+'";\n'+s;
@@ -39,7 +41,7 @@ window.qaNavigation=()=>{
 };`);
 await r.fulfill({response:res,body:s});
 });
-await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
+await gotoGame(p,url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
 assert.deepEqual(await p.evaluate(()=>qaNavigation()),{
  under:true,base:false,dockGap:false,spawn155:true,openCascade:true,cascadeRock:false,plansCascadeRoute:true,
 });

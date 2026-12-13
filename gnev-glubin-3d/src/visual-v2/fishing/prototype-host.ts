@@ -1,4 +1,7 @@
+import type { PhaseBlend } from '../day-cycle';
+import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
+import type { SceneTransition } from '../scene-transition';
 import './prototype-host.css';
 
 export type AcousticPrototypeMode = 'deck' | 'practice' | 'preview';
@@ -7,78 +10,106 @@ export interface AcousticPrototypeOptions {
   state: ShopState;
   settings: unknown;
   chartId?: string;
-  phase?: 'day' | 'evening' | 'night';
+  getTime: () => PhaseBlend;
+  location: FishingLocation;
   onState?: (state: ShopState) => void;
+  onDeath?: () => void;
   onClose?: () => void;
 }
 
 /** Full-screen host for the original illustrated Ithaca prototype. */
-export function mountAcousticPrototype(assetRoot: URL) {
+export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransition) {
   const url = new URL('acoustic-fishing/index.html', assetRoot);
   const dialog = document.createElement('dialog');
   dialog.id = 'acoustic-prototype-dialog';
   dialog.setAttribute('aria-label', 'Акустическая рыбалка на Итаке');
+  dialog.setAttribute('aria-modal', 'true');
   dialog.innerHTML = `<div class="acoustic-prototype-screen">
-    <div class="acoustic-prototype-loading"><p role="status">Открываем рыбалку…</p><button type="button" class="acoustic-prototype-retry" hidden>Повторить</button></div>
-    <button type="button" class="acoustic-prototype-close">На карту <span aria-hidden="true">×</span></button>
+    <div class="acoustic-prototype-error" hidden><p role="status"></p><button type="button">Повторить</button></div>
+    <button type="button" class="acoustic-prototype-close" hidden>На карту <span aria-hidden="true">×</span></button>
     <p class="acoustic-prototype-notice" role="status" hidden></p>
   </div>`;
   document.body.append(dialog);
   const screen = dialog.querySelector<HTMLElement>('.acoustic-prototype-screen')!;
-  const loader = dialog.querySelector<HTMLElement>('.acoustic-prototype-loading')!;
-  const status = loader.querySelector<HTMLElement>('p')!;
-  const retry = loader.querySelector<HTMLButtonElement>('button')!;
+  const errorPanel = dialog.querySelector<HTMLElement>('.acoustic-prototype-error')!;
+  const status = errorPanel.querySelector<HTMLElement>('p')!;
+  const retry = errorPanel.querySelector<HTMLButtonElement>('button')!;
   const closeButton = dialog.querySelector<HTMLButtonElement>('.acoustic-prototype-close')!;
   const notice = dialog.querySelector<HTMLParagraphElement>('.acoustic-prototype-notice')!;
   let frame: HTMLIFrameElement | undefined;
   let port: MessagePort | undefined;
   let options: AcousticPrototypeOptions | undefined;
   let focusBefore: HTMLElement | null = null;
+  let opening: Promise<void> | undefined;
+  let exiting = false;
+  let completeLoad: (() => void) | undefined;
+  let lastTime: PhaseBlend | undefined;
   let loadTimer = 0, closeTimer = 0;
 
-  function cleanFrame() {
+  function loaded() {
     clearTimeout(loadTimer);
+    completeLoad?.();
+    completeLoad = undefined;
+  }
+  function cleanFrame() {
+    loaded();
     clearTimeout(closeTimer);
     port?.close();
     port = undefined;
     frame?.remove();
     frame = undefined;
+    lastTime = undefined;
   }
-  function finish() {
-    if (!dialog.open) return;
-    const callback = options?.onClose;
-    options = undefined;
-    cleanFrame();
-    dialog.close();
-    closeButton.disabled = false;
-    focusBefore?.focus({ preventScroll: true });
-    callback?.();
+  function finish(fatal = false) {
+    if (!options || exiting) return;
+    exiting = true;
+    const { onDeath, onClose } = options;
+    const returnFocus = focusBefore;
+    if (fatal) onDeath?.();
+    clearTimeout(closeTimer);
+    loaded();
+    const swap = () => {
+      cleanFrame();
+      dialog.close();
+      options = undefined;
+    };
+    void (async () => {
+      try {
+        await opening?.catch(() => undefined);
+        await transition.run(swap);
+      } finally {
+        if (options) swap();
+        exiting = false;
+        closeButton.disabled = false;
+        requestAnimationFrame(() => {
+          if (options || exiting) return;
+          returnFocus?.focus({ preventScroll: true });
+          onClose?.();
+        });
+      }
+    })();
   }
   function close() {
-    if (!dialog.open) return;
+    if (!dialog.open || exiting) return;
     if (!port) { finish(); return; }
     if (closeButton.disabled) return;
     notice.hidden = true;
     closeButton.disabled = true;
     port.postMessage({ type: 'request-close' });
-    closeTimer = window.setTimeout(finish, 3000);
+    closeTimer = window.setTimeout(() => finish(), 3000);
   }
   function fail(message: string) {
     cleanFrame();
-    loader.hidden = false;
+    errorPanel.hidden = false;
     status.textContent = message;
-    retry.hidden = false;
-    retry.focus({ preventScroll: true });
   }
   function load() {
-    if (!dialog.open || frame) return;
-    loader.hidden = false;
-    status.textContent = 'Открываем рыбалку…';
-    retry.hidden = true;
-    closeButton.disabled = false;
+    if (!dialog.open || !options || frame) return;
+    errorPanel.hidden = true;
+    closeButton.hidden = true;
     notice.hidden = true;
     frame = document.createElement('iframe');
-    frame.title = 'Итака — акустическое вываживание';
+    frame.title = options.location === 'shipwreck' ? 'Рыбалка у затопленного корабля' : 'Рыбалка у Трезубца';
     frame.sandbox.add('allow-scripts', 'allow-pointer-lock');
     frame.allow = 'autoplay *; fullscreen *; focus-without-user-activation *';
     frame.referrerPolicy = 'no-referrer';
@@ -87,14 +118,45 @@ export function mountAcousticPrototype(assetRoot: URL) {
     frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });
     screen.prepend(frame);
     loadTimer = window.setTimeout(() => fail('Рыбалка не загрузилась. Попробуй ещё раз.'), 60_000);
+    return new Promise<void>(resolve => { completeLoad = resolve; });
+  }
+  function openUnderCover() {
+    if (transition.active || opening || !options || frame || exiting) return;
+    opening = transition.run(() => {
+      if (!dialog.open) {
+        closeButton.hidden = true;
+        errorPanel.hidden = true;
+        dialog.show();
+      }
+      return load();
+    });
+    void opening.then(() => {
+      opening = undefined;
+      if (exiting) return;
+      closeButton.hidden = false;
+      if (frame) frame.focus();
+      else retry.focus({ preventScroll: true });
+    }, error => {
+      opening = undefined;
+      console.error(error);
+      finish();
+    });
   }
   window.addEventListener('message', event => {
-    if (!dialog.open || !frame || port || event.source !== frame.contentWindow || event.origin !== 'null'
-      || event.data?.type !== 'gd:acoustic-fishing:ready') return;
+    if (!dialog.open || !options || !frame || port || exiting || event.source !== frame.contentWindow || event.origin !== 'null') return;
+    if (event.data?.type === 'open-blocked') {
+      fail(typeof event.data.reason === 'string' ? event.data.reason : 'Рыбалка сейчас недоступна.');
+      return;
+    }
+    if (event.data?.type !== 'gd:acoustic-fishing:ready') return;
     const channel = new MessageChannel();
     port = channel.port1;
     port.onmessage = ({ data }) => {
-      if (!dialog.open || !options) return;
+      if (!dialog.open || !options || exiting || port !== channel.port1) return;
+      if (data?.type === 'died') {
+        finish(true);
+        return;
+      }
       if (data?.type === 'open-blocked') {
         fail(typeof data.reason === 'string' ? data.reason : 'Рыбалка сейчас недоступна.');
         return;
@@ -104,10 +166,8 @@ export function mountAcousticPrototype(assetRoot: URL) {
         if (state) options.onState?.(state);
       }
       if (data?.type === 'state' && frame?.style.visibility === 'hidden') {
-        clearTimeout(loadTimer);
-        loader.hidden = true;
         frame.style.removeProperty('visibility');
-        frame.focus();
+        loaded();
       }
       if (data?.type === 'closed') finish();
       if (data?.type === 'close-blocked') {
@@ -121,21 +181,32 @@ export function mountAcousticPrototype(assetRoot: URL) {
       }
     };
     frame.contentWindow?.postMessage({ type: 'gd:acoustic-fishing:connect' }, '*', [channel.port2]);
-    port.postMessage({ type: 'open', mode: options!.mode, state: options!.state, settings: options!.settings, chartId: options!.chartId, phase: options!.phase });
+    const { mode, state, settings, chartId, location, getTime } = options;
+    lastTime = getTime();
+    port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
   });
-  retry.addEventListener('click', load);
+  retry.addEventListener('click', openUnderCover);
   closeButton.addEventListener('click', close);
+  dialog.addEventListener('keydown', event => {
+    if (event.code !== 'Escape') return;
+    event.preventDefault();
+    close();
+  });
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   return {
-    get open() { return dialog.open; },
+    get open() { return !!options || exiting; },
+    get visible() { return dialog.open; },
     start(next: AcousticPrototypeOptions) {
-      if (dialog.open) return false;
+      if (options || exiting || transition.active) return false;
       options = next;
       focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dialog.showModal();
-      closeButton.focus({ preventScroll: true });
-      load();
+      openUnderCover();
       return true;
+    },
+    updateTime(time: PhaseBlend) {
+      if (!port || exiting || (lastTime?.from === time.from && lastTime?.to === time.to && lastTime?.mix === time.mix)) return;
+      lastTime = time;
+      port.postMessage({ type: 'time', time });
     },
     close,
   };

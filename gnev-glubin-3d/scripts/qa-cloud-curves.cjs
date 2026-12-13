@@ -1,6 +1,7 @@
 // Dev-server integration smoke: PLAYWRIGHT_MODULE=/.../playwright GG_QA_URL=http://127.0.0.1:48257/visual-v2.html node scripts/qa-cloud-curves.cjs
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame, reloadGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:48257/visual-v2.html';
 assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
 (async () => {
@@ -11,8 +12,8 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     const errors = [];
     p.on('pageerror', e => errors.push(e.message));
     p.on('console', m => { if (/VALIDATE_STATUS|SHADER_INFO_LOG|Shader Error/i.test(m.text())) errors.push(m.text()); });
-    await p.addInitScript(() => localStorage.setItem('gd.visual-v2.intro.v1', '1'));
-    await p.goto(url);
+    await seedSaveOnFirstLoad(p);
+    await gotoGame(p, url);
     const css = s => p.locator(s);
     async function open(id) {
       await id.evaluate(el => {let d=el.parentElement; while(d) {if(d.tagName==='DETAILS')d.open=true;d=d.parentElement;}});
@@ -33,7 +34,7 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     const saved = await storage(); assert(saved.crownEnterCurve[0]>.29 && saved.crownEnterCurve[1]>.1);
     const dir = process.env.GG_QA_ARTIFACTS;
     if (dir) { require('node:fs').mkdirSync(dir,{recursive:true}); await p.screenshot({path:dir+'/cloud-desktop.png'}); }
-    await p.reload(); await show(); await open(point);
+    await reloadGame(p); await show(); await open(point);
     assert.deepEqual((await storage()).crownEnterCurve,saved.crownEnterCurve); assert.equal(await seconds.inputValue(),'1.24');
     for (const [width,height] of [[390,844],[844,390]]) {
       await p.setViewportSize({width,height}); await open(point);

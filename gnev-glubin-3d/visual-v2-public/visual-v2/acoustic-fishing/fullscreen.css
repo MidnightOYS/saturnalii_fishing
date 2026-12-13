@@ -34,3 +34,7 @@
   pointer-events: auto;
   cursor: pointer;
 }
+[data-hosted-fishing] #bay-switch,
+[data-hosted-fishing] #sky-controls [data-sky] {
+  display: none;
+}

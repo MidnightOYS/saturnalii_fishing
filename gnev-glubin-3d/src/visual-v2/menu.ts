@@ -1,0 +1,51 @@
+/** Full-screen main menu imported from the supplied Ithaca menu. */
+export interface GameMenuOptions {
+  newGame: () => void;
+  continueGame: () => void;
+  /** Re-evaluated every time the menu is shown. */
+  hasSave: boolean | (() => boolean);
+  /** Optional URL for an alternate copy of the menu assets. */
+  assetRoot?: string;
+}
+
+export interface GameMenu {
+  show(): void;
+  hide(): void;
+  destroy(): void;
+}
+
+export function mountGameMenu(options: GameMenuOptions): GameMenu {
+  const frame = document.createElement('iframe');
+  frame.title = 'Главное меню';
+  frame.src = new URL('index.html', options.assetRoot ?? new URL('menu/', document.baseURI)).href;
+  Object.assign(frame.style, {
+    position: 'fixed', inset: '0', width: '100%', height: '100%',
+    border: '0', zIndex: '900', background: '#020c10',
+  });
+  let visible = true;
+  let ready = false;
+  let destroyed = false;
+
+  function sync() {
+    if (!ready || destroyed) return;
+    const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
+    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave }, location.origin);
+  }
+  function onMessage(event: MessageEvent) {
+    if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;
+    if (event.data.type === 'ready') { ready = true; sync(); }
+    else if (visible && event.data.type === 'newGame') options.newGame();
+    else if (visible && event.data.type === 'continueGame') options.continueGame();
+  }
+  window.addEventListener('message', onMessage);
+  document.body.append(frame);
+  return {
+    show() { visible = true; frame.hidden = false; sync(); },
+    hide() { visible = false; frame.hidden = true; sync(); },
+    destroy() {
+      destroyed = true;
+      window.removeEventListener('message', onMessage);
+      frame.remove();
+    },
+  };
+}

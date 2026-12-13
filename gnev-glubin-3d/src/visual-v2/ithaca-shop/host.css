@@ -1,5 +1,6 @@
 #ithaca-shop-dialog {
   position: fixed;
+  z-index: 20;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -11,10 +12,6 @@
   color: var(--gd-fg-primary);
   background: var(--gd-bg-panel);
   border: 0;
-}
-
-#ithaca-shop-dialog::backdrop {
-  background: var(--gd-bg-canvas);
 }
 
 .ithaca-shop-save-status {
@@ -51,7 +48,7 @@
   border: 0;
 }
 
-.ithaca-shop-loading {
+.ithaca-shop-error {
   position: absolute;
   inset: 0;
   display: grid;
@@ -62,10 +59,3 @@
 }
 
 #ithaca-shop-dialog [hidden] { display: none; }
-
-.ithaca-shop-back {
-  position: absolute;
-  left: 50%;
-  bottom: max(7.3%, env(safe-area-inset-bottom));
-  translate: -50% 0;
-}

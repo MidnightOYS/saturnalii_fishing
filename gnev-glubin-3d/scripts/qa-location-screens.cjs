@@ -1,6 +1,7 @@
 // Run against npm run preview after npm run build, with Playwright available.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:4173/visual-v2.html';
 
 async function fillsViewport(locator, { width, height }) {
@@ -19,10 +20,8 @@ async function run() {
   try {
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce', hasTouch: viewport.width < 600 });
-      await page.addInitScript(() => {
-        if (window === window.top) localStorage.setItem('gd.visual-v2.intro.v1', '1');
-      });
-      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await seedSaveOnFirstLoad(page);
+      await gotoGame(page, url, { waitUntil: 'domcontentloaded' });
       const trigger = page.locator('#ithaca-shop-trigger');
       await trigger.waitFor({ timeout: 60_000 });
       await trigger.press('Enter');

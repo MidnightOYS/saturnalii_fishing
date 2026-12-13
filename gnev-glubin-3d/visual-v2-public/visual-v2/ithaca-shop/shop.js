@@ -1074,6 +1074,7 @@ function openShop(port, setSceneActive) {
   }
 
   function leave() {
+    if (!active) return null;
     try { run.leave(); }
     catch (error) {
       warning.textContent=error.message;
@@ -1083,10 +1084,12 @@ function openShop(port, setSceneActive) {
     view.endDrag();
     repair.stop();
     clearPurchases();
-    byId("bag").hidden=true;
+    if (standalone) {
+      byId("bag").hidden=true;
+      setSceneActive(false);
+    }
     view.refresh();
     active=false;
-    setSceneActive(false);
     sound.stop();
     amphora.reset();
     for (const el of controls) el.inert=true;
@@ -1126,7 +1129,9 @@ function openShop(port, setSceneActive) {
 
   if (port) {
     port.onmessage=({data})=>{
+      if (data?.type==="time") { harbor.setSharedTime(data.time); return; }
       if (data?.type==="viewport") { setShopViewport(data); return; }
+      if (data?.type==="covered") { setSceneActive(false); return; }
       if (data?.type==="focus") {
         tabs.find(tab=>tab.tabIndex===0)?.focus({preventScroll:true});
         return;
@@ -1136,6 +1141,7 @@ function openShop(port, setSceneActive) {
         try { restoreState(data.state); }
         catch { restoreState(initialState); lastState=undefined; }
       }
+      if (data.time) harbor.setSharedTime(data.time);
       enter();
       port.postMessage({type:"opened"});
       active=true;

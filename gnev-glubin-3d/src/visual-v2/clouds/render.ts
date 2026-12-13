@@ -169,20 +169,20 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   }
 
   return {
-    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3, introCover = 0) {
+    render(now: number, dt: number, view: Vector4, zoom: number, reduceMotion: boolean, tint: Vector3, introCover = 0, transitionOnly = false) {
       timeTint.copy(tint);
       const s = panel.value;
       const changed = revision !== panel.revision;
       if (changed) updateUniforms();
       viewUniform.copy(view);
-      const showFog = introCover < 1 && s.fogEnabled && s.fogDensity > 0 && s.fogOpacity > 0 && groupTransforms.some(group => group.w > 0);
+      const showFog = !transitionOnly && introCover < 1 && s.fogEnabled && s.fogDensity > 0 && s.fogOpacity > 0 && groupTransforms.some(group => group.w > 0);
       if (showFog) {
         if (!reduceMotion && !s.fogFreeze) windStep(fogWind, s.fogWindSpeed, s.fogWindAngle, dt);
         fogOffset.set(pct(s.fogX) * 3 + Math.sin(fogWind.x * 2.7) * pct(s.fogDrift) * .065,
           pct(s.fogY) * 1.6875 + Math.sin(fogWind.y * 3.2) * pct(s.fogDrift) * .046);
         renderer.render(fog.scene, camera);
       }
-      const showCrown = s.crownEnabled && s.crownDensity > 0 && s.crownOpacity > 0 && edgeRatios.lengthSq() > 0;
+      const showCrown = !transitionOnly && s.crownEnabled && s.crownDensity > 0 && s.crownOpacity > 0 && edgeRatios.lengthSq() > 0;
       const moving = updateProgress(dt, zoom, reduceMotion, showCrown);
       const crownProgress = showCrown ? progress : 0;
       if (Math.max(crownProgress, introCover) <= .001) return;
@@ -205,7 +205,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
       const sizeChanged = target.width !== width || target.height !== height;
       const viewKey = view.toArray().join(',');
       const key = `${seed}:${crownProgress}:${introCover}:${crownWind.x},${crownWind.y}`;
-      const canDraw = s.crownRenderFps === 0 || now - lastDraw >= 1000 / s.crownRenderFps;
+      const canDraw = transitionOnly || introCover === 1 || s.crownRenderFps === 0 || now - lastDraw >= 1000 / s.crownRenderFps;
       if (sizeChanged || changed || viewKey !== lastViewKey || (key !== volumeKey && canDraw)) {
         if (sizeChanged) target.setSize(width, height);
         assign(volumeUniforms, { uProgress: crownProgress, uSeed: seed, uIntroCover: introCover });

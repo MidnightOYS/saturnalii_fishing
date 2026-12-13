@@ -9,12 +9,12 @@
   <script type="module" src="/src/visual-v2/main.ts"></script>
 </head>
 <body>
-  <main>
+  <main inert>
     <div id="map" role="region" aria-label="Карта гавани" aria-describedby="map-controls-help" tabindex="0">
       <canvas id="scene" aria-label="Гавань с лодкой Одиссея"></canvas>
       <div id="vignette" aria-hidden="true"></div>
       <canvas id="overlay" aria-hidden="true"></canvas>
-      <p id="map-controls-help" class="sr-only">Управление лодкой: WASD или стрелки. Нажмите или коснитесь карты, чтобы проложить маршрут. Пробел ускоряет ход, если он не занят текущим действием в рыбалке или лавке.</p>
+      <p id="map-controls-help" class="sr-only">Управление лодкой: WASD или стрелки. Нажмите или коснитесь карты, чтобы проложить маршрут. Рядом с рыбным местом пробел начинает рыбалку.</p>
       <button id="ithaca-shop-trigger" type="button" aria-label="Лавка у причала" aria-haspopup="dialog" aria-controls="ithaca-shop-dialog" aria-expanded="false" hidden>
         <span class="shop-marker__label">Лавка</span>
         <span class="shop-marker__arrow" aria-hidden="true"></span>
@@ -23,6 +23,10 @@
         <button id="fishing-cast" type="button" aria-haspopup="dialog" aria-keyshortcuts="Space" aria-describedby="fishing-cast-hint">Начать рыбалку <kbd>Пробел</kbd></button>
         <p id="fishing-cast-hint" role="status" hidden></p>
       </div>
+      <nav id="harbor-actions" class="harbor-actions" aria-label="Игра" hidden>
+        <button id="harbor-menu" type="button">Меню</button>
+        <button id="harbor-inventory" type="button" aria-haspopup="dialog">Корзина</button>
+      </nav>
       <p id="status" role="status" tabindex="-1" hidden></p>
     </div>
 

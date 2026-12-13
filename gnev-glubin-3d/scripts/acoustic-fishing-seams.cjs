@@ -4,6 +4,55 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  edit('  get equipped() { return this.bow; }', `  get equipped() { return this.bow; }
+  get light() { return this.hostLight ?? super.light; }`);
+  edit('    if (this.phaseTime + 1e-8 >= this.timing[this.phase]) {',
+    '    if (!this.hostLight && this.phaseTime + 1e-8 >= this.timing[this.phase]) {');
+
+  edit('function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house) {',
+    'function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house, selectLocation) {');
+  edit('const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house);',
+    'const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house, bay?.selectLocation);');
+  edit(`    for (const button of buttons) button.addEventListener("click", () => {
+      const bow = this.camera.bow;
+      if (toolbar.hidden || bow.inputBlocked || this.house.playing) return;
+      byId("inlet").focus({preventScroll:true});
+      const bay = bays[button.dataset.location];
+      if (this.tiles===bay.tiles) return;`,
+    `    this.selectLocation = location => {
+      const bow = this.camera.bow, bay = bays[location];
+      if (!bay || this.tiles===bay.tiles) return;`);
+  edit('for (const item of buttons) item.setAttribute("aria-pressed",String(item===button));',
+    'for (const item of buttons) item.setAttribute("aria-pressed",String(item.dataset.location===location));');
+  edit(`      this.draw(bow.light,bow.phase,0);
+    });
+  }
+  paintStars() {`,
+    `      this.draw(bow.light,bow.phase,0);
+    };
+    for (const button of buttons) button.addEventListener("click", () => {
+      if (toolbar.hidden || this.camera.bow.inputBlocked || this.house.playing) return;
+      byId("inlet").focus({preventScroll:true});
+      this.selectLocation(button.dataset.location);
+    });
+  }
+  paintStars() {`);
+
+  edit('    const trackValue = run.automaticCatch ? -1 : run.rhythmIndex;',
+    `    const trackValue = run.automaticCatch ? -1 : run.rhythmIndex;
+    const showEnding = bow.over && end.hidden && !window.GDFishingScene?.died;`);
+  edit('&& !(bow.over && end.hidden)) return;', '&& !showEnding) return;');
+  edit('    if (bow.over && end.hidden) {', '    if (showEnding) {');
+  edit(`      else if (event.type === "shore" || event.type === "over") {
+        releasePointer();
+        clearFishing();
+      }`,
+    `      else if (event.type === "shore" || event.type === "over") {
+        releasePointer();
+        clearFishing();
+        if (event.type === "over") window.GDFishingScene?.died?.();
+      }`);
+
   edit(
     '  const guideLights = acoustic && makeGuideLights(guide);',
     `  const guideLights = acoustic && makeGuideLights(guide);
@@ -39,6 +88,20 @@ module.exports = function patchScene(edit) {
         return {...state, activeBait, ownsCloak: importedOwnsCloak};
       } catch { return null; }
     }
+    function setHostTime(time) {
+      const phases = ["day", "evening", "night"];
+      if (!time || !phases.includes(time.from) || !phases.includes(time.to) || !Number.isFinite(time.mix)) return false;
+      const mix = Math.max(0, Math.min(1, time.mix));
+      const weight = phase => (time.from === phase ? 1 - mix : 0) + (time.to === phase ? mix : 0);
+      bow.hostLight = [weight("evening"), weight("night")];
+      if (bow.phase !== time.from) {
+        bow.setPhase(time.from, true);
+        if (!bow.equipped) releasePointer();
+        playSounds();
+        sync();
+      }
+      return true;
+    }
     window.IthacaLocation = {`
   );
 
@@ -52,6 +115,7 @@ module.exports = function patchScene(edit) {
         return {
           phase: run.phase,
           finished: !!run.finished || !!bow.over,
+          dead: !!bow.over,
           bag: !!run.bag,
           basketVisible: !!basketDialog && !basketDialog.hidden,
           endVisible: !!end && !end.hidden,
@@ -66,6 +130,7 @@ module.exports = function patchScene(edit) {
           state: snapshotForHost()
         };
       },
+      setTime: setHostTime,
       open(payload = {}) {
         if (!payload || typeof payload !== "object") return {ok:false, reason:"Некорректная команда."};
         if (run.phase !== "idle" || run.bag || bow.equipped || blocked()) {
@@ -83,8 +148,13 @@ module.exports = function patchScene(edit) {
             return {ok:false, reason:error instanceof Error ? error.message : "Не удалось загрузить корзину."};
           }
         }
+        const hosted = setHostTime(payload.time);
         const requestedPhase = payload.phase || settings.phase;
-        if (["day", "evening", "night"].includes(requestedPhase)) {
+        if (hosted) {
+          document.documentElement.dataset.hostedFishing = "true";
+          sky.setAttribute("aria-label", "Музыка рыбалки");
+          selectLocation?.(payload.location === "shipwreck" ? "2" : "1");
+        } else if (["day", "evening", "night"].includes(requestedPhase)) {
           bow.setPhase(requestedPhase, true);
           playSounds();
         }
@@ -140,7 +210,9 @@ module.exports = function patchScene(edit) {
         return {ok:run.phase === "cast", intent, state:snapshotForHost(), phase:run.phase};
       },
       requestClose() {
-        if (run.finished || bow.over) {
+        if (bow.over) return {ok:false, dead:true};
+        if (bow.pounce) return {ok:false, reason:"Нападение ещё продолжается."};
+        if (run.finished) {
           const state = snapshotForHost();
           return state ? {ok:true, state, phase:run.phase, finished:true} : {ok:false, reason:"Не удалось сохранить корзину."};
         }

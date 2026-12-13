@@ -1,0 +1,169 @@
+// Run against npm run preview after npm run build, with Playwright available.
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const url = process.env.GG_QA_URL || 'http://127.0.0.1:4173/';
+const saveKey = 'gd.visual-v2.ithaca-shop.v1';
+const timeout = 60_000;
+
+const menu = page => page.frameLocator('iframe[title="Главное меню"]');
+const clouds = page => page.locator('#scene-transition');
+const readSave = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
+const mapReady = page => page.waitForFunction(() =>
+  !document.querySelector('main').inert && document.querySelector('#scene-transition').hidden
+  && document.activeElement?.id === 'map', undefined, { timeout });
+
+async function resume(page, checkpoint) {
+  const state = {
+    version: 1, basket: 'leather', coins: 60, instrument: 'golden-harp', activeBait: 'bait-worm',
+    nextId: 1, moonSecured: true, ownsCloak: true,
+    items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 3 }], checkpoint,
+  };
+  await page.addInitScript(({ key, state }) => {
+    if (window === window.top && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state));
+  }, { key: saveKey, state });
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const resumeGame = menu(page).locator('#continue');
+  await resumeGame.waitFor({ timeout });
+  await resumeGame.press('Enter');
+  await mapReady(page);
+  assert.equal(await page.locator('#game-intro').isVisible(), false);
+}
+
+async function freshGame(page) {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const mainMenu = menu(page);
+  await mainMenu.locator('#new-game').waitFor({ timeout });
+  assert.equal(await mainMenu.locator('#continue').isVisible(), false);
+  assert.equal(await page.locator('#game-intro').isVisible(), false);
+  await page.waitForFunction(() => document.querySelector('iframe[title="Главное меню"]')
+    .contentDocument.querySelector('#tide').currentTime > 0);
+  await mainMenu.locator('#team').press('Enter');
+  await mainMenu.getByRole('link', { name: 'Проект на GitHub' }).waitFor();
+  await mainMenu.locator('#credits').press('Escape');
+  await mainMenu.locator('#new-game').press('Enter');
+  const skip = page.locator('#intro-skip');
+  await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > 0);
+  await skip.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0);
+  await skip.press('Enter');
+  await mapReady(page);
+  const startingSave = await readSave(page);
+  assert(startingSave.items.length > 1);
+  assert(startingSave.checkpoint.time < 8);
+  await page.locator('#map').press('Space');
+  // Wait for the next checkpoint. Space at the launch point cannot steer or dash.
+  await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time > time,
+    { key: saveKey, time: startingSave.checkpoint.time });
+  assert.equal((await readSave(page)).checkpoint.x, startingSave.checkpoint.x);
+  assert.equal((await readSave(page)).checkpoint.y, startingSave.checkpoint.y);
+
+  await page.locator('#harbor-inventory').click();
+  const basket = page.locator('#map-inventory');
+  await basket.getByRole('button', { name: 'Оснастить: Мушка' }).click();
+  await basket.getByRole('button', { name: 'Закрыть корзину' }).click();
+  assert.equal((await readSave(page)).activeBait, 'bait-fly');
+
+  const settings = page.locator('#settings-toggle');
+  await settings.click();
+  await page.locator('#s-tab-day-cycle').click();
+  await page.locator('#day-cycle-timeline').fill('487');
+  await page.locator('#day-cycle-playback').click();
+  await settings.click();
+  await page.locator('#ithaca-shop-trigger').press('Enter');
+  await clouds(page).waitFor({ state: 'visible' });
+  const shop = page.frameLocator('#ithaca-shop-dialog iframe');
+  const leave = shop.getByRole('button', { name: 'Покинуть лавку' });
+  await leave.waitFor({ timeout });
+  await clouds(page).waitFor({ state: 'hidden' });
+  await shop.locator('#shop[style*="--shop-light: url"]').waitFor({ timeout });
+  assert.equal(await shop.getByRole('button', { name: /Мушка ×5, ряд/ }).getAttribute('aria-pressed'), 'true');
+  const before = await readSave(page);
+  await shop.getByRole('button', { name: 'Барабуля, ряд 1, столбец 1' }).press('Delete');
+  await page.waitForFunction(({ key, coins }) => JSON.parse(localStorage.getItem(key)).coins === coins,
+    { key: saveKey, coins: before.coins + 6 });
+  await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time > time,
+    { key: saveKey, time: before.checkpoint.time });
+  await leave.press('Enter');
+  await page.locator('#ithaca-shop-dialog').waitFor({ state: 'hidden' });
+  await clouds(page).waitFor({ state: 'hidden' });
+  await page.locator('#harbor-inventory').click();
+  assert.match(await basket.locator('.map-inventory__equipment').innerText(), new RegExp(String(before.coins + 6)));
+  assert.equal(await basket.getByText('Барабуля', { exact: true }).count(), 0);
+  await basket.getByRole('button', { name: 'Закрыть корзину' }).click();
+  await page.locator('#harbor-menu').click();
+  await mainMenu.locator('#continue').waitFor({ timeout });
+  await mainMenu.locator('#continue').press('Enter');
+  await mapReady(page);
+  assert.equal((await readSave(page)).coins, before.coins + 6);
+  console.log('PASS menu video, prologue and logo, returning menu, boat controls, map equipment, and shop sale');
+}
+
+async function fishing(page, location, checkpoint) {
+  await resume(page, checkpoint);
+  const before = await readSave(page);
+  await page.locator('#map').press('Space');
+  const dialog = page.locator('#acoustic-prototype-dialog');
+  const frame = dialog.locator('iframe');
+  await frame.waitFor({ timeout });
+  await clouds(page).waitFor({ state: 'hidden', timeout });
+  const scene = frame.contentFrame();
+  const stage = scene.locator('#inlet');
+  await stage.waitFor({ timeout });
+  assert.equal(await scene.locator('#sea-plates').evaluate(el => el.classList.contains('wreck-bay')), location === 'shipwreck');
+  assert.equal(await scene.locator('#bay-switch').isVisible(), false);
+  if (location === 'shipwreck') {
+    assert.equal(await stage.getAttribute('data-sky'), 'night');
+    await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time > time,
+      { key: saveKey, time: before.checkpoint.time });
+    await dialog.waitFor({ state: 'hidden', timeout });
+    await clouds(page).waitFor({ state: 'hidden', timeout });
+    const after = await readSave(page);
+    assert.equal(after.basket, 'wicker');
+    assert.equal(after.coins, 0);
+    assert.equal(after.instrument, 'wooden-harp');
+    assert.equal(after.ownsCloak, false);
+    assert.equal(after.moonSecured, false);
+    assert.deepEqual(after.items.map(({ kind, count }) => ({ kind, count })), [{ kind: 'bait-worm', count: 1 }]);
+    assert(after.checkpoint.time < 8);
+    assert(Math.abs(after.checkpoint.x - checkpoint.x) > 400);
+    assert.match(await page.locator('#status').innerText(), /бесплатной наживкой/);
+    console.log('PASS shipwreck routing, night persists in fishing, natural monster death, and one-bait restart');
+  } else {
+    assert.equal(await stage.getAttribute('data-sky'), 'evening');
+    await stage.press('Space');
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).items[0]?.count === 2, saveKey);
+    await dialog.getByRole('button', { name: 'На карту' }).press('Enter');
+    await dialog.waitFor({ state: 'hidden', timeout });
+    await clouds(page).waitFor({ state: 'hidden' });
+    assert.equal((await readSave(page)).items[0].count, 2);
+    await page.locator('#harbor-inventory').click();
+    await page.locator('#map-inventory').getByText('Червь × 2', { exact: true }).waitFor();
+    console.log('PASS trident routing, evening lighting, and bait updates on mobile');
+  }
+}
+
+async function run() {
+  const browser = await chromium.launch({
+    executablePath: process.env.PW_CHROMIUM_PATH,
+    args: [`--use-angle=${process.env.GG_QA_ANGLE || 'swiftshader'}`, '--enable-unsafe-swiftshader'],
+  });
+  try {
+    for (const [options, test] of [
+      [{ viewport: { width: 1440, height: 900 } }, freshGame],
+      [{ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true },
+        page => fishing(page, 'trident', { x: 1341, y: 758, time: 130 })],
+      [{ viewport: { width: 1200, height: 780 }, reducedMotion: 'reduce' },
+        page => fishing(page, 'shipwreck', { x: 467, y: 624, time: 166 })],
+    ]) {
+      const page = await browser.newPage(options);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
+      await test(page);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });

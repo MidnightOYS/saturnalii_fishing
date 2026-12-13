@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createServer } = require('node:http');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame, reloadGame } = require('./qa-game-entry.cjs');
 const root = path.resolve(__dirname, '../dist/visual-v2');
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.webp':'image/webp' };
 const server = createServer((req, res) => {
@@ -23,8 +24,8 @@ async function run() {
     page.on('response', r => {if(r.status() >= 400) errors.push(r.status()+' '+r.url());});
     // Take an A/B sample in the actual water draw of a SINGLE frame. Changing
     // only the spot count rules out motion, fauna or weather creating a false diff.
+    await seedSaveOnFirstLoad(page);
     await page.addInitScript(() => {
-      localStorage.setItem('gd.visual-v2.intro.v1', '1');
       window.sampleFish = () => new Promise(resolve => {window.takeFishSample = resolve;});
       for (const kind of [window.WebGLRenderingContext, window.WebGL2RenderingContext].filter(Boolean)) {
         const original = kind.prototype.drawElements;
@@ -48,7 +49,7 @@ async function run() {
     const url=`http://127.0.0.1:${server.address().port}/visual-v2.html`;
     const settings=page.locator('#settings-toggle');const openFish=async()=>{await settings.click();await page.locator('#s-tab-fishing-spots').click();};
     const sample=()=>page.evaluate(()=>Promise.race([window.sampleFish(),new Promise((_,no)=>setTimeout(()=>no(Error('No water draw')),45000))]));
-    await page.goto(url); await openFish();
+    await gotoGame(page, url); await openFish();
     assert(await page.locator('#fish-edgeSpeed').isVisible());assert(!await page.locator('#fish-centerSize').isVisible());
     await page.locator('#fish-testSpots').check();
     const edge=await sample(); assert.equal(edge.count,2);assert.equal(edge.mode,1);assert(edge.delta>50);console.log('PASS edge',edge);
@@ -67,7 +68,7 @@ async function run() {
     assert(!await page.locator('#fish-mode').isVisible());const off=await sample();assert.equal(off.count,0);assert.equal(off.delta,0);
     await page.keyboard.press('Space');await page.keyboard.press('Escape');
     assert.equal(await settings.getAttribute('aria-expanded'),'false');assert(await settings.evaluate(x=>x===document.activeElement));
-    await page.reload();await openFish();assert.equal(await page.locator('#fish-mode').inputValue(),'center');assert.equal(await page.locator('#fish-centerSize').inputValue(),'175');assert(await page.locator('#fish-testSpots').isChecked());
+    await reloadGame(page);await openFish();assert.equal(await page.locator('#fish-mode').inputValue(),'center');assert.equal(await page.locator('#fish-centerSize').inputValue(),'175');assert(await page.locator('#fish-testSpots').isChecked());
     await page.locator('#fish-reset').click();assert.equal(await page.locator('#fish-mode').inputValue(),'edge');assert.equal(await page.locator('#fish-centerSize').inputValue(),'100');assert(!await page.locator('#fish-testSpots').isChecked());
     assert.deepEqual(errors,[]);console.log('PASS mobile / keyboard / persistence / reset / page, HTTP and shader errors');
   } finally {await browser.close();}

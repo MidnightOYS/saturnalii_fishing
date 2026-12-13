@@ -439,11 +439,19 @@ class RockWash extends ShoreWash {
   }
 }
 
+const harborLightIndex = Object.freeze({day:0, evening:1, night:2});
+
 class ShopHarbor {
   constructor(){
     this.shop=byId("shop");
     this.seconds=0;
     this.cycle=[120,60,120];
+    this.sharedTime=null;
+  }
+  setSharedTime(time){
+    if(!time || !Object.hasOwn(harborLightIndex,time.from) || !Object.hasOwn(harborLightIndex,time.to) || !Number.isFinite(time.mix))return false;
+    this.sharedTime={from:time.from,to:time.to,mix:Math.max(0,Math.min(1,time.mix))};
+    return true;
   }
   start(){
     this.actors=new TavernActors();
@@ -505,6 +513,11 @@ class ShopHarbor {
     }
   }
   clock(){
+    if(this.sharedTime){
+      const {from,to,mix:progress}=this.sharedTime;
+      const a=lights[harborLightIndex[from]],b=lights[harborLightIndex[to]];
+      return {phase:progress<.5?from:to,light:a.map((value,index)=>mix(value,b[index],progress))};
+    }
     // The fade is part of each interval. Absolute time prevents frame-rate
     // drops from lengthening the five-minute loop.
     let remaining=this.seconds%this.cycle.reduce((a,b)=>a+b);

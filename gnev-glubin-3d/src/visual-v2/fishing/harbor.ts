@@ -1,6 +1,7 @@
 import type { Point } from '../navigation';
-import type { Phase } from '../day-cycle';
-import { harborFishingSpots, isAtFishingSpot } from '../fishing-spots/locations';
+import type { Phase, PhaseBlend } from '../day-cycle';
+import { harborFishingSpots, fishingSpotAt, type FishingSpot } from '../fishing-spots/locations';
+import type { SceneTransition } from '../scene-transition';
 import { FISHING_CATCH_CHARTS } from './charts';
 import { loadFishingInventory, writeIthacaSave, type FishingInventory } from './inventory-state';
 import { mountAcousticPrototype, type AcousticPrototypeMode } from './prototype-host';
@@ -12,18 +13,21 @@ type Options = {
   width: number;
   height: number;
   settings: ReturnType<typeof mountAcousticFishingSettings>;
+  transition: SceneTransition;
+  getTime: () => PhaseBlend;
   onBegin: (playtest: boolean) => void;
+  onDeath: () => void;
 };
 
-export function mountHarborFishing({ host, assetRoot, width, height, settings, onBegin }: Options) {
+export function mountHarborFishing({ host, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath }: Options) {
   const button = host.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const hint = host.querySelector<HTMLParagraphElement>('#fishing-cast-hint')!;
-  const scene = mountAcousticPrototype(assetRoot);
+  const scene = mountAcousticPrototype(assetRoot, transition);
   const spots = harborFishingSpots(width, height);
   let inventory: FishingInventory | undefined;
   let loadFailed = false;
   let loading = false;
-  let atSpot = false;
+  let atSpot: FishingSpot | undefined;
   let phase: Phase = 'day';
   let blocked = true;
   let viewDirty = true;
@@ -68,20 +72,22 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
     if (!inventory || scene.open) return false;
     const live = mode === 'deck';
     if (live && (!atSpot || blocked || !settings.value.liveSpots || moonUnavailable() || !inventory.availableBait())) return false;
-    onBegin(!live);
     const opened = scene.start({
       mode,
       state: inventory.getState(),
-      phase,
+      getTime,
+      location: atSpot?.location ?? 'trident',
       settings: settings.value,
       chartId,
       onState: live ? writeIthacaSave : undefined,
+      onDeath: live ? onDeath : undefined,
       onClose() {
         settings.syncEquipment();
         refresh();
         if (live) (host.hidden || button.disabled ? host.parentElement : button)?.focus({ preventScroll: true });
       },
     });
+    if (opened) onBegin(!live);
     refresh();
     return opened;
   }
@@ -108,8 +114,11 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
   return {
     spots,
     get open() { return scene.open; },
+    get visible() { return scene.visible; },
     update(position: Point, mapPhase: Phase, inputBlocked: boolean) {
-      const inReach = settings.value.liveSpots && isAtFishingSpot(position, spots, width, height, settings.value.harbor.spotReach);
+      const inReach = settings.value.liveSpots
+        ? fishingSpotAt(position, spots, width, height, settings.value.harbor.spotReach)
+        : undefined;
       if (!viewDirty && atSpot === inReach && phase === mapPhase && blocked === inputBlocked) return;
       atSpot = inReach;
       phase = mapPhase;
@@ -117,6 +126,7 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
       blocked = inputBlocked;
       refresh();
     },
+    updateTime: scene.updateTime,
     preview: (track: string) => enter('preview', track),
     practice: (track: string) => enter('practice', track),
     get inventory() { return inventory; },

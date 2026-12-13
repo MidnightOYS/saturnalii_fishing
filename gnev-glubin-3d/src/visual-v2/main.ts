@@ -32,6 +32,10 @@ import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
+import { loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint } from './fishing/inventory-state';
+import { mountMapInventory } from './fishing/map-inventory';
+import { mountGameMenu } from './menu';
+import { createSceneTransition } from './scene-transition';
 import { createStorm, stormWeight } from './storm';
 import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
@@ -194,8 +198,16 @@ function prepareCollisionOverlay(coast: ImageData, obstacles: Point[][]) {
 }
 
 const viewport = element<HTMLDivElement>('map');
+const mapUi = viewport.closest('main')!;
+const menuButton = element<HTMLButtonElement>('harbor-menu');
+let menuVisible = true;
+let launching = false;
+let sceneBlocked = () => true;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const intro = mountIntro(ASSET_ROOT, viewport, reducedMotion);
+const intro = mountIntro(ASSET_ROOT, reducedMotion, () => {
+  mapUi.inert = false;
+  viewport.focus({ preventScroll: true });
+});
 const status = element<HTMLParagraphElement>('status');
 const settings = element<HTMLFormElement>('settings');
 const settingsToggle = element<HTMLButtonElement>('settings-toggle');
@@ -244,7 +256,7 @@ settings.addEventListener('click', event => { if ((event.target as Element).clos
 editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
 settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
 window.addEventListener('keydown', event => {
-  if (intro.active || fishing?.open) return;
+  if (sceneBlocked()) return;
   if (event.code === 'Escape' && !settings.hidden) showSettings(false);
   if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
       !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement) &&
@@ -386,15 +398,11 @@ async function start() {
   observer.observe(viewport);
 
   let preSceneFrame = 0;
-  if (intro.active) {
+  function animateIntroSky() {
     const daylight = new Vector3(1, 1, 1);
     mapView.centerOn(SPAWN);
     let previous = performance.now();
     function renderSky(now: number) {
-      if (!intro.active) {
-        renderIntroLogo(null);
-        return;
-      }
       const cover = intro.cloudCover(now);
       if (cover) {
         const { left, top, width, height } = mapView;
@@ -410,13 +418,15 @@ async function start() {
     preSceneFrame = requestAnimationFrame(renderSky);
   }
 
+  animateIntroSky();
+
   const faunaHost = element<HTMLElement>('fauna-settings');
   const faunaLoading = createVisualFauna(ASSET_ROOT, faunaHost).catch(error => {
     faunaHost.textContent = 'Подводная фауна не загрузилась.';
     console.warn('Подводная фауна', error);
     return null;
   });
-  const [{ spriteArt, atlas }, coastImage, waterMask] = await Promise.all([
+  const [{ spriteArt, atlas }, coastImage, waterMask, inventory] = await Promise.all([
     readSprites().then(async spriteArt => ({
       spriteArt,
       atlas: await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
@@ -424,6 +434,7 @@ async function start() {
     })),
     readImage('coast.png'),
     readImage('water-mask.png'),
+    loadFishingInventory(ASSET_ROOT),
   ]);
   const sprites = makeOverlaySprites(spriteArt.filter(({ sprite }) => !sprite.submerged));
   const bridge = sprites.find(sprite => sprite.id === 'stone-bridge');
@@ -556,7 +567,8 @@ async function start() {
     night: { direct: .56, ambient: .83, tint: new Color(.37, .49, .68), sun: new Color(0x9cc7ff) },
   };
   const sceneTint = new Color();
-  const cloudTint = new Vector3();
+  const cloudTint = new Vector3(1, 1, 1);
+  const transition = createSceneTransition(cloudPanel, reducedMotion, cloudTint);
   const cloudTints = {
     day: new Vector3(1, 1, 1), evening: new Vector3(.74, .62, .62), night: new Vector3(.32, .42, .61),
   };
@@ -599,10 +611,17 @@ async function start() {
   const vegetationReady = mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
 
   let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
+  let gameTime: PhaseBlend = { from: 'day', to: 'day', mix: 0 };
+  let gameStarted = false;
+  let nextSave = 0;
+  function syncMapInput() {
+    const blocked = menuVisible || intro.active || !!shopHost?.open || !!fishing?.open;
+    if (mapUi.inert !== blocked) mapUi.inert = blocked;
+  }
+  sceneBlocked = () => mapUi.inert || transition.active || mapInventory.open;
   const keys = new Set<string>();
-  let sprintRequested = false;
   function boatControlsBlocked() {
-    return intro.active || !!shopHost?.open || !!fishing?.open || !settings.hidden ||
+    return sceneBlocked() || !settings.hidden ||
       !editorPanel.hidden || document.hidden;
   }
   function isBoatKey(event: KeyboardEvent) {
@@ -620,7 +639,6 @@ async function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', () => {
     keys.clear();
-    sprintRequested = false;
   });
 
   const zoomInput = element<HTMLInputElement>('map-zoom');
@@ -758,7 +776,7 @@ async function start() {
   }
   viewport.addEventListener('contextmenu', event => event.preventDefault());
   viewport.addEventListener('pointerdown', event => {
-    if (event.target instanceof Node && shopTrigger.contains(event.target)) return;
+    if (event.target instanceof Element && event.target.closest('button')) return;
     if (event.pointerType === 'touch') {
       const point = screenPoint(event);
       if (!touchPointers.size) {
@@ -807,7 +825,6 @@ async function start() {
   const shopArrow = shopTrigger.querySelector<HTMLElement>('.shop-marker__arrow');
   const clearSceneInput = () => {
     keys.clear();
-    sprintRequested = false;
     navigation.stop();
     boat.stop();
     touchPointers.clear();
@@ -815,27 +832,29 @@ async function start() {
     touchDidPinch = false;
     touchMoved = false;
   };
-  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, clearSceneInput);
+  const mapInventory = mountMapInventory(element('harbor-inventory'), inventory, clearSceneInput);
+  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput);
   const harborFishing = mountHarborFishing({
     host: element('harbor-fishing'),
     assetRoot: ASSET_ROOT,
     width: WIDTH,
     height: HEIGHT,
     settings: acousticFishingSettings,
+    transition,
+    getTime: () => gameTime,
+    onDeath() {
+      resetRun(true);
+      status.textContent = 'Одиссей погиб. Новый поход начался с одной бесплатной наживкой.';
+      status.hidden = false;
+      clearTimeout(deathNotice);
+      deathNotice = window.setTimeout(() => { status.hidden = true; }, 7000);
+    },
     onBegin(practice) {
       if (practice && !settings.hidden) showSettings(false);
       clearSceneInput();
     },
   });
   fishing = harborFishing;
-  // The contextual fishing action handles Space first when its button is available.
-  window.addEventListener('keydown', event => {
-    if (event.code !== 'Space' || !isBoatKey(event)) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    sprintRequested = true;
-    enableRowingAudio();
-  });
   let liveFishingSpots = acousticFishingSettings.value.liveSpots;
   if (liveFishingSpots) water.setFishingSpots(harborFishing.spots, WIDTH, HEIGHT);
   shopTrigger.hidden = false;
@@ -889,14 +908,58 @@ async function start() {
     sizeStatus.textContent = 'Для увеличения лодки отплывите на открытую воду.';
     sizeStatus.hidden = false;
   });
-  element('reset-boat').addEventListener('click', () => {
+  function placeBoat(position: Point) {
     clearSceneInput();
-    navigation.reset(SPAWN);
+    navigation.reset(position);
     boat.reset(boatPose(navigation.position));
     sizeStatus.hidden = true;
     rejected = undefined;
     mapView.centerOn(navigation.position);
+  }
+  element('reset-boat').addEventListener('click', () => placeBoat(SPAWN));
+
+  function checkpoint() {
+    return { ...navigation.position, time: dayCycle.elapsed };
+  }
+  function persistProgress() {
+    if (gameStarted) saveHarborCheckpoint(checkpoint());
+  }
+  window.addEventListener('pagehide', persistProgress);
+  let deathNotice = 0;
+  function resetRun(afterDeath: boolean) {
+    clearTimeout(deathNotice);
+    status.hidden = true;
+    if (!settings.hidden) showSettings(false);
+    if (!editorPanel.hidden) editorToggle.click();
+    zoomGoal = DEFAULT_MAP_ZOOM;
+    inputDirection = 0;
+    pendingReverse = 0;
+    placeBoat(SPAWN);
+    applyGoalImmediately();
+    dayCycle.restoreTime(0, true);
+    gameTime = dayCycle.advance(0, reducedMotion.matches);
+    gameStarted = true;
+    inventory.startRun(checkpoint(), afterDeath);
+    acousticFishingSettings.syncEquipment();
+  }
+  function restoreRun() {
+    const save = readHarborCheckpoint();
+    if (save && save.x < WIDTH && save.y < HEIGHT) placeBoat(save);
+    dayCycle.restoreTime(save?.time ?? 0);
+    gameTime = dayCycle.advance(0, reducedMotion.matches);
+    gameStarted = true;
+    persistProgress();
+    acousticFishingSettings.syncEquipment();
+  }
+  menuButton.addEventListener('click', () => {
+    if (sceneBlocked()) return;
+    clearSceneInput();
+    persistProgress();
+    menuVisible = true;
+    syncMapInput();
+    menu.show();
   });
+  element('harbor-actions').hidden = false;
   element('reset-view').addEventListener('click', () => {
     zoomGoal = DEFAULT_MAP_ZOOM;
     inputDirection = 0;
@@ -919,18 +982,30 @@ async function start() {
   let wasBoatBlocked = true;
   document.addEventListener('visibilitychange', () => {
     lastTime = performance.now();
-    if (document.hidden) clearSceneInput();
+    if (document.hidden) {
+      clearSceneInput();
+      persistProgress();
+    }
   });
   // Let the sprite atlas decoders finish before decoding the large phase maps.
   const phaseArtReady = vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
-  void Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]).then(intro.loaded, reportStartupError);
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const dt = Math.min(.05, elapsed);
     lastTime = now;
-    if (harborFishing.open) {
+    syncMapInput();
+    const blend = dayCycle.advance(gameStarted && !menuVisible && !intro.active ? elapsed : 0, reducedMotion.matches);
+    gameTime = blend;
+    harborFishing.updateTime(blend);
+    shopHost?.updateTime(blend);
+    if (gameStarted && !menuVisible && !intro.active && now >= nextSave) {
+      persistProgress();
+      nextSave = now + 1500;
+    }
+    if (menuVisible || shopHost?.open || harborFishing.visible) {
+      cloudTint.copy(cloudTints[blend.from]).lerp(cloudTints[blend.to], blend.mix);
       requestAnimationFrame(frame);
       return;
     }
@@ -946,7 +1021,6 @@ async function start() {
       time += dt;
       waterTime += dt * waterSpeedInput.valueAsNumber / 100;
     }
-    const blend = dayCycle.advance(intro.active ? 0 : elapsed, reducedMotion.matches);
     applyTimeOfDay(blend);
     vegetationSprites.root.visible = vegetation.showPlants;
     vegetationSprites.update(time, blend, reducedMotion.matches);
@@ -966,7 +1040,7 @@ async function start() {
     let speedMultiplier = speedInput.valueAsNumber / 100;
     if (blocked) {
       if (!wasBoatBlocked) clearSceneInput();
-    } else if (direction.x || direction.y || sprintRequested) {
+    } else if (direction.x || direction.y) {
       navigation.stop();
     } else {
       const target = navigation.routeTarget();
@@ -980,10 +1054,9 @@ async function start() {
     direction.y /= PROJECT_Z;
     boat.update(dt, {
       direction, speedMultiplier, blocked, scale: boatScale,
-      sprint: sprintRequested, reducedMotion: reducedMotion.matches,
+      reducedMotion: reducedMotion.matches,
       isNight: (blend.mix < .5 ? blend.from : blend.to) === 'night',
     });
-    sprintRequested = false;
     const { x, y: z, angle } = boat.motion;
     navigation.track(boatPoint(x, z), Math.atan2(Math.sin(angle) * PROJECT_Z, Math.cos(angle)));
 
@@ -1068,6 +1141,8 @@ async function start() {
   }
   cancelAnimationFrame(preSceneFrame);
   frame(performance.now());
+  await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]);
+  return { transition, resetRun, restoreRun, syncMapInput };
 }
 
 const stormPanel = mountStormPanel(settings);
@@ -1089,7 +1164,45 @@ function reportStartupError(error: unknown) {
   settingsFile.unavailable();
   status.textContent = 'Гавань не загрузилась. Обновите страницу и проверьте, доступен ли WebGL.';
   status.hidden = false;
+  menuVisible = false;
+  menu.hide();
+  mapUi.inert = false;
   if (hadIntro) status.focus({ preventScroll: true });
   console.error(error);
 }
-void start().then(settingsFile.ready).catch(reportStartupError);
+async function launch(newGame: boolean) {
+  if (launching || !menuVisible || (!newGame && !readIthacaSave())) return;
+  launching = true;
+  if (newGame) {
+    intro.begin();
+    menuVisible = false;
+    menu.hide();
+  }
+  try {
+    const game = await gameReady;
+    if (!game) return;
+    if (newGame) {
+      game.resetRun(false);
+      intro.loaded();
+    } else {
+      await game.transition.run(() => {
+        game.restoreRun();
+        menuVisible = false;
+        menu.hide();
+        game.syncMapInput();
+      });
+      viewport.focus({ preventScroll: true });
+    }
+  } finally {
+    launching = false;
+  }
+}
+const menu = mountGameMenu({
+  newGame: () => { void launch(true); },
+  continueGame: () => { void launch(false); },
+  hasSave: () => !!readIthacaSave(),
+});
+const gameReady = start().then(game => {
+  settingsFile.ready();
+  return game;
+}).catch(reportStartupError);

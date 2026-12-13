@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { seedSaveOnFirstLoad, gotoGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:48217/visual-v2.html';
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw Error('Use an isolated localhost playtest.');
 
@@ -15,12 +16,12 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
     const errors = []; p.on('pageerror', e => errors.push(e.message));
     // A settings snapshot must not depend on working localStorage, or accidentally
     // pick up unrelated data. Only the test origin and fresh context are affected.
-    await p.addInitScript(() => {
-      localStorage.setItem('gd.visual-v2.intro.v1', '1');
+    await seedSaveOnFirstLoad(p);
+    await gotoGame(p, url);
+    await p.evaluate(() => {
       localStorage.setItem('test-unrelated', 'DO_NOT_EXPORT_THIS_PRIVATE_TEST_TOKEN');
       Storage.prototype.setItem = () => { throw new DOMException('Test: storage disabled', 'SecurityError'); };
     });
-    await p.goto(url);
     const css = s => p.locator(s);
     async function download() {
       const waiting = p.waitForEvent('download');

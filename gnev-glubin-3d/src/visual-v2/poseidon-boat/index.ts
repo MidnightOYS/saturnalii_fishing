@@ -31,7 +31,6 @@ interface BoatOptions {
 interface BoatInput {
   /** World direction. The y component is Three.js Z. */
   direction?: Direction;
-  sprint?: boolean;
   blocked?: boolean;
   isNight?: boolean;
   dogStanding?: boolean;
@@ -41,11 +40,6 @@ interface BoatInput {
 }
 
 const ZERO = { x: 0, y: 0 };
-const SPRINT_COST = 40;
-const SPRINT_DURATION = 0.7;
-const SPRINT_COOLDOWN = 0.85;
-const STAMINA_CAPACITY = 100;
-const STAMINA_PER_SECOND = 18;
 
 function emptyMotion({ x, z, angle }: WorldPose): NativeMotion {
   return { x, y: z, angle, vx: 0, vy: 0, turnRate: 0, acceleration: 0, rowing: false };
@@ -164,11 +158,6 @@ export function createPoseidonBoat(options: BoatOptions) {
   let runtimeReady = false;
   let outline: readonly (readonly [number, number])[] = [];
   let boatScale = 1;
-  let clock = 0;
-  let stamina = STAMINA_CAPACITY;
-  let sprintUntil = 0;
-  let nextSprint = 0;
-  let sprintDirection = ZERO;
 
   const canOccupy = (x: number, z: number, angle: number) =>
     options.canOccupy(x * unitScale.value, z * unitScale.value, angle);
@@ -206,14 +195,11 @@ export function createPoseidonBoat(options: BoatOptions) {
   function stop() {
     Object.assign(native, { vx: 0, vy: 0, turnRate: 0, acceleration: 0, rowing: false });
     Object.assign(world, { vx: 0, vy: 0, turnRate: 0, acceleration: 0, rowing: false });
-    sprintUntil = clock;
   }
 
   function reset(pose: WorldPose) {
     Object.assign(world, emptyMotion(pose));
     Object.assign(native, world, { x: world.x / unitScale.value, y: world.y / unitScale.value });
-    stamina = STAMINA_CAPACITY;
-    clock = sprintUntil = nextSprint = 0;
     visual.bobTime = 0;
     visual.hullMotion = emptyHullMotion();
     wake.reset();
@@ -222,25 +208,14 @@ export function createPoseidonBoat(options: BoatOptions) {
   }
 
   function update(seconds: number, {
-    direction = ZERO, sprint = false, blocked = false, isNight = false,
+    direction = ZERO, blocked = false, isNight = false,
     dogStanding = false, scale = boatScale, speedMultiplier = 1, reducedMotion = false,
   }: BoatInput = {}) {
     if (!runtimeReady || !Number.isFinite(seconds) || seconds < 0) return;
     const dt = Math.min(seconds, 0.06);
     if (blocked) stop();
-    if (!blocked && sprint && stamina >= SPRINT_COST && clock >= nextSprint) {
-      sprintDirection = direction.x || direction.y
-        ? { ...direction }
-        : { x: Math.cos(native.angle), y: Math.sin(native.angle) };
-      stamina -= SPRINT_COST;
-      sprintUntil = clock + SPRINT_DURATION;
-      nextSprint = clock + SPRINT_COOLDOWN;
-    }
-    clock += dt;
-    const sprinting = clock < sprintUntil;
-    if (!sprinting) stamina = Math.min(STAMINA_CAPACITY, stamina + STAMINA_PER_SECOND * dt);
     if (!blocked) {
-      stepBoatMotion(native, sprinting ? sprintDirection : direction, 80 * speedMultiplier, sprinting, dt,
+      stepBoatMotion(native, direction, 80 * speedMultiplier, false, dt,
         (state, dx, dz) => moveAlongCoast(state, dx, dz, canOccupy), canOccupy);
     }
 
@@ -258,7 +233,7 @@ export function createPoseidonBoat(options: BoatOptions) {
     waterRoot.visible = !reducedMotion;
     if (!reducedMotion) {
       wake.update(native, boat.scale.x, speed, dt, dt > 0, isNight, boat.userData.hullLength,
-        waterline.contour, visual.hullMotion.surge, boat.rotation.x, boat.rotation.z, sprinting);
+        waterline.contour, visual.hullMotion.surge, boat.rotation.x, boat.rotation.z, false);
     }
     updateDog(reducedMotion ? 0 : dt, native.turnRate, speed, dogStanding);
     character.update(dt, speed, native.rowing);

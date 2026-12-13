@@ -1,3 +1,5 @@
+import type { PhaseBlend } from '../day-cycle';
+
 export type ShopState = {
   version: 1;
   basket: 'wicker' | 'leather';
@@ -20,9 +22,10 @@ export type ShopItem = {
 };
 
 export type ShopCommand =
-  | { type: 'open'; state?: ShopState }
+  | { type: 'open'; state?: ShopState; time: PhaseBlend }
+  | { type: 'time'; time: PhaseBlend }
   | { type: 'viewport'; width: number; height: number }
-  | { type: 'focus' };
+  | { type: 'focus' | 'covered' };
 
 function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
