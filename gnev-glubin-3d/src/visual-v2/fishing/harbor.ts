@@ -83,13 +83,14 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
     if (!inventory || scene.open) return false;
     const live = mode === 'deck';
     if (live && (!atSpot || blocked || !settings.value.liveSpots || moonUnavailable() || !inventory.availableBait())) return false;
+    const checkpoint = live ? readHarborCheckpoint() : undefined;
     const opened = scene.start({
       mode,
       state: inventory.getState(),
       getTime,
       location: atSpot?.location ?? 'trident',
       settings: live ? {
-        ...settings.value, firstCasts: readHarborCheckpoint()?.firstCasts, wormPrice: inventory.wormPrice,
+        ...settings.value, firstCasts: checkpoint?.firstCasts, nightSeen: checkpoint?.nightSeen, wormPrice: inventory.wormPrice,
       } : settings.value,
       chartId,
       onState: live ? onState : undefined,

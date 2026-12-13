@@ -143,6 +143,12 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
   return {
     setStatus,
     get elapsed() { return elapsed; },
+    finishShortDusk() {
+      const remaining = offset('night') - elapsed;
+      if (!ready || !playing || document.hidden || remaining <= 0 || remaining > 10) return;
+      elapsed = offset('night');
+      updateTimeline();
+    },
     restoreTime(seconds: number, resume = false) {
       elapsed = seconds % total();
       if (resume) {

@@ -879,6 +879,8 @@ async function start() {
   syncMixer();
   shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput, menuBridge);
   let firstCasts: number | undefined;
+  let nightSeen = false;
+  let firstOuting = false;
   const harborFishing = mountHarborFishing({
     host: element('harbor-fishing'),
     bridge: menuBridge,
@@ -888,8 +890,15 @@ async function start() {
     settings: acousticFishingSettings,
     transition,
     getTime: () => gameTime,
-    onState(state, casts) {
+    onState(state, progress) {
+      const casts = progress.firstCasts;
       if (firstCasts !== undefined && casts !== undefined) firstCasts = Math.max(firstCasts, casts);
+      nightSeen ||= progress.nightSeen;
+      // Debit happens on cast. Wait for the result, including basket placement, then check only once.
+      if (firstOuting && firstCasts && progress.idle && !state.items.some(item => item.kind.startsWith('bait-'))) {
+        firstOuting = false;
+        if (!nightSeen && !pause.paused) dayCycle.finishShortDusk();
+      }
       writeIthacaSave(state, checkpoint());
     },
     onDeath() {
@@ -900,6 +909,7 @@ async function start() {
       deathNotice = window.setTimeout(() => { status.hidden = true; }, 7000);
     },
     onBegin(practice) {
+      firstOuting = !practice && firstCasts === 0;
       if (practice && !settings.hidden) showSettings(false);
       clearSceneInput();
     },
@@ -935,7 +945,7 @@ async function start() {
   element('reset-boat').addEventListener('click', () => placeBoat(SPAWN));
 
   function checkpoint() {
-    return { ...navigation.position, time: dayCycle.elapsed, firstCasts };
+    return { ...navigation.position, time: dayCycle.elapsed, firstCasts, nightSeen };
   }
   function persistProgress() {
     if (gameStarted) saveHarborCheckpoint(checkpoint());
@@ -953,6 +963,7 @@ async function start() {
     placeBoat(SPAWN);
     applyGoalImmediately();
     firstCasts = afterDeath ? undefined : 0;
+    if (!afterDeath) nightSeen = false;
     dayCycle.restoreTime(0, true);
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
@@ -963,6 +974,7 @@ async function start() {
     const save = readHarborCheckpoint();
     if (save && save.x < WIDTH && save.y < HEIGHT) placeBoat(save);
     firstCasts = save?.firstCasts;
+    nightSeen = save?.nightSeen === true;
     dayCycle.restoreTime(save?.time ?? 0);
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
@@ -1028,6 +1040,11 @@ async function start() {
     // Exploring either bay, visiting the shop or opening the deck cannot spend the first day.
     const running = gameStarted && !menuVisible && !intro.active && firstCasts !== 0;
     const blend = dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
+    // A night can also end while the player is in the harbor or shop.
+    if (running && gameTime.from === 'night' && blend.from !== 'night' && !nightSeen) {
+      nightSeen = true;
+      persistProgress();
+    }
     gameTime = blend;
     harborFishing.updateTime(blend);
     shopHost?.updateTime(blend);

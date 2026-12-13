@@ -245,6 +245,107 @@ async function firstTrip(page) {
   console.log('PASS first clock, no free casts, counter persists on re-entry, first night after exhaustion');
 }
 
+// Use the regular studio timeline to visit the boundary without a three-minute wait.
+async function nightTransition(page, nearDusk) {
+  const spot = nearDusk ? {x: 1341, y: 758} : {x: 467, y: 624};
+  await resume(page, { ...spot, time: 0, firstCasts: 0 }, {
+    basket: 'wicker', coins: 0, instrument: 'wooden-harp', moonSecured: false, ownsCloak: false,
+    items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 1 }],
+  });
+  const dialog = page.locator('#acoustic-prototype-dialog');
+  const scene = dialog.frameLocator('iframe');
+  const stage = scene.locator('#inlet');
+  const shift = scene.locator('#boat-guide[data-key="shift"]');
+  const status = () => stage.evaluate(() => window.IthacaLocation.status());
+  const phase = async name => {
+    await page.evaluate(name => document.querySelector('[data-time-phase="' + name + '"]').click(), name);
+    await scene.locator('#inlet[data-sky="' + name + '"]').waitFor({ timeout: 5000 });
+  };
+  const board = async () => {
+    await page.locator('#fishing-cast:enabled').waitFor({timeout});
+    await page.locator('#fishing-cast').press('Enter');
+    await stage.waitFor({timeout});
+    await clouds(page).waitFor({state:'hidden',timeout});
+  };
+  await board();
+  await stage.press('Shift');
+  assert.equal((await status()).bowEquipped, false);
+  // 164.4 or 159 s plus the first 4 s wait and a missed 3.5 s hook.
+  await page.waitForFunction(() => !document.getElementById('day-cycle-timeline').disabled);
+  await page.evaluate(value => {
+    const input = document.getElementById('day-cycle-timeline');
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    document.getElementById('day-cycle-playback').click();
+  }, nearDusk ? '548' : '530');
+  await scene.locator('#inlet[data-sky="evening"]').waitFor({ timeout:5000 });
+  await stage.press('Space');
+  await scene.locator('#inlet[data-phase="bite"]').waitFor({timeout:14000});
+  assert.equal(await stage.getAttribute('data-sky'), 'evening');
+  await scene.locator('#inlet[data-phase="idle"]').waitFor({timeout:8000});
+  if (!nearDusk) {
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).checkpoint.time > 171,saveKey,{timeout:8500});
+    assert.equal(await stage.getAttribute('data-sky'), 'evening');
+    assert.equal((await readSave(page)).checkpoint.nightSeen, false);
+    console.log('PASS earlier depletion does not skip dusk even when the clock later reaches ten seconds');
+    return;
+  }
+  await shift.waitFor({ timeout:2500 });
+  const started = await status();
+  assert(started.nightSeen && started.waveActive && started.swimmers > 0 && started.pendingArrivals > 0);
+  assert.equal(await stage.getAttribute('data-sky'),'night');
+  assert.equal((await readSave(page)).checkpoint.nightSeen,true);
+  await stage.press('Shift');
+  assert.equal((await status()).bowEquipped,true);
+  assert.equal(await shift.isVisible(),false);
+  await phase('day');
+  const dawn = await status();
+  assert(dawn.bowEquipped && dawn.waveActive);
+  assert.equal(dawn.swimmers + dawn.pendingArrivals, started.swimmers + started.pendingArrivals);
+  await stage.evaluate(async (_, n) => {
+    const start = performance.now();
+    while (window.IthacaLocation.status().swimmers <= n) {
+      if (performance.now()-start > 8000) throw Error('Daybreak lost the rest of the wave');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  },dawn.swimmers);
+  await stage.press('Shift');
+  assert.equal((await status()).bowEquipped,false);
+  await stage.press('Shift');
+  assert.equal((await status()).bowEquipped,true);
+  await phase('evening');
+  assert.equal((await status()).bowEquipped,true);
+  await stage.press('Shift');
+  await phase('night');
+  assert.equal(await shift.isVisible(),false);
+  console.log('PASS last attempt ends before the jump, one hint, continued wave and retained mode after dawn');
+
+  await leaveByOar(page,dialog,'Enter');
+  await dialog.waitFor({state:'hidden',timeout});
+  await clouds(page).waitFor({state:'hidden',timeout});
+  await page.locator('#harbor-menu').click();
+  await page.locator('#pause-main').press('Enter');
+  await menu(page).locator('#continue').waitFor({timeout});
+  // Replenish the test basket and resume the same save in daylight at the other bay.
+  await page.evaluate(key => {
+    const save = JSON.parse(localStorage.getItem(key));
+    save.items.push({id:++save.nextId, kind:'bait-worm', x:0, y:4, turns:0, count:1});
+    Object.assign(save.checkpoint,{x:467,y:624,time:15});
+    localStorage.setItem(key,JSON.stringify(save));
+  },saveKey);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await menu(page).locator('#continue').press('Enter');
+  await mapReady(page);
+  await board();
+  await stage.press('Shift');
+  assert.equal((await status()).bowEquipped,true);
+  await stage.press('Shift');
+  await phase('night');
+  assert((await status()).waveActive);
+  assert.equal(await shift.isVisible(),false);
+  console.log('PASS night progress survives a reload and changing bays');
+}
+
 // Save only new coordinates between the two real scenes, retaining the actual cargo and purse.
 async function shopGift(page) {
   const dock = {x: 1035, y: 272};
@@ -396,7 +497,11 @@ async function run() {
   try {
     const firstTripCase = [{viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'}, firstTrip];
     const giftCase = [{viewport: {width: 1920, height: 1080}, reducedMotion: 'reduce'}, shopGift];
-    const cases = process.env.GG_QA_GIFT ? [giftCase] : process.env.GG_QA_FIRST_TRIP ? [firstTripCase] : [
+    const nightCases = [
+      [{viewport:{width:1440,height:900},reducedMotion:'reduce'}, page => nightTransition(page,true)],
+      [{viewport:{width:1920,height:1080},reducedMotion:'reduce'}, page => nightTransition(page,false)],
+    ];
+    const cases = process.env.GG_QA_NIGHT ? nightCases : process.env.GG_QA_GIFT ? [giftCase] : process.env.GG_QA_FIRST_TRIP ? [firstTripCase] : [
       [{ viewport: { width: 1440, height: 900 } }, freshGame],
       [{ viewport: process.env.GG_QA_DESKTOP ? { width: 1440, height: 900 } : { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: !process.env.GG_QA_DESKTOP },
         page => fishing(page, 'trident', { x: 1341, y: 758, time: 140 })],

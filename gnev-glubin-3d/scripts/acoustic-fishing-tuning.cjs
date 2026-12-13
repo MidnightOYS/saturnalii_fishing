@@ -62,7 +62,7 @@ class BoatRhythmFight {`);
         }`],
     // Send the debit together with the counter instead of waiting for the next polling tick.
     ['this.activeBait = this.availableBait;\n        this.inventoryVersion++;',
-      'this.activeBait = this.availableBait;\n        this.inventoryVersion++;\n        window.GDFishingScene?.cast?.();'],
+      'this.activeBait = this.availableBait;\n        this.inventoryVersion++;\n        window.GDFishingScene?.publish?.();'],
     ['return largeAndDifficult ? 4 : 1;', 'return largeAndDifficult ? gdFishingNumber("lureLargeWeight", 4, "harbor") : gdFishingNumber("lureCommonWeight", 1, "harbor");'],
     ['run.isNight = () => bow.phase === "night";', 'run.isNight = () => bow.phase === "night" || window.GDFishingScene?.settings?.moonAtNight === false;'],
     ['const snap=.055;', `const snap=${num('audioSnapSeconds', '.055')};`],

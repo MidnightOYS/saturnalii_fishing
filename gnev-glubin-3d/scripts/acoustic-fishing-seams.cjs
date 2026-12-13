@@ -13,6 +13,7 @@ module.exports = function patchScene(edit) {
 
   edit('      noBait.hidden = !empty || !onDeck || urgent;',
     `      noBait.hidden = !empty || !onDeck || urgent;
+      if (empty && !run.bag && !stop) window.GDFishingScene?.publish?.();
       if (!noBait.hidden) {
         const free = !run.items.length && run.coins < window.GDFishingScene?.settings?.wormPrice;
         const hint = free ? "В ЛАВКЕ МОЖНО ВЗЯТЬ ЧЕРВЯ БЕСПЛАТНО" : "НЕТ НАЖИВКИ";
@@ -35,6 +36,44 @@ module.exports = function patchScene(edit) {
   get light() { return this.hostLight ?? super.light; }`);
   edit('    if (this.phaseTime + 1e-8 >= this.timing[this.phase]) {',
     '    if (!this.hostLight && this.phaseTime + 1e-8 >= this.timing[this.phase]) {');
+
+  // Unlock the deck action for this playthrough. Lighting is independent of the current view.
+  edit('    if (phase !== "night") { this.lowerBow(); this.arrows.length = 0; }',
+    '    if (!this.bowAvailable) { this.lowerBow(); this.arrows.length = 0; }');
+  edit('  toggleBow(center) {',
+    `  get bowAvailable() { return this.phase === "night" || !!this.nightSeen; }
+  toggleBow(center) {`);
+  edit('    if (this.inputBlocked || this.phase !== "night") return false;',
+    '    if (this.inputBlocked || !this.bowAvailable) return false;');
+  edit('    if (blocked() || !bow.equipped || !bow.drawing || bow.phase !== "night") return;',
+    '    if (blocked() || !bow.equipped || !bow.drawing || !bow.bowAvailable) return;');
+  edit('    const weapon = this.bow.phase === "night" ? ithacaEase(this.bowBlend) : 0;',
+    '    const weapon = this.bow.bowAvailable ? ithacaEase(this.bowBlend) : 0;');
+
+  // Phase changes reset phaseTime. Queued arrivals instead use the continuous scene clock,
+  // so dawn cannot erase or restart a group. Only night may schedule a new group.
+  edit('    return this.phase === "night" && !this.over &&',
+    '    return !this.over &&');
+  edit(`    this.arrivals.length = 0;
+    this.enemies = this.captor ? [this.captor] : [];`,
+    `    if (!this.nightSeen) {
+      this.arrivals.length = 0;
+      this.enemies = this.captor ? [this.captor] : [];
+    }`);
+  edit('      at, kind, sector:this.reverseSectors ? lastBoatSector-sector : sector',
+    '      at:this.time - this.phaseTime + at, kind, sector:this.reverseSectors ? lastBoatSector-sector : sector');
+  edit('    this.reverseSectors = !this.reverseSectors;',
+    `    this.arrivals.sort((a,b) => a.at - b.at);
+    this.reverseSectors = !this.reverseSectors;`);
+  edit('    if (this.nextWave < boatWaveTimes.length && this.phaseTime + 1e-8 >= boatWaveTimes[this.nextWave]) {',
+    `    if (this.phase === "night" && this.nextWave < boatWaveTimes.length &&
+        this.phaseTime + 1e-8 >= boatWaveTimes[this.nextWave]) {`);
+  edit('    while (this.arrivals.length && this.phaseTime + 1e-8 >= this.arrivals[0].at) {',
+    '    while (this.arrivals.length && this.time + 1e-8 >= this.arrivals[0].at) {');
+  edit(`    if (this.phase !== "night") return;
+    this.releaseArrivals();`,
+    `    if (this.phase !== "night" && !this.enemies.length && !this.arrivals.length && !this.arrows.length) return;
+    this.releaseArrivals();`);
 
   edit('function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house) {',
     'function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house, selectLocation) {');
@@ -122,10 +161,13 @@ module.exports = function patchScene(edit) {
       const weight = phase => (time.from === phase ? 1 - mix : 0) + (time.to === phase ? mix : 0);
       bow.hostLight = [weight("evening"), weight("night")];
       if (bow.phase !== time.from) {
+        if (bow.phase === "night") firstAttack = false;
+        if (time.from === "night" && bow.liveDeck) bow.nightSeen = true;
         bow.setPhase(time.from, true);
         if (!bow.equipped) releasePointer();
         playSounds();
         sync();
+        window.GDFishingScene?.publish?.();
       }
       return true;
     }
@@ -143,6 +185,11 @@ module.exports = function patchScene(edit) {
         return {
           phase: run.phase,
           firstCasts: run.firstCasts,
+          nightSeen: !!bow.nightSeen,
+          waveActive: bow.waveActive,
+          waveNumber: bow.nextWave,
+          pendingArrivals: bow.arrivals.length,
+          swimmers: bow.enemies.length,
           waitSeconds: run.waitSeconds,
           hookSeconds: run.hookSeconds,
           finished: !!run.finished || !!bow.over,
@@ -191,6 +238,9 @@ module.exports = function patchScene(edit) {
             return {ok:false, reason:error instanceof Error ? error.message : "Не удалось загрузить корзину."};
           }
         }
+        bow.liveDeck = payload.intent === "deck";
+        bow.nightSeen = bow.liveDeck && settings.nightSeen === true;
+        firstAttack = !bow.nightSeen;
         const hosted = setHostTime(payload.time);
         const requestedPhase = payload.phase || settings.phase;
         if (hosted) {

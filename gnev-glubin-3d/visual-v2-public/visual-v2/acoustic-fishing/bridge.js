@@ -45,6 +45,7 @@
       currentFish: current.currentFish ?? null,
       chartId: current.chartId ?? null,
       firstCasts: current.firstCasts,
+      nightSeen: current.nightSeen,
       caught: current.caught ?? 0,
       repelled: current.repelled ?? 0,
     };
@@ -151,13 +152,18 @@
         return;
       }
       isOpen = false;
-      const finalState = value.state ?? status()?.state ?? null;
-      send({ type: 'closed', state: finalState, firstCasts: status()?.firstCasts, phase: value.phase ?? null, finished: !!value.finished });
+      const current = status();
+      const finalState = value.state ?? current?.state ?? null;
+      send({ type: 'closed', state: finalState, firstCasts: current?.firstCasts,
+        nightSeen: current?.nightSeen, phase: value.phase ?? null, finished: !!value.finished });
       emitStatus(true);
     }).catch(error => send({ type: 'close-blocked', reason: error instanceof Error ? error.message : 'Не удалось сохранить улов.' }));
   }
 
-  window.GDFishingScene = { leave: handleClose, died: emitDeath, cast: () => emitStatus() };
+  window.GDFishingScene = {
+    leave: handleClose, died: emitDeath,
+    publish() { if (isOpen) emitStatus(); },
+  };
 
   function receive(data) {
     if (!data || typeof data !== 'object') return;

@@ -14,7 +14,7 @@ export interface AcousticPrototypeOptions {
   chartId?: string;
   getTime: () => PhaseBlend;
   location: FishingLocation;
-  onState?: (state: ShopState, firstCasts?: number) => void;
+  onState?: (state: ShopState, progress: { firstCasts?: number; nightSeen: boolean; idle: boolean }) => void;
   onDeath?: () => void;
   onClose?: () => void;
 }
@@ -173,7 +173,11 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       }
       if (data?.type === 'state' || data?.type === 'closed') {
         const state = readShopState(data.state);
-        if (state) options.onState?.(state, readFirstCasts(data.firstCasts));
+        if (state) options.onState?.(state, {
+          firstCasts: readFirstCasts(data.firstCasts),
+          nightSeen: data.nightSeen === true,
+          idle: data.type === 'state' && data.phase === 'idle' && data.bag === false,
+        });
       }
       if (data?.type === 'state' && frame?.style.visibility === 'hidden') {
         frame.style.removeProperty('visibility');

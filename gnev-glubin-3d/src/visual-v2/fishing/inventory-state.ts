@@ -8,6 +8,8 @@ export interface HarborCheckpoint {
   time: number;
   /** Absent on old saves and post-death restarts. Zero keeps the harbor at dawn. */
   firstCasts?: number;
+  /** Shared between both locations. Older saves have no recorded night. */
+  nightSeen?: boolean;
 }
 
 export function readFirstCasts(value: unknown) {
@@ -49,6 +51,7 @@ function readSave() {
           && checkpoint.x >= 0 && checkpoint.y >= 0 && checkpoint.time >= 0
           ? { ...state, checkpoint: {
             x: checkpoint.x, y: checkpoint.y, time: checkpoint.time, firstCasts: readFirstCasts(checkpoint.firstCasts),
+            nightSeen: checkpoint.nightSeen === true,
           } }
           : state;
       }
