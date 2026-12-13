@@ -893,6 +893,7 @@ async function start() {
     onState(state, progress) {
       const casts = progress.firstCasts;
       if (firstCasts !== undefined && casts !== undefined) firstCasts = Math.max(firstCasts, casts);
+      // Only a night spent at a fishing spot counts for the shared Shift tutorial.
       nightSeen ||= progress.nightSeen;
       // Debit happens on cast. Wait for the result, including basket placement, then check only once.
       if (firstOuting && firstCasts && progress.idle && !state.items.some(item => item.kind.startsWith('bait-'))) {
@@ -1040,11 +1041,6 @@ async function start() {
     // Exploring either bay, visiting the shop or opening the deck cannot spend the first day.
     const running = gameStarted && !menuVisible && !intro.active && firstCasts !== 0;
     const blend = dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
-    // A night can also end while the player is in the harbor or shop.
-    if (running && gameTime.from === 'night' && blend.from !== 'night' && !nightSeen) {
-      nightSeen = true;
-      persistProgress();
-    }
     gameTime = blend;
     harborFishing.updateTime(blend);
     shopHost?.updateTime(blend);

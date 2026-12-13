@@ -8,7 +8,7 @@ export interface HarborCheckpoint {
   time: number;
   /** Absent on old saves and post-death restarts. Zero keeps the harbor at dawn. */
   firstCasts?: number;
-  /** Shared between both locations. Older saves have no recorded night. */
+  /** First night on the fishing deck in either bay. Nights elsewhere do not count. */
   nightSeen?: boolean;
 }
 

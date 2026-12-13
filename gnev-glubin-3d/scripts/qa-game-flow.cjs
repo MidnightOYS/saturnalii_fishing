@@ -245,6 +245,44 @@ async function firstTrip(page) {
   console.log('PASS first clock, no free casts, counter persists on re-entry, first night after exhaustion');
 }
 
+// Leave in the evening, spend a whole night on the map, then arrive at night.
+async function firstNightAway(page) {
+  await resume(page, { x: 467, y: 624, time: 136, firstCasts: 1 }, { moonSecured: false });
+  const dialog = page.locator('#acoustic-prototype-dialog');
+  const scene = dialog.frameLocator('iframe');
+  const shift = scene.locator('#boat-guide[data-key="shift"]');
+  async function board(sky) {
+    const button = page.locator('#fishing-cast:enabled');
+    await button.waitFor({ state: 'visible', timeout });
+    await button.press('Enter');
+    await scene.locator('#inlet[data-sky="' + sky + '"]').waitFor({ timeout });
+    await clouds(page).waitFor({ state: 'hidden', timeout });
+  }
+  async function leave() {
+    await leaveByOar(page, dialog, 'Enter');
+    await dialog.waitFor({ state: 'hidden', timeout });
+    await clouds(page).waitFor({ state: 'hidden', timeout });
+  }
+  async function mapPhase(name, time) {
+    await page.evaluate(name => document.querySelector('[data-time-phase="' + name + '"]').click(), name);
+    await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time === time,
+      { key: saveKey, time }, { timeout: 6000 });
+  }
+  await board('evening');
+  await leave();
+  await mapPhase('night', 180);
+  await mapPhase('day', 0);
+  assert.equal((await readSave(page)).checkpoint.nightSeen, false, 'A night on the map used up the fishing hint');
+  await mapPhase('night', 180);
+  await board('night');
+  await shift.waitFor({ timeout: 3000 });
+  assert.equal((await readSave(page)).checkpoint.nightSeen, true);
+  await leave();
+  await board('night');
+  assert.equal(await shift.isVisible(), false);
+  console.log('PASS missed night on map preserves the hint, first night on deck shows it once even on re-entry');
+}
+
 // Use the regular studio timeline to visit the boundary without a three-minute wait.
 async function nightTransition(page, nearDusk) {
   const spot = nearDusk ? {x: 1341, y: 758} : {x: 467, y: 624};
@@ -498,6 +536,7 @@ async function run() {
     const firstTripCase = [{viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'}, firstTrip];
     const giftCase = [{viewport: {width: 1920, height: 1080}, reducedMotion: 'reduce'}, shopGift];
     const nightCases = [
+      [{viewport:{width:1920,height:1080},reducedMotion:'reduce'}, firstNightAway],
       [{viewport:{width:1440,height:900},reducedMotion:'reduce'}, page => nightTransition(page,true)],
       [{viewport:{width:1920,height:1080},reducedMotion:'reduce'}, page => nightTransition(page,false)],
     ];
