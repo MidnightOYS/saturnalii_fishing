@@ -610,13 +610,15 @@ class TavernActors {
   }
   joint(id,pivot,edge){
     const body=byId(id).querySelector(".figure"),head=body.cloneNode();
-    const point=(x,y)=>(100*x/body.naturalWidth)+"% "+(100*y/body.naturalHeight)+"%";
+    // The animation and its projected light share the original portrait coordinates.
+    const [artWidth,artHeight]=id==="odysseus" ? [887,1774] : [941,1672];
+    const point=(x,y)=>(100*x/artWidth)+"% "+(100*y/artHeight)+"%";
     const seam=overlap=>edge.map(([x,y,pad=0])=>point(x,y-pad*overlap)).join(",");
     body.style.clipPath="polygon(0 100%,"+seam(1)+",100% 100%)";
     head.style.clipPath="polygon(0 0,"+seam(0)+",100% 0)";
     head.style.transformOrigin=point(...pivot);
     head.className="head";
-    head.joint={pivot,edge};
+    head.joint={pivot,edge,artWidth,artHeight};
     head.alt="";
     head.setAttribute("aria-hidden","true");
     body.after(head);

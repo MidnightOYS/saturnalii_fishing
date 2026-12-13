@@ -1,3 +1,4 @@
+import { pageGraphics } from './graphics';
 import './intro.css';
 
 const REVEAL_MS = 1150;
@@ -181,7 +182,7 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, onFini
     show('film');
     dialog.showModal();
     film.preload = 'auto';
-    const compact = matchMedia('(max-width: 760px), (max-height: 500px)').matches;
+    const compact = pageGraphics().slow || matchMedia('(max-width: 760px), (max-height: 500px)').matches;
     const filmUrl = new URL(compact ? 'intro/prologue-720.mp4' : 'intro/prologue.mp4', assetRoot);
     filmUrl.searchParams.set('v', 'sonilo');
     film.src = filmUrl.href;

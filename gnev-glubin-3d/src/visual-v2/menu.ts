@@ -1,3 +1,4 @@
+import { pageGraphics } from './graphics';
 import type { AudioChannel } from './pause-menu';
 
 /** Full-screen main menu imported from the supplied Ithaca menu. */
@@ -34,7 +35,7 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   function sync() {
     if (!ready || destroyed) return;
     const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
-    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave }, location.origin);
+    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, graphics: pageGraphics() }, location.origin);
   }
   function onMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;

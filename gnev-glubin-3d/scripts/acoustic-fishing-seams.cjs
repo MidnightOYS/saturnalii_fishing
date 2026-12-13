@@ -4,6 +4,19 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  // Scale canvas backing stores only. Input, fishing positions and timers stay in design units.
+  edit('const w = Math.max(2, Math.min(2560, Math.round(box.width * Math.min(devicePixelRatio, 2))));',
+    `const budget = Number(new URLSearchParams(location.search).get("render-height"));
+    const limit = [1080, 1440, 2160].includes(budget) ? budget : 2160;
+    const density = Math.min(devicePixelRatio || 1, limit / Math.max(1, box.height));
+    const w = Math.max(2, Math.min(2560, Math.round(box.width * Math.min(density, 2))));`);
+  edit('Math.min(artwork.nativeStageWidth, Math.round(box.width * devicePixelRatio))',
+    'Math.min(artwork.nativeStageWidth, Math.round(box.width * density))');
+  edit('Math.min(3840, Math.round(byId("sea-window").clientWidth * devicePixelRatio))',
+    'Math.min(3840, Math.round(byId("sea-window").clientWidth * density))');
+  edit('if (bay) bay.resize(box.width * devicePixelRatio / 1600);',
+    'if (bay) bay.resize(box.width * density / 1600);');
+
   // Run once before the first render, outside gameplay and its clocks.
   edit('  if (set) controls.prepareNightView(bowView);',
     `  if (set) controls.prepareNightView(bowView);

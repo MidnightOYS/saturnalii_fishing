@@ -132,7 +132,7 @@ function paintFloor(d,n){
   floor.beginPath();floor.moveTo(0,4);floor.lineTo(500,5);floor.lineTo(503,22);
   floor.lineTo(645,23);floor.lineTo(674,15);floor.lineTo(2320,15);
   floor.lineTo(2320,310);floor.lineTo(0,310);floor.closePath();floor.clip();
-  floor.drawImage(byId("overcast"),0,0);
+  floor.drawImage(byId("overcast"),0,0,2320,310);
   floor.globalCompositeOperation="destination-out";
   // Clip the outside of the pass on naturally shaded tiles.
   const blend=floor.createLinearGradient(1950,0,2320,0);

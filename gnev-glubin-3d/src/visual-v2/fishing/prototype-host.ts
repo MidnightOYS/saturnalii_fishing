@@ -1,3 +1,4 @@
+import { pageGraphics } from '../graphics';
 import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
 import type { FishingLocation } from '../fishing-spots/locations';
@@ -121,6 +122,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     frame.style.visibility = 'hidden';
     // The scene skips creating its developer controls when rhythm-test is off.
     const source = new URL(url);
+    source.searchParams.set('render-height', String(pageGraphics().height));
     if (options.mode === 'deck') source.searchParams.set('rhythm-test', '0');
     frame.src = source.href;
     frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });

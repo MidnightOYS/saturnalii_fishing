@@ -168,7 +168,7 @@ const StoaLight=(()=>{
     const a=buffer(W,H,true);
     a.translate(-X,-Y);
     a.scale(.5,.5);
-    a.drawImage(byId("frame"),0,0);
+    a.drawImage(byId("frame"),0,0,3840,2160);
     for(const id of ["column-volutes","column-palmettes","unlit"]){
       const img=byId(id);
       a.save();
@@ -388,8 +388,8 @@ const StoaLight=(()=>{
       if(inspect){
         g.drawImage(byId("keeper-gesture"),0,0,w,h);
       }else if(this.actor){
-        const {edge,pivot}=this.head.joint;
-        const sx=w/this.image.naturalWidth,sy=h/this.image.naturalHeight;
+        const {edge,pivot,artWidth,artHeight}=this.head.joint;
+        const sx=w/artWidth,sy=h/artHeight;
         for(const upper of [false,true]){
           g.save();
           if(upper){

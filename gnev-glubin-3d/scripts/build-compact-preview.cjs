@@ -126,7 +126,7 @@ async function packScene(index) {
         write(file, bytes);
       }
       slots.set(hash, manifest.length);
-      manifest.push(['./' + file, bytes.length, mime]);
+      manifest.push(['./' + file, fullSize.get(file)?.to ?? bytes.length, mime]);
     }
     const token = '__ITHACA_ART_' + slots.get(hash) + '__';
     chunks.push(html.slice(last, m.index), token);
@@ -141,6 +141,37 @@ async function packScene(index) {
   write('fishing-art.js', '(' + serveArt + ')(' + JSON.stringify(manifest) + ');');
   return { refs: refs.length, unique: manifest.length, shared, artBytes: manifest.reduce((n, [,s]) => n+s, 0) };
 }
+// The shop's lossless masters are also the fallback for 4K. Preserve dimensions
+// and every alpha value. Measure colour error on the visible pixels only.
+const shopFiles = new Set(require('../src/visual-v2/ithaca-shop/adaptive.json')
+  .map(name => 'visual-v2/ithaca-shop/assets/' + name + '.webp'));
+const fullSize = new Map();
+async function optimizeShop(file, bytes) {
+  // Avoid a second lossy encode. A simple lossless WebP has one VP8L chunk.
+  if (!shopFiles.has(file) || bytes.toString('ascii', 12, 16) !== 'VP8L') return;
+  const raw = b => sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const a = await raw(bytes);
+  const converted = await sharp(bytes).webp({
+    quality: 98, alphaQuality: 100, smartSubsample: true, effort: 4,
+  }).toBuffer();
+  if (converted.length > .85 * bytes.length) return;
+  const b = await raw(converted);
+  if (a.info.width !== b.info.width || a.info.height !== b.info.height) return;
+  let error = 0, visible = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    const alpha = a.data[i + 3];
+    if (alpha !== b.data[i + 3]) return;
+    if (!alpha) continue;
+    const weight = (alpha / 255) ** 2;
+    visible += weight;
+    for (let c = i; c < i + 3; c++) error += weight * (a.data[c] - b.data[c]) ** 2;
+  }
+  const psnr = 10 * Math.log10(3 * visible * 255 ** 2 / Math.max(1, error));
+  if (psnr < 40) return;
+  fullSize.set(file, {from: bytes.length, to: converted.length, psnr: +psnr.toFixed(2)});
+  write(file, converted);
+}
+
 async function build() {
   assert(files.includes('index.html') && files.includes('visual-v2.html') && files.includes(scene));
   const names = new Map(), index = new Map();
@@ -162,13 +193,14 @@ async function build() {
         continue;
       }
     }
+    await optimizeShop(file, bytes);
     index.set(sha(bytes), file);
   }
   const pack = await packScene(index);
   const missing = new Set([...names.keys()].filter(f => !tiles.includes(f)));
   let tileReferences = 0;
   for (const file of files) {
-    if (names.has(file) || file === scene) continue;
+    if (names.has(file) || emitted.has(file)) continue;
     const bytes = read(file);
     if (!/\.(js|css|json|html)$/.test(file)) { write(file, bytes); continue; }
     let source = bytes.toString('utf8');
@@ -196,9 +228,11 @@ async function build() {
   assert.deepEqual([...missing], []);
   const before = files.reduce((n, file) => n + fs.statSync(path.join(input, file)).size, 0);
   const stats = { before, after: total, saved: before - total, pack, exact: changed.length,
+    nativeShopFiles: fullSize.size,
+    nativeShopSavings: [...fullSize.values()].reduce((n, item) => n + item.from - item.to, 0),
     imageSavings: changed.reduce((n, item) => n + item.from - item.to, 0) };
   console.log(output, stats);
-  fs.writeFileSync(folder + '/results.json', JSON.stringify({ ...stats, changed }, null, 2));
+  fs.writeFileSync(folder + '/results.json', JSON.stringify({ ...stats, changed, fullSize: Object.fromEntries(fullSize) }, null, 2));
 }
 sharp.cache(false);
 sharp.concurrency(2);

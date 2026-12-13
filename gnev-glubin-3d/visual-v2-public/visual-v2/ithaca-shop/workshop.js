@@ -485,7 +485,8 @@ class ShopWorkshop {
     this.beacon=new HarborBeacon();
     // Back the joint with the actual velvet and floor. Fractional CSS pans
     // can round the edges of the two composited rooms in opposite directions.
-    byId("room-joint").getContext("2d").drawImage(byId("workshop-art"),0,0,8,2160,0,0,8,2160);
+    const wall=byId("workshop-art");
+    byId("room-joint").getContext("2d").drawImage(wall,0,0,wall.naturalWidth/480,wall.naturalHeight,0,0,8,2160);
     this.signs();
     this.hero=byId("odysseus").cloneNode(true);
     this.hero.id="dock-odysseus";
@@ -536,7 +537,8 @@ class ShopWorkshop {
     const rise=586-top, spring=1246-rise;
     const wall=byId("workshop-art"),g=byId("workshop-frame").getContext("2d");
     g.clearRect(0,0,3840,2160);
-    g.drawImage(wall,0,0);
+    const sx=wall.naturalWidth/3840,sy=wall.naturalHeight/2160;
+    g.drawImage(wall,0,0,3840,2160);
     g.save();
     // Only the area inside the outer curve moves. The rest of the wall,
     // frieze, bottom courses, seams at the sill and paving stay registered.
@@ -545,7 +547,7 @@ class ShopWorkshop {
     mask.lineTo(2831,1486+rise);mask.lineTo(1007,1486+rise);mask.closePath();
     g.translate(0,-rise);g.clip(mask);g.translate(0,rise);
     g.clearRect(1000,410,1840,1076);
-    const course=(y,h,dest,height)=>g.drawImage(wall,1000,y,1840,h,1000,dest,1840,height);
+    const course=(y,h,dest,height)=>g.drawImage(wall,1000*sx,y*sy,1840*sx,h*sy,1000,dest,1840,height);
     course(410+rise,spring-410,410,spring-410);
     // Insert another whole pair of stones below the springing. Distribute
     // the difference over three courses, joining in the recessed mortar.

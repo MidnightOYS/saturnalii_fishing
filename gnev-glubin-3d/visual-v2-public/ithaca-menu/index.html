@@ -218,6 +218,7 @@ const brush = byId("brush");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let visible = window === parent;
 let starting = false;
+let graphics;
 
 function play(media) {
   media.play().catch(error => {
@@ -228,11 +229,12 @@ function play(media) {
 
 function startMedia() {
   if (!visible || starting || document.hidden) return;
-  if (!still.matches) {
+  if (!still.matches && !graphics?.posterOnly) {
     if (!tide.hasAttribute("src")) {
       const density = devicePixelRatio || 1;
       const compact = innerWidth <= 760 || innerHeight <= 500;
-      const needs4K = !compact && (innerWidth * density > 1920 || innerHeight * density > 1080);
+      const needs4K = graphics ? graphics.height === 2160 :
+        !compact && (innerWidth * density > 1920 || innerHeight * density > 1080);
       tide.src = needs4K ? "tide-4k.mp4" : "tide-1080.mp4";
     }
     if (tide.paused) play(tide);
@@ -289,6 +291,7 @@ window.addEventListener("message", event => {
   if (event.data.type === "audio") {
     mixer.setLevel(event.data.name, event.data.level);
   } else if (event.data.type === "show") {
+    graphics = event.data.graphics;
     visible = true;
     starting = false;
     document.querySelector(".actions [aria-disabled]")?.removeAttribute("aria-disabled");

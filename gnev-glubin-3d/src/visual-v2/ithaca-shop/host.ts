@@ -1,3 +1,5 @@
+import { pageGraphics } from '../graphics';
+import adaptive from './adaptive.json';
 import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
 import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
@@ -89,13 +91,23 @@ export function mountIthacaShop(
       || names.some(name => typeof name !== 'string' || !/^[a-z0-9-]+\.webp$/.test(name))) return;
     artRequest = new AbortController();
     const { signal } = artRequest;
+    const height = pageGraphics().height;
+    const variants = new Set(adaptive.map(name => name + '.webp'));
     void Promise.all([...new Set<string>(names)].map(async name => {
       let bytes: ArrayBuffer | undefined;
-      try {
-        const response = await fetch(new URL(`assets/${name}`, shopUrl), { signal, redirect: 'error' });
-        if (response.ok) bytes = await response.arrayBuffer();
-      } catch {
-        // Missing artwork is handled by the scene's retry flow.
+      const sources = [new URL(`assets/${name}`, shopUrl)];
+      if (name.startsWith('keeper-')) sources.unshift(new URL(`adaptive/gestures/${name}`, assetRoot));
+      else if (height < 2160 && variants.has(name)) {
+        sources.unshift(new URL(`adaptive/${height}/shop/${name}`, assetRoot));
+      }
+      for (const url of sources) {
+        if (signal.aborted) return;
+        try {
+          const response = await fetch(url, { signal, redirect: 'error' });
+          if (!response.ok) continue;
+          bytes = await response.arrayBuffer();
+          break;
+        } catch { /* Retry a missing variant with the master before reporting failure. */ }
       }
       if (!signal.aborted) channel.postMessage({ type: 'art', name, bytes }, bytes ? [bytes] : []);
     }));

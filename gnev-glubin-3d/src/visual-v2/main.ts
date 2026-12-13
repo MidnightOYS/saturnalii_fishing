@@ -3,6 +3,7 @@ import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { mapResolution, pageGraphics, pixelRatio } from './graphics';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { BoatNavigation, type Point } from './navigation';
 import { createPoseidonBoat, createRowingAudio } from './poseidon-boat';
@@ -90,26 +91,38 @@ function canvas2d(width: number, height: number) {
   return context;
 }
 
-async function readTiles(maxTextureSize: number, displayWidth: number, submerged: SpriteArt[]) {
-  const divisor = maxTextureSize >= 7680 && displayWidth > 3840 ? 1 : maxTextureSize >= 3840 ? 2 : 4;
-  const width = TILE_WIDTH / divisor;
-  const height = TILE_HEIGHT / divisor;
+async function readTiles(phase: Phase, maxTexture: number, submerged: SpriteArt[] = []) {
+  const resolution = mapResolution(pageGraphics().height, maxTexture);
+  const tileHeight = resolution / 2;
+  const tileWidth = tileHeight * 16 / 9;
+  const width = maxTexture >= 3840 ? tileWidth : tileWidth / 2;
+  const height = maxTexture >= 3840 ? tileHeight : tileHeight / 2;
   const atlas = canvas2d(width * TILE_COUNT, height * TILE_COUNT);
   atlas.imageSmoothingQuality = 'high';
-  await Promise.all(Array.from({ length: TILE_COUNT ** 2 }, async (_, index) => {
-    const row = Math.floor(index / TILE_COUNT);
-    const column = index % TILE_COUNT;
-    const image = await readImage(`tiles/${row}-${column}.png`);
-    if (image.width !== TILE_WIDTH || image.height !== TILE_HEIGHT) {
-      throw new Error(`Размер тайла ${row}-${column} должен быть 1920×1080`);
-    }
-    atlas.drawImage(image, column * width, row * height, width, height);
-  }));
+  // Limit simultaneous decodes to one row, especially for full-size 4K art.
+  for (let row = 0; row < TILE_COUNT; row += 1) {
+    await Promise.all(Array.from({ length: TILE_COUNT }, async (_, column) => {
+      const master = phase === 'day' ? `tiles/${row}-${column}.png` :
+        `day-cycle/${phase}/tiles/${row}-${column}.webp`;
+      const image = resolution === 2160 ? await readImage(master) :
+        await readImage(`adaptive/${resolution}/${phase}/${row}-${column}.webp`).catch(() => readImage(master));
+      if ((image.width !== tileWidth || image.height !== tileHeight) &&
+          (image.width !== TILE_WIDTH || image.height !== TILE_HEIGHT)) {
+        throw new Error(`Некорректный размер участка карты ${phase} ${row}-${column}`);
+      }
+      atlas.drawImage(image, column * width, row * height, width, height);
+    }));
+  }
   const scale = atlas.canvas.width / WIDTH;
   for (const { sprite, image } of submerged) {
     atlas.drawImage(image, sprite.x * scale, sprite.y * scale, sprite.width * scale, sprite.height * scale);
   }
-  return new CanvasTexture(atlas.canvas);
+  const texture = new CanvasTexture(atlas.canvas);
+  if (phase !== 'day') {
+    texture.minFilter = LinearFilter;
+    texture.generateMipmaps = false;
+  }
+  return texture;
 }
 
 interface SpriteArt {
@@ -124,28 +137,6 @@ async function readSprites(): Promise<SpriteArt[]> {
   return Promise.all(metadata.sort((a, b) => a.depth - b.depth).map(async sprite => ({
     sprite, image: await readImage(sprite.file),
   })));
-}
-
-async function readPhaseTiles(phase: Exclude<Phase, 'day'>, maxTextureSize: number, displayWidth: number) {
-  const divisor = maxTextureSize >= 3840 && displayWidth > 960 ? 2 : 4;
-  const width = TILE_WIDTH / divisor;
-  const height = TILE_HEIGHT / divisor;
-  const atlas = canvas2d(width * TILE_COUNT, height * TILE_COUNT);
-  atlas.imageSmoothingQuality = 'high';
-  for (let row = 0; row < TILE_COUNT; row += 1) {
-    await Promise.all(Array.from({ length: TILE_COUNT }, async (_, column) => {
-      const file = `day-cycle/${phase}/tiles/${row}-${column}.webp`;
-      const image = await readImage(file);
-      if (image.width !== TILE_WIDTH || image.height !== TILE_HEIGHT) {
-        throw new Error(`${file}: ожидается тайл 1920×1080`);
-      }
-      atlas.drawImage(image, column * width, row * height, width, height);
-    }));
-  }
-  const texture = new CanvasTexture(atlas.canvas);
-  texture.minFilter = LinearFilter;
-  texture.generateMipmaps = false;
-  return texture;
 }
 
 function makeOverlaySprites(art: SpriteArt[]) {
@@ -404,12 +395,13 @@ async function start() {
     if (document.querySelector('#pause-menu[open]')) { pendingFit = true; return; }
     pendingFit = false;
     const { clientWidth, clientHeight } = viewport;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const ratio = pixelRatio(clientWidth, clientHeight, window.devicePixelRatio, pageGraphics().height);
+    renderer.setPixelRatio(ratio);
     renderer.setSize(clientWidth, clientHeight, false);
     overlay.width = sceneCanvas.width;
     overlay.height = sceneCanvas.height;
     mapView.resize(clientWidth, clientHeight);
-    storm?.resize(clientWidth, clientHeight, window.devicePixelRatio || 1);
+    storm?.resize(clientWidth, clientHeight, ratio);
   }
   fit();
   const observer = new ResizeObserver(fit);
@@ -447,7 +439,7 @@ async function start() {
   const [{ spriteArt, atlas }, coastImage, waterMask, inventory] = await Promise.all([
     readSprites().then(async spriteArt => ({
       spriteArt,
-      atlas: await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
+      atlas: await readTiles('day', renderer.capabilities.maxTextureSize,
         spriteArt.filter(({ sprite }) => sprite.submerged && !sprite.baked)),
     })),
     readImage('coast.png'),
@@ -499,13 +491,13 @@ async function start() {
   const mapArt: PhaseTextures = { day: atlas, evening: atlas, night: atlas };
   const nightStorm = createStorm(maskTexture, overlay, stormPanel.values);
   storm = nightStorm;
-  nightStorm.resize(viewport.clientWidth, viewport.clientHeight, window.devicePixelRatio || 1);
+  nightStorm.resize(viewport.clientWidth, viewport.clientHeight, renderer.getPixelRatio());
   stormPanel.onTest(nightStorm.preview);
   async function loadPhaseArt() {
     dayCycle.setStatus('loading');
     const allocated: Texture[] = [];
     async function readPhase(phase: Exclude<Phase, 'day'>) {
-      const map = await readPhaseTiles(phase, renderer.capabilities.maxTextureSize, viewport.clientWidth);
+      const map = await readTiles(phase, renderer.capabilities.maxTextureSize);
       allocated.push(map);
       const overlays = await Promise.all(sprites.map(async sprite => {
         const image = await readImage(`day-cycle/${phase}/sprites/${sprite.id}.webp`);
@@ -1176,6 +1168,9 @@ function reportStartupError(error: unknown) {
   if (hadIntro) status.focus({ preventScroll: true });
   console.error(error);
 }
+// The menu has its own video. Start the harbor under the transition or the prologue,
+// and keep it available for subsequent trips from this menu.
+let gameReady: Promise<Awaited<ReturnType<typeof start>> | void> | undefined;
 async function launch(newGame: boolean) {
   if (launching || !menuVisible) return;
   if (!newGame && !readIthacaSave()) {
@@ -1183,6 +1178,10 @@ async function launch(newGame: boolean) {
     return;
   }
   launching = true;
+  gameReady ??= start().then(game => {
+    settingsFile.ready();
+    return game;
+  }).catch(reportStartupError);
   try {
     if (newGame) {
       await transition.run(() => {
@@ -1223,7 +1222,3 @@ const menu = mountGameMenu({
   },
   hasSave: () => !!readIthacaSave(),
 });
-const gameReady = start().then(game => {
-  settingsFile.ready();
-  return game;
-}).catch(reportStartupError);

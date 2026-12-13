@@ -1,3 +1,4 @@
+import { pageGraphics } from './graphics';
 import type { PhaseBlend } from './day-cycle';
 
 declare const IthacaStone: {
@@ -42,7 +43,7 @@ export function preparePauseStone(card: HTMLElement) {
   const matrix = card.querySelector<SVGFEColorMatrixElement>('feColorMatrix')!;
   const buttons = Array.from(card.querySelectorAll('button'));
   const glyphs = buttons.map(button => button.textContent).join('');
-  const large = Math.max(innerWidth, innerHeight) * devicePixelRatio > 1920;
+  const large = pageGraphics().height > 1080;
   face.src = './visual-v2/pause/' + (large ? 'gold-large' : 'gold') + '.webp';
   const images = Promise.all(Array.from(card.querySelectorAll('img'), img => img.decode()));
   let carvedFont: FontFace | undefined;
