@@ -34,10 +34,7 @@
   border: 1px solid var(--gd-border-control);
 }
 
-#ithaca-shop-dialog button:focus-visible {
-  outline: 2px solid var(--gd-focus-outer);
-  outline-offset: 2px;
-}
+#ithaca-shop-dialog button:is(:hover, :focus-visible) { background: var(--gd-selected-bg); }
 
 .ithaca-shop-screen { position: relative; height: 100%; }
 

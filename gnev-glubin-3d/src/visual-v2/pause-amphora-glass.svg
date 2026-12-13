@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1023 1538" preserveAspectRatio="none">
+  <!-- Transmission mask in the original amphora's texture coordinates. -->
+  <rect width="1023" height="1538" fill="white" opacity=".48"/>
+  <g fill="white">
+    <!-- Marble lid, meander and two gold handles -->
+    <path d="M0 0H1023V132H0Z M0 225H1023V383H0Z"/>
+    <path d="M0 140H284L339 226V383H275L166 502Q137 538 116 580H0Z
+             M1023 140H714L659 226V383H730L839 502Q868 538 887 580H1023Z"/>
+    <!-- Gold leaves and foot -->
+    <path d="M248 1035H757Q743 1110 706 1166Q616 1297 600 1347H405Q389 1297 298 1166Q261 1110 248 1035Z
+             M0 1347H1023V1538H0Z"/>
+  </g>
+</svg>

@@ -7,7 +7,10 @@ module.exports = function patchFishingTuning(edit) {
   const value = window.GDFishingScene?.settings?.[section]?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
-function gdFishingAudioEnabled() { return window.GDFishingScene?.settings?.sound !== false; }
+function gdFishingVolume(channel = "sound") {
+  const scene = window.GDFishingScene;
+  return scene?.paused || scene?.settings?.sound === false ? 0 : (scene?.[channel] ?? 100) / 100;
+}
 const Balance = {`);
 
   const rhythmConstants = [
@@ -50,17 +53,17 @@ class BoatRhythmFight {`);
     ['run.isNight = () => bow.phase === "night";', 'run.isNight = () => bow.phase === "night" || window.GDFishingScene?.settings?.moonAtNight === false;'],
     ['const snap=.055;', `const snap=${num('audioSnapSeconds', '.055')};`],
     ['this.audioClock && ahead>0\n', 'this.audioClock && ahead>0 && fight.earlyWindow>snap\n'],
-    ['gain.gain.value=.71;', `gain.gain.value=${num('hitGain', '.71')};`],
+    ['gain.gain.value=.71;', `gain.gain.value=gdFishingVolume("music")*${num('hitGain', '.71')};`],
     ['filter.frequency.value=1100;filter.Q.value=.65;', `filter.frequency.value=${num('mutedCutoffHz', '1100')};filter.Q.value=${num('mutedQ', '.65')};`],
     ['gain.gain.setValueAtTime(.48,when);gain.gain.exponentialRampToValueAtTime(.001,when+.16);',
-      `const level = ${num('mutedGain', '.48')};
+      `const level = gdFishingVolume("music")*${num('mutedGain', '.48')};
         gain.gain.setValueAtTime(level,when);
         if (level > 0) gain.gain.exponentialRampToValueAtTime(.001,when+${num('mutedReleaseSeconds', '.16')});`],
     ['if(muted)src.stop(when+.17);', `if(muted)src.stop(when+${num('mutedReleaseSeconds', '.16')}+.01);`],
-    ['if (this.ctx?.state !== "running" || !Number.isFinite(at)) return;', 'if (!gdFishingAudioEnabled() || this.ctx?.state !== "running" || !Number.isFinite(at)) return;'],
-    ['if (!ctx || ctx.state === "closed" || !WaveRecordings[name]) return;', 'if (!gdFishingAudioEnabled() || !ctx || ctx.state === "closed" || !WaveRecordings[name]) return;'],
+    ['if (this.ctx?.state !== "running" || !Number.isFinite(at)) return;', 'if (!gdFishingVolume("music") || this.ctx?.state !== "running" || !Number.isFinite(at)) return;'],
+    ['if (!ctx || ctx.state === "closed" || !WaveRecordings[name]) return;', 'if (!gdFishingVolume() || !ctx || ctx.state === "closed" || !WaveRecordings[name]) return;'],
     ['gain.gain.value = .87 * ithacaClamp(strength) * level;', `const castCue = name === "rod-swish" || name === "float-plop" || name === "bite-click";
-    gain.gain.value = castCue ? ${num('cueGain', '.435')} : name === "fish-escape" ? ${num('escapeCueGain', '.87')} : .87 * ithacaClamp(strength) * level;`],
+    gain.gain.value = gdFishingVolume() * (castCue ? ${num('cueGain', '.435')} : name === "fish-escape" ? ${num('escapeCueGain', '.87')} : .87 * ithacaClamp(strength) * level);`],
     ['this.rhythmMissLimit = IthacaAcoustic.missLimits[id];', `this.rhythmMissLimit = window.GDFishingScene?.settings?.balance?.heartsEnabled === false
       ? null : id === "harp" ? ${num('harpMissLimit', '5')} : ${num('clayMissLimit', '3')};`],
   ];

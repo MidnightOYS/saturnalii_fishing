@@ -12,7 +12,7 @@
 #vegetation-editor.studio-panel,#settings.studio-panel {position:fixed;z-index:11;left:auto;right:max(16px,env(safe-area-inset-right));top:calc(max(16px,env(safe-area-inset-top)) + 55px);bottom:auto;width:min(var(--studio-width),calc(100vw - 32px));max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom)) - 55px);min-height:0;margin:0;border-radius:var(--studio-radius-panel);border:1px solid #ffffff21;background:var(--studio-surface);box-shadow:var(--studio-shadow);overscroll-behavior:contain;animation:studio-arrive var(--studio-move) var(--studio-ease) both;}
 #vegetation-editor.studio-panel {display:flex;flex-direction:column;overflow:clip;gap:0;padding:0;}
 #vegetation-editor[hidden],#settings[hidden],#vegetation-editor [hidden],#settings [hidden],.veg-cursor-preview[hidden]{display:none!important}
-#studio-dock :focus-visible,.studio-panel :focus-visible{outline:2px solid var(--studio-focus);outline-offset:2px;}
+#studio-dock :focus-visible,.studio-panel :focus-visible{outline:none;filter:brightness(1.25)}
 @keyframes studio-arrive {from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
 .studio-panel {--gd-fg-primary:var(--studio-text);--gd-fg-secondary:var(--studio-sub);--gd-fg-subtle:var(--studio-dim);--gd-border-control:var(--studio-line);--gd-border-decor:var(--studio-line);--gd-selected-bg:#fafafa;--gd-selected-border:#f8f8fa;--gd-currency:#f0f0f1;--gd-action-bg:#b2e5be;--gd-focus-outer:#abcaff;--gd-bg-panel:var(--studio-surface);--gd-bg-raised:var(--studio-raised);}
 #vegetation-editor button,#vegetation-editor select,#vegetation-editor input:not([type=checkbox],[type=range],[type=file],[type=color]) {font:inherit;min-width:0;color:inherit;}
@@ -66,7 +66,7 @@
 .veg-search{display:flex;gap:7px;align-items:center;background:var(--studio-deep);border:1px solid #ffffff09;border-radius:var(--studio-radius-control);height:34px;padding:0 9px;color:var(--studio-dim);min-width:0}
 .veg-search .studio-icon{width:14px;height:14px}
 #vegetation-editor .veg-search input[type=search]{width:100%;margin:0;padding:0;color:var(--studio-text);background:transparent;border:none;font-size:12px;outline:none}
-.veg-search:focus-within{outline:2px solid #abcaff;outline-offset:1px}
+.veg-search:focus-within{filter:brightness(1.25)}
 #vegetation-editor .veg-toolbar select{max-width:118px;height:34px;padding:0 7px;border-radius:9px;background:var(--studio-raised);border-color:#ffffff12;font-size:12px}
 #vegetation-editor .veg-palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:none;overflow:visible}
 #vegetation-editor .veg-card{min-width:0;display:grid;grid-template-rows:66px auto auto;gap:0;align-items:start;justify-items:stretch;overflow:hidden;padding:0 0 8px;border:1.5px solid #ffffff0f;border-radius:var(--studio-radius-card);background:#2c2d31;color:var(--studio-text);text-align:left;}

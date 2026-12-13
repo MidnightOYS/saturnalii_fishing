@@ -20,7 +20,7 @@
 #settings.ss-ready .ss-tab:hover:not([aria-selected="true"]) {color:white}
 #settings.ss-ready .ss-marker {position:absolute;inset:3px auto 3px 0;z-index:0;border-radius:var(--studio-radius-control,10px);background:var(--studio-active,#f3f3f5);pointer-events:none}
 #settings.ss-ready .ss-animate .ss-marker {transition:transform var(--studio-move,180ms) var(--studio-ease,ease),width var(--studio-move,180ms) ease}
-#settings.ss-ready .ss-tab:focus-visible {outline-offset:-3px;outline:2px solid #6b90dd}
+#settings.ss-ready .ss-tab:focus-visible {color:var(--ss-text);background:var(--ss-well)}
 #settings.ss-ready .ss-scroll {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#55565d transparent;padding:4px 19px 19px}
 #settings.ss-ready .ss-page {display:grid;gap:0;outline-offset:-2px;border-radius:8px;animation:ss-appear .16s ease-out both}
 @keyframes ss-appear {from {opacity:.55;transform:translateY(3px)} to {opacity:1;transform:translateY(0)}}
@@ -35,7 +35,7 @@
 #settings.ss-ready .ss-field .range-label,#settings.ss-ready .fauna-row {display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:27px}
 #settings.ss-ready .ss-output {display:none}
 #settings.ss-ready .ss-number {display:inline-flex;align-items:center;gap:1px;flex:none;padding:2px 6px;border-radius:7px;background:var(--ss-well);color:#e9e9ee;font-size:12px;line-height:20px;font-variant-numeric:tabular-nums;transition:background var(--studio-quick,150ms) ease}
-#settings.ss-ready .ss-number:focus-within {outline:2px solid var(--ss-focus);outline-offset:1px;background:#3a3b42}
+#settings.ss-ready .ss-number:focus-within {background:#3a3b42}
 #settings.ss-ready input.ss-exact {box-sizing:content-box!important;min-width:0;max-width:5ch;height:20px;margin:0;padding:0;border:0;outline:0;background:transparent;color:inherit;text-align:right;font:inherit;line-height:20px;font-variant-numeric:tabular-nums}
 #settings.ss-ready .ss-unit {font-size:.9em;color:var(--ss-low)}
 #settings.ss-ready .ss-feature {background:var(--ss-well);padding:13px 15px 9px;border-radius:var(--studio-radius-card,14px);margin-bottom:8px}
@@ -75,7 +75,7 @@
 #settings.ss-ready input[type="checkbox"]::before {content:"";display:block;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform var(--studio-quick,150ms) ease}
 #settings.ss-ready input[type="checkbox"]:checked {background:#6f8add;border-color:#94abf8}
 #settings.ss-ready input[type="checkbox"]:checked::before {transform:translateX(12px)}
-#settings.ss-ready :focus-visible {outline:2px solid var(--ss-focus);outline-offset:3px}
+#settings.ss-ready :focus-visible {outline:none;filter:brightness(1.25)}
 #settings.ss-ready .fauna-settings {display:grid;gap:6px;color:var(--ss-text)}
 #settings.ss-ready .fauna-section {min-width:0;background:var(--ss-well);border:0;border-radius:11px;padding:3px 11px}
 #settings.ss-ready .fauna-section[open] {padding-bottom:11px}

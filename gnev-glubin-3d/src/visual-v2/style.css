@@ -21,7 +21,6 @@ main, #map { position: fixed; inset: 0; }
 }
 
 #map:focus { outline: none; }
-#map:focus-visible { outline: 2px solid var(--gd-focus-outer); outline-offset: -3px; }
 
 canvas, #vignette {
   display: block;
@@ -50,39 +49,6 @@ canvas, #vignette {
   color: var(--gd-info-fg);
   background: var(--gd-bg-hud);
 }
-
-#harbor-fishing {
-  position: absolute;
-  z-index: 1;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  left: 50%;
-  display: grid;
-  gap: 5px;
-  justify-items: center;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  transform: translateX(-50%);
-}
-#harbor-fishing[hidden] { display: none; }
-#fishing-cast {
-  min-height: 44px;
-  padding: 8px 14px;
-  font-weight: 650;
-  border-color: var(--gd-focus-outer);
-  background: var(--gd-action-bg);
-  color: var(--gd-action-fg);
-}
-#fishing-cast:not(:disabled):hover { background: var(--gd-action-hover); }
-#fishing-cast:disabled { background: var(--gd-disabled-bg); color: var(--gd-disabled-fg); }
-#fishing-cast kbd { margin-inline-start: 5px; font: inherit; font-size: .85em; }
-#fishing-cast-hint {
-  margin: 0;
-  padding: 5px 10px;
-  color: var(--gd-fg-primary);
-  background: var(--gd-bg-hud);
-  text-align: center;
-}
-@media (pointer: coarse) { #fishing-cast kbd { display: none; } }
 
 #settings-toggle {
   position: absolute;
@@ -210,7 +176,8 @@ button, select {
 
 button { cursor: pointer; }
 button:hover, button[aria-expanded='true'] { border-color: var(--gd-selected-border); }
-:focus-visible { outline: 2px solid var(--gd-focus-outer); outline-offset: 3px; }
+/* In-game actions use the same material highlights for keyboard and pointer input. */
+button:focus-visible, dialog:focus-visible, iframe:focus-visible { outline: none; }
 
 #settings .day-cycle-row {
   display: flex;

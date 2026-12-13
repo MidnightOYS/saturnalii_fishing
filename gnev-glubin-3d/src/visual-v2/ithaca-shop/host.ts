@@ -1,4 +1,5 @@
 import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
+import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
 import type { SceneTransition } from '../scene-transition';
 import type { ShopCommand } from './contract';
@@ -6,7 +7,7 @@ import './host.css';
 
 export function mountIthacaShop(
   trigger: HTMLButtonElement, assetRoot: URL, transition: SceneTransition,
-  getTime: () => PhaseBlend, onEnter: () => void,
+  getTime: () => PhaseBlend, onEnter: () => void, bridge: MenuBridge,
 ) {
   const shopUrl = new URL('ithaca-shop/index.html', assetRoot);
   const dialog = document.createElement('dialog');
@@ -36,6 +37,7 @@ export function mountIthacaShop(
   let port: MessagePort | undefined;
   let ready = false;
   let closing = false;
+  let finishLeave: ((success: boolean) => void) | undefined;
   let artRequest: AbortController | undefined;
   let loadTimer = 0;
   let settleOpen: (() => void) | undefined;
@@ -57,6 +59,7 @@ export function mountIthacaShop(
     syncViewport();
     const time = getTime();
     sendingTime = time;
+    send({ type: 'controls', value: bridge.controls() });
     send({ type: 'open', state: readIthacaSave(), time });
   }
 
@@ -168,11 +171,13 @@ export function mountIthacaShop(
       }
       if (data?.type === 'opened') { finishOpen(); return; }
       if (!ready || settleOpen) return;
+      if (data?.type === 'pause-menu') { bridge.open(); return; }
+      if (data?.type === 'leave-blocked') { finishLeave?.(false); finishLeave = undefined; return; }
       if (data?.type === 'state' || data?.type === 'closed') {
         const result = writeIthacaSave(data.state);
         saveStatus.textContent = result === 'memory' ? 'Прогресс сохранится до закрытия страницы.' : '';
       }
-      if (data?.type === 'closed') void closeShop();
+      if (data?.type === 'closed') void closeShop().then(() => { finishLeave?.(true); finishLeave = undefined; });
     };
     frame.contentWindow?.postMessage({ type: 'gd:ithaca-shop:connect' }, '*', [channel.port2]);
     syncViewport();
@@ -185,6 +190,19 @@ export function mountIthacaShop(
 
   return {
     get open() { return dialog.open; },
+    setControls(value: SceneControls) {
+      if (!dialog.open || !ready) return;
+      send({ type: 'controls', value });
+      if (!value.paused) frame?.focus();
+    },
+    async leave() {
+      if (!ready || !port) { await closeShop(); return true; }
+      if (closing || finishLeave) return false;
+      return new Promise<boolean>(resolve => {
+        finishLeave = resolve;
+        send({ type: 'leave' });
+      });
+    },
     updateTime(time: PhaseBlend) {
       if (!dialog.open || !sendingTime) return;
       if (time.from === sendingTime.from && time.to === sendingTime.to && Math.abs(time.mix - sendingTime.mix) < .001) return;

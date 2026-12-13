@@ -1,0 +1,218 @@
+/* The same control stays above the map and both embedded locations. */
+#harbor-menu {
+  position: fixed;
+  z-index: 40;
+  top: 40px;
+  left: 40px;
+  width: 60px;
+  height: 60px;
+  container-type: inline-size;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#harbor-menu:focus-visible { outline: none; }
+.pause-mark {
+  position: absolute;
+  inset: 0;
+  opacity: .76;
+  filter: drop-shadow(0 1px 2px rgb(2 21 55 / 60%));
+  transition: filter 240ms ease-out, opacity 210ms ease-out;
+}
+.pause-mark > span {
+  --side: -1;
+  --stroke: url("./roman-one.png");
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 30%;
+  height: 90%;
+  background: var(--stroke) center / contain no-repeat;
+  transform: translateX(calc(var(--side) * 55%)) rotate(0deg);
+  transition: transform 390ms cubic-bezier(.4, 0, .14, 1);
+}
+.pause-mark > span + span { --side: 1; }
+#harbor-menu[aria-expanded="true"] .pause-mark > span {
+  transform: translateX(0) rotate(calc(var(--side) * -45deg));
+}
+.pause-mark > span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #9deaff;
+  mask: var(--stroke) center / contain no-repeat;
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity 210ms ease-out;
+}
+#harbor-menu:is(:hover, :focus-visible) .pause-mark {
+  opacity: 1;
+  filter: brightness(1.09) drop-shadow(0 0 .6cqw #f2ffff)
+          drop-shadow(0 0 1.45cqw #83e3ff) drop-shadow(0 0 2.35cqw #34baff);
+}
+#harbor-menu:is(:hover, :focus-visible) .pause-mark > span::after { opacity: 1; }
+
+/* Figma 172:106 gives the layout at 1920 × 1080. The whole stone scales as one. */
+#pause-menu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #381a10;
+  background: transparent;
+  overscroll-behavior: contain;
+}
+#pause-menu[open] { display: grid; place-items: center; }
+#pause-menu::backdrop { background: rgb(0 0 0 / 58%); }
+.pause-card {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  font: min(3.125vw, 5.55556dvh)/1 "Caesar Dressing Cyrillic", Georgia, serif;
+  width: 8.6em;
+  height: calc(25em / 3);
+  padding: 1em;
+  gap: 1em;
+  user-select: none;
+}
+.pause-card > svg { position: absolute; }
+.pause-stone {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: var(--cut-light, brightness(1)) drop-shadow(0 .12em .08em #100803a8) drop-shadow(0 .22em .55em #08080887);
+  pointer-events: none;
+}
+.pause-card:not(.carved) .pause-stone {
+  background: #e6cab2;
+  border-radius: .65em;
+}
+.pause-card button {
+  position: relative;
+  font: inherit;
+  letter-spacing: .025em;
+  color: inherit;
+  border: 0;
+  padding: 0 .11em;
+  background: none;
+  white-space: nowrap;
+  width: max-content;
+  line-height: 1;
+  cursor: pointer;
+}
+.pause-card button.etched { color: transparent; }
+.pause-card button.etched img { visibility: hidden; }
+.pause-card button canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pause-card button canvas:first-of-type {
+  opacity: calc(.54 + .19 * var(--moon, 0));
+  filter: var(--carve-shadow, none);
+  transition: opacity .15s;
+}
+.pause-card button canvas:last-of-type { filter: var(--cut-light, none); }
+.pause-card button:is(:hover, :focus-visible) canvas:first-of-type,
+.pause-card .channel.open button canvas:first-of-type {
+  opacity: calc(.71 + .22 * var(--moon, 0));
+}
+.pause-card button:active canvas:first-of-type { opacity: 1; }
+.pause-card button:focus-visible { outline: none; }
+.pause-actions {
+  position: relative;
+  display: grid;
+  width: 100%;
+  justify-items: center;
+  gap: calc(2em / 3);
+}
+#pause-bestiary { cursor: help; }
+#pause-hint {
+  position: absolute;
+  inset: calc(50% + 1.55em) 0 auto;
+  font: 500 .32em/1.2 system-ui, sans-serif;
+  text-align: center;
+  color: color-mix(in srgb, #4a2113, #030b18 calc(var(--moon, 0) * 100%));
+  visibility: hidden;
+}
+#pause-bestiary:hover + #pause-hint,
+.pause-card:not(:has(.pause-audio:hover)) #pause-bestiary:focus-visible + #pause-hint { visibility: visible; }
+.pause-audio { display: flex; gap: calc(5em / 6); }
+.pause-audio .channel { position: relative; }
+.pause-audio .channel button { display: block; width: 1em; height: 1em; padding: 0; }
+.pause-audio button img { display: block; width: 100%; height: 100%; }
+.pause-audio button[aria-pressed=false] canvas:first-of-type { opacity: calc(.29 + .15 * var(--moon,0)); }
+.pause-audio button[aria-pressed=false]::after {
+  content: "";
+  position: absolute;
+  inset: 47% 0 auto;
+  height: .07em;
+  background: #290801;
+  filter: var(--carve-shadow, none);
+  box-shadow: 0 .025em .012em #ffe6bcaa;
+  rotate: -45deg;
+}
+/* Sideways reach with no gap in the hit area. The water still moves vertically. */
+.pause-audio .level {
+  position: absolute;
+  top: 50%;
+  translate: 0 -69%;
+  width: 2.12em;
+  padding: 0 .24em;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s, visibility 0s .12s;
+}
+#pause-sound .level { right: 100%; }
+#pause-music .level { left: 100%; }
+.pause-audio .open .level {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+.pause-audio .track {
+  position: relative;
+  height: 2.45em;
+}
+.pause-audio .track :is(canvas, img, input) {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
+  width: auto;
+  height: 100%;
+  aspect-ratio: 144 / 220;
+  pointer-events: none;
+}
+/* Let the marble and live water show through the glass only. */
+.pause-audio .amphora {
+  mask: url('./pause-amphora-glass.svg') center / 100% 100% no-repeat;
+}
+.pause-audio .track input {
+  width: 100%;
+  opacity: 0;
+  cursor: ns-resize;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  pointer-events: auto;
+  touch-action: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pause-mark, .pause-mark > span, .pause-mark > span::after,
+  .pause-card button canvas:first-of-type, .pause-audio .level { transition: none; }
+}

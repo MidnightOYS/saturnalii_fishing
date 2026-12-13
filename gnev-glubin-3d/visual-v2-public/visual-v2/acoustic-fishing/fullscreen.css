@@ -23,6 +23,16 @@
   }
 }
 
+/* The host loads this after the embedded scene's defaults. */
+:focus-visible, .water-action:focus-visible, .cell:focus-visible,
+#rhythm-track:focus-visible, #music-credit:focus-visible,
+#rhythm-test summary:focus-visible, #rhythm-test .sound-actions button:focus-visible,
+#rhythm-test .sound-select:has(select:focus-visible) { outline: none; }
+button:focus-visible { outline: none; filter: brightness(1.16); }
+.cell:focus-visible { background: radial-gradient(ellipse, #ffe2a85c, transparent 76%); }
+#rhythm-track:focus-visible, #music-credit:focus-visible,
+#rhythm-test summary:focus-visible { filter: brightness(1.2); }
+
 .boat-guide-action {
   position: absolute;
   inset: 0;

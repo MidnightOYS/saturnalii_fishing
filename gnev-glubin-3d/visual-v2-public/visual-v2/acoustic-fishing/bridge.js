@@ -141,6 +141,13 @@
   function receive(data) {
     if (!data || typeof data !== 'object') return;
     const type = data.type;
+    if (type === 'controls' && data.value) {
+      const wasPaused = window.GDFishingScene.paused;
+      const { sound, music, paused } = data.value;
+      Object.assign(window.GDFishingScene, { sound, music, paused });
+      if (wasPaused !== paused && isOpen) api?.setPaused(paused);
+      return;
+    }
     if (type === 'gd:acoustic-fishing:connect') {
       const nextPort = data.port ?? null;
       if (nextPort && typeof nextPort.postMessage === 'function') {
@@ -175,7 +182,8 @@
   });
 
   document.addEventListener('keydown', event => {
-    if (event.code !== 'Escape' || event.defaultPrevented) return;
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.code !== 'Escape' && event.code !== 'KeyP') return;
     const current = status();
     if (!isOpen || !current) return;
 
@@ -186,12 +194,12 @@
       event.stopImmediatePropagation();
       return;
     }
-    if (current.bag || current.basketVisible || current.bowEquipped || current.firstPerson || current.gameMouse || document.pointerLockElement) return;
+    if (event.code === 'Escape' && (current.bag || current.basketVisible || document.pointerLockElement)) return;
     if (current.endVisible && !current.finished) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    handleClose();
+    send({ type: 'pause-menu' });
   }, true);
 
   function waitForApi() {

@@ -1,63 +1,59 @@
-#ithaca-shop-trigger {
+#harbor-prompts {
+  --game-type: "Caesar Dressing Cyrillic", Georgia, serif;
   position: absolute;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 8px 13px;
-  transform: translate(-50%, -100%);
-  border: 1px solid var(--gd-currency);
-  border-radius: 999px;
-  color: var(--gd-fg-primary);
-  background: color-mix(in srgb, var(--gd-bg-hud) 94%, transparent);
-  box-shadow: 0 3px 12px #100d0bcc, 0 0 0 2px #100d0b77;
-  font: 650 13px/1 system-ui, sans-serif;
-  letter-spacing: .01em;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  width: min(100vw, 177.77778dvh);
+  container-type: inline-size;
+  pointer-events: none;
+  text-align: center;
 }
-#ithaca-shop-trigger[hidden] { display: none; }
-
-#ithaca-shop-trigger::after {
+.space-guide {
+  padding: 0;
+  border: none;
+  background: transparent;
+  touch-action: manipulation;
+  pointer-events: auto;
+  user-select: none;
+}
+.space-guide:disabled { opacity: .7; cursor: default; }
+.space-guide:not(:disabled):is(:hover, :focus-visible) { filter: brightness(1.13); }
+.space-guide:active:not(:disabled) kbd { transform: translateY(2px); }
+#fishing-cast-hint {
   position: absolute;
   left: 50%;
-  bottom: -7px;
-  width: 10px;
-  height: 10px;
-  content: "";
-  transform: translateX(-50%) rotate(45deg);
-  border-right: 1px solid var(--gd-currency);
-  border-bottom: 1px solid var(--gd-currency);
+  translate: -50% 0;
+  margin: 12px auto 0;
+  padding: 5px 10px;
+  max-width: calc(100% - 24px);
+  width: fit-content;
+  color: var(--gd-fg-primary);
   background: var(--gd-bg-hud);
 }
-
-#ithaca-shop-trigger:hover { background: var(--gd-bg-raised); }
-#ithaca-shop-trigger:active { background: var(--gd-action-pressed); }
-#ithaca-shop-trigger:focus-visible {
-  outline: 3px solid var(--gd-focus-outer);
-  outline-offset: 3px;
+.space-guide {
+  --key-width: calc(1.08 * max(126px,11.3cqw));
+  text-align: center; white-space: nowrap;
 }
-#ithaca-shop-trigger .shop-marker__label::before {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-inline-end: 2px;
-  content: "";
-  border: 2px solid var(--gd-currency);
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
+.space-guide kbd {
+  position: relative; display: block; margin-inline: auto; font-size: 0;
+  height: calc(var(--key-width) * 936 / 3840); isolation: isolate;
+  width: var(--key-width);
+  background: url("./guide-space.webp") center / 100% 100% no-repeat;
 }
-#ithaca-shop-trigger .shop-marker__arrow {
-  display: inline;
-  flex: 0 0 15px;
-  color: var(--gd-currency);
-  font-size: 15px;
-  text-align: center;
-  visibility: hidden;
+.space-guide span {
+  /* Keep the original line box so only the caption moves up by 5px. */
+  --caption-unit: calc(1.3 * max(12px,1.23cqw));
+  display: block; margin-bottom: calc(.28 * var(--caption-unit) + 5px); color: #fff3da;
+  filter: drop-shadow(0 .13cqw .13cqw #100f19a8);
+  font: normal calc(.8 * var(--caption-unit))/calc(1.14 * var(--caption-unit)) var(--game-type);
+  letter-spacing: .044em;
+  -webkit-text-stroke: .15em #211b19; paint-order: stroke fill;
+  text-shadow: 0 .08em .12em #0007;
 }
-#ithaca-shop-trigger[data-pinned="true"] { transform: translate(-50%, -50%); }
-#ithaca-shop-trigger[data-pinned="true"]::after { display: none; }
-#ithaca-shop-trigger[data-pinned="true"] .shop-marker__arrow { visibility: visible; }
+/* Both keys use the same bevel height and 48 px of light spill on every side. */
+.space-guide kbd canvas {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  height: calc(100% * 228 / 132); mix-blend-mode: screen;
+}
+.space-guide canvas { width: calc(100% * 639 / 543); }

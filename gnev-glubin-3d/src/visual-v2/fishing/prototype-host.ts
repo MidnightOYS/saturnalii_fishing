@@ -1,3 +1,4 @@
+import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
 import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
@@ -18,7 +19,7 @@ export interface AcousticPrototypeOptions {
 }
 
 /** Full-screen host for the original illustrated Ithaca prototype. */
-export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransition) {
+export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransition, bridge: MenuBridge) {
   const url = new URL('acoustic-fishing/index.html', assetRoot);
   const dialog = document.createElement('dialog');
   dialog.id = 'acoustic-prototype-dialog';
@@ -42,6 +43,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   let focusBefore: HTMLElement | null = null;
   let opening: Promise<void> | undefined;
   let exiting = false;
+  let finishLeave: ((success: boolean) => void) | undefined;
   let completeLoad: (() => void) | undefined;
   let lastTime: PhaseBlend | undefined;
   let loadTimer = 0, closeTimer = 0;
@@ -81,6 +83,8 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
         if (options) swap();
         exiting = false;
         closeButton.disabled = false;
+        finishLeave?.(!fatal);
+        finishLeave = undefined;
         requestAnimationFrame(() => {
           if (options || exiting) return;
           returnFocus?.focus({ preventScroll: true });
@@ -153,6 +157,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     port = channel.port1;
     port.onmessage = ({ data }) => {
       if (!dialog.open || !options || exiting || port !== channel.port1) return;
+      if (data?.type === 'pause-menu') { bridge.open(); return; }
       if (data?.type === 'died') {
         finish(true);
         return;
@@ -171,6 +176,8 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       }
       if (data?.type === 'closed') finish();
       if (data?.type === 'close-blocked') {
+        finishLeave?.(false);
+        finishLeave = undefined;
         clearTimeout(closeTimer);
         closeButton.disabled = false;
         if (typeof data.reason === 'string') {
@@ -183,6 +190,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     frame.contentWindow?.postMessage({ type: 'gd:acoustic-fishing:connect' }, '*', [channel.port2]);
     const { mode, state, settings, chartId, location, getTime } = options;
     lastTime = getTime();
+    port.postMessage({ type: 'controls', value: bridge.controls() });
     port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
   });
   retry.addEventListener('click', openUnderCover);
@@ -207,6 +215,15 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       if (!port || exiting || (lastTime?.from === time.from && lastTime?.to === time.to && lastTime?.mix === time.mix)) return;
       lastTime = time;
       port.postMessage({ type: 'time', time });
+    },
+    setControls(value: SceneControls) {
+      if (!dialog.open || exiting) return;
+      port?.postMessage({ type: 'controls', value });
+      if (!value.paused) frame?.focus();
+    },
+    async leave() {
+      if (exiting || finishLeave || closeButton.disabled) return false;
+      return new Promise<boolean>(resolve => { finishLeave = resolve; close(); });
     },
     close,
   };

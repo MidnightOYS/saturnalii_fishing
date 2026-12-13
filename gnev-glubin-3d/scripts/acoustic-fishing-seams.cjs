@@ -4,6 +4,18 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  // Freeze both the simulation and the independent rhythm clock. Never charge
+  // the elapsed time in the menu to the next frame.
+  edit('  function tick(now) {\n    if (document.hidden) return;',
+    `  function tick(now) {
+    if (document.hidden) return;
+    if (window.GDFishingScene?.paused) {
+      lastTime = null;
+      frame = requestAnimationFrame(tick);
+      return;
+    }`);
+  edit('    else music.resume();', '    else if (!window.GDFishingScene?.paused) music.resume();');
+
   edit('  get equipped() { return this.bow; }', `  get equipped() { return this.bow; }
   get light() { return this.hostLight ?? super.light; }`);
   edit('    if (this.phaseTime + 1e-8 >= this.timing[this.phase]) {',
@@ -129,6 +141,17 @@ module.exports = function patchScene(edit) {
           chartId: run.rhythmFight?.chart?.id ?? null,
           state: snapshotForHost()
         };
+      },
+      setPaused(paused) {
+        if (paused) {
+          loseFocus();
+          music.pause();
+          if (house?.playing) house.film.pause();
+        } else {
+          if (!document.hidden) music.resume();
+          if (house?.playing) void house.film.play().catch(() => {});
+          if (!run.bag) stage.focus({preventScroll:true});
+        }
       },
       setTime: setHostTime,
       open(payload = {}) {

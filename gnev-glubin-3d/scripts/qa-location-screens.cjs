@@ -15,10 +15,12 @@ async function fillsViewport(locator, { width, height }) {
 async function run() {
   const browser = await chromium.launch({
     executablePath: process.env.PW_CHROMIUM_PATH,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: ['--use-angle=' + (process.env.GG_QA_ANGLE || 'swiftshader'), '--enable-unsafe-swiftshader'],
   });
   try {
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const views = process.env.GG_QA_DESKTOP ? [{width:1920,height:1080}, {width:1440,height:900}]
+      : [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 844, height: 390 }];
+    for (const viewport of views) {
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce', hasTouch: viewport.width < 600 });
       await seedSaveOnFirstLoad(page);
       await gotoGame(page, url, { waitUntil: 'domcontentloaded' });
@@ -29,12 +31,13 @@ async function run() {
       const shopFrame = shopDialog.locator('iframe');
       await shopFrame.waitFor({ timeout: 65_000 });
       const shop = shopFrame.contentFrame();
-      const leave = shop.getByRole('button', { name: 'Покинуть лавку' });
+      const leave = shop.getByRole('button', { name: 'Лодка у причала — вернуться на карту' });
       await fillsViewport(shopDialog, viewport);
       await fillsViewport(shopFrame, viewport);
       assert.equal(await shopDialog.locator('button:visible').count(), 0, 'No additional exit above the shop');
-      const exitBox = await leave.boundingBox();
-      assert(exitBox.y > viewport.height * .7 && exitBox.y + exitBox.height <= viewport.height);
+      await leave.waitFor({ timeout: 65_000 });
+      assert.equal(await shop.locator('#leave').count(), 0);
+      await page.locator('#scene-transition').waitFor({state:'hidden'});
       if (viewport.width < viewport.height) {
         const scroll = shop.locator('#shop-scroll');
         const canPan = await scroll.evaluate(el => {
@@ -43,13 +46,23 @@ async function run() {
           return el.scrollLeft > before;
         });
         assert(canPan, 'Portrait artwork scrolls horizontally');
-        assert.deepEqual(await leave.boundingBox(), exitBox, 'The exit stays at the bottom while panning');
+        await scroll.evaluate(el => { el.scrollLeft = 0; });
       }
       await shop.getByRole('tab').first().press('Escape');
-      assert(await shopDialog.isVisible(), 'Escape keeps the shop open');
+      const pause = page.locator('#pause-menu');
+      await pause.waitFor();
+      assert(await shopDialog.isVisible(), 'Escape keeps the shop open below the pause menu');
+      await page.locator('#harbor-menu').click();
+      await pause.waitFor({state:'hidden'});
       await leave.press('Enter');
       await shopDialog.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.activeElement?.id === 'ithaca-shop-trigger');
+      assert.equal(await trigger.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+      if (process.env.GG_QA_SHOTS) {
+        const {x,y,width,height} = await trigger.boundingBox();
+        await page.screenshot({path:process.env.GG_QA_SHOTS + '/back-at-dock-' + viewport.width + '.png',
+          clip:{x:x-80,y:y-30,width:width+160,height:height+135}});
+      }
 
       await page.locator('#settings-toggle').click();
       await page.locator('#s-tab-acoustic-fishing').click();

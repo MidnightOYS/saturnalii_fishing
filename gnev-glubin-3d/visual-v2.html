@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#100d0b">
   <link rel="icon" href="data:,">
   <title>Гнев глубин · Гавань затонувшего лика</title>
+  <link rel="stylesheet" href="/visual-v2/ithaca-shop/assets/caesar-dressing-cyrillic.css">
+  <script defer src="/visual-v2/ithaca-shop/stone.js"></script>
+  <script defer src="/ithaca-menu/mixer.js"></script>
   <script type="module" src="/src/visual-v2/main.ts"></script>
 </head>
 <body>
@@ -14,19 +17,20 @@
       <canvas id="scene" aria-label="Гавань с лодкой Одиссея"></canvas>
       <div id="vignette" aria-hidden="true"></div>
       <canvas id="overlay" aria-hidden="true"></canvas>
-      <p id="map-controls-help" class="sr-only">Управление лодкой: WASD или стрелки. Нажмите или коснитесь карты, чтобы проложить маршрут. Рядом с рыбным местом пробел начинает рыбалку.</p>
-      <button id="ithaca-shop-trigger" type="button" aria-label="Лавка у причала" aria-haspopup="dialog" aria-controls="ithaca-shop-dialog" aria-expanded="false" hidden>
-        <span class="shop-marker__label">Лавка</span>
-        <span class="shop-marker__arrow" aria-hidden="true"></span>
-      </button>
-      <div id="harbor-fishing" hidden>
-        <button id="fishing-cast" type="button" aria-haspopup="dialog" aria-keyshortcuts="Space" aria-describedby="fishing-cast-hint">Начать рыбалку <kbd>Пробел</kbd></button>
-        <p id="fishing-cast-hint" role="status" hidden></p>
+      <p id="map-controls-help" class="sr-only">Управление лодкой: WASD или стрелки. Нажмите или коснитесь карты, чтобы проложить маршрут. Пробел у причала открывает лавку, у рыбного места начинает рыбалку. Esc или P открывает меню.</p>
+      <div id="harbor-prompts">
+        <button id="ithaca-shop-trigger" class="space-guide" type="button" aria-label="Лавка у причала" aria-keyshortcuts="Space" aria-haspopup="dialog" aria-controls="ithaca-shop-dialog" aria-expanded="false" hidden>
+          <span>ЛАВКА</span>
+          <kbd>ПРОБЕЛ<canvas width="639" height="228" aria-hidden="true"></canvas></kbd>
+        </button>
+        <div id="harbor-fishing" hidden>
+          <button id="fishing-cast" class="space-guide" type="button" aria-label="Начать рыбалку" aria-haspopup="dialog" aria-keyshortcuts="Space" aria-describedby="fishing-cast-hint">
+            <span>НАЧАТЬ РЫБАЛКУ</span>
+            <kbd>ПРОБЕЛ<canvas width="639" height="228" aria-hidden="true"></canvas></kbd>
+          </button>
+          <p id="fishing-cast-hint" role="status" hidden></p>
+        </div>
       </div>
-      <nav id="harbor-actions" class="harbor-actions" aria-label="Игра" hidden>
-        <button id="harbor-menu" type="button">Меню</button>
-        <button id="harbor-inventory" type="button" aria-haspopup="dialog">Корзина</button>
-      </nav>
       <p id="status" role="status" tabindex="-1" hidden></p>
     </div>
 
@@ -42,7 +46,7 @@
       <section id="fish-settings" aria-label="Рыбные места">
         <section class="ss-group">
           <h3 class="ss-subhead">Режим</h3>
-          <label><input id="fish-enabled" type="checkbox" checked> Показывать свечение рыбных мест</label>
+          <label><input id="fish-enabled" type="checkbox"> Показывать свечение рыбных мест</label>
           <div class="ss-choice" data-fish-when="on"><label for="fish-mode">Положение огонька</label><select id="fish-mode"><option value="edge">Светлячок по краю</option><option value="center">Огонёк в центре</option></select></div>
           <label data-fish-when="on"><input id="fish-testSpots" type="checkbox"> Показать тестовые места</label>
           <p id="fish-hint" class="ss-help" aria-live="polite"></p>
@@ -216,6 +220,34 @@
       <button id="intro-play" type="button" hidden>Воспроизвести</button>
       <button id="intro-skip" type="button" autofocus>Пропустить видео</button>
       <button id="intro-reload" type="button" hidden>Обновить страницу</button>
+    </div>
+  </dialog>
+  <button id="harbor-menu" type="button" aria-label="Пауза" aria-expanded="false" aria-haspopup="dialog"
+          aria-controls="pause-menu" aria-keyshortcuts="Escape P" title="Пауза (Esc, P)" hidden>
+    <span class="pause-mark" aria-hidden="true"><span></span><span></span></span>
+  </button>
+  <dialog id="pause-menu" aria-label="Меню игры">
+    <div class="pause-card">
+      <svg aria-hidden="true" width="0" height="0">
+        <filter id="pause-light" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+          <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+        </filter>
+      </svg>
+      <img class="pause-stone" src="/src/visual-v2/pause-marble.webp" alt="" draggable="false">
+      <div class="pause-actions">
+        <button id="pause-resume" type="button">Продолжить</button>
+        <button id="pause-bestiary" type="button" aria-disabled="true" aria-describedby="pause-hint">Бестиарий</button>
+        <span id="pause-hint">Бестиарий пока недоступен</span>
+        <button id="pause-main" type="button">В меню</button>
+      </div>
+      <div class="pause-audio" role="group" aria-label="Громкость">
+        <div class="channel" id="pause-sound" data-audio="sound" data-level="70">
+          <button type="button" data-channel="sound" aria-label="Звуки" aria-pressed="true"><img src="./ithaca-menu/sound.svg" alt="" draggable="false"></button>
+        </div>
+        <div class="channel" id="pause-music" data-audio="music" data-level="50">
+          <button type="button" data-channel="music" aria-label="Музыка" aria-pressed="true"><img src="./ithaca-menu/music.svg" alt="" draggable="false"></button>
+        </div>
+      </div>
     </div>
   </dialog>
 </body>

@@ -1,3 +1,4 @@
+import type { MenuBridge } from '../pause-menu';
 import type { Point } from '../navigation';
 import type { Phase, PhaseBlend } from '../day-cycle';
 import { harborFishingSpots, fishingSpotAt, type FishingSpot } from '../fishing-spots/locations';
@@ -9,6 +10,7 @@ import type { mountAcousticFishingSettings } from './settings';
 
 type Options = {
   host: HTMLElement;
+  bridge: MenuBridge;
   assetRoot: URL;
   width: number;
   height: number;
@@ -19,10 +21,10 @@ type Options = {
   onDeath: () => void;
 };
 
-export function mountHarborFishing({ host, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath }: Options) {
+export function mountHarborFishing({ host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath }: Options) {
   const button = host.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const hint = host.querySelector<HTMLParagraphElement>('#fishing-cast-hint')!;
-  const scene = mountAcousticPrototype(assetRoot, transition);
+  const scene = mountAcousticPrototype(assetRoot, transition, bridge);
   const spots = harborFishingSpots(width, height);
   let inventory: FishingInventory | undefined;
   let loadFailed = false;
@@ -63,7 +65,9 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, t
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
-    button.firstChild!.nodeValue = loadFailed ? 'Повторить загрузку ' : 'Начать рыбалку ';
+    const label = loadFailed ? 'Повторить загрузку' : 'Начать рыбалку';
+    button.querySelector('span')!.textContent = label.toUpperCase();
+    button.setAttribute('aria-label', label);
     hint.hidden = !message;
     if (hint.textContent !== message) hint.textContent = message;
   }
@@ -103,16 +107,11 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, t
   for (const event of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
     host.addEventListener(event, e => e.stopPropagation());
   }
-  window.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey
-        || host.hidden || button.disabled || (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a, [contenteditable], [role="tab"]'))) return;
-    event.preventDefault();
-    boardBoat();
-  });
   window.addEventListener('storage', () => { viewDirty = true; settings.syncEquipment(); });
 
   return {
     spots,
+    get activeSpot() { return host.hidden ? undefined : atSpot; },
     get open() { return scene.open; },
     get visible() { return scene.visible; },
     update(position: Point, mapPhase: Phase, inputBlocked: boolean) {
@@ -127,6 +126,8 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, t
       refresh();
     },
     updateTime: scene.updateTime,
+    setControls: scene.setControls,
+    leave: scene.leave,
     preview: (track: string) => enter('preview', track),
     practice: (track: string) => enter('practice', track),
     get inventory() { return inventory; },

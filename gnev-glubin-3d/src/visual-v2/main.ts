@@ -33,7 +33,8 @@ import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
 import { loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint } from './fishing/inventory-state';
-import { mountMapInventory } from './fishing/map-inventory';
+import { mountMapPrompts } from './map-prompts';
+import { mountPauseMenu, type AudioChannel, type SceneControls } from './pause-menu';
 import { mountGameMenu } from './menu';
 import { createSceneTransition } from './scene-transition';
 import { createStorm, stormWeight } from './storm';
@@ -51,6 +52,8 @@ const TILE_COUNT = 4;
 const ASSET_ROOT = new URL('visual-v2/', document.baseURI);
 const SPAWN = { x: 1035, y: 272 };
 const SHOP_WORLD_POINT = { x: 1008, y: 238 };
+const PIER = { x: 955, y: 151 }; // The stone end of the pier, above the water approach.
+const SHOP_REACH = 96; // Map coordinates, independent of camera zoom.
 const BOAT_LENGTH = 62;
 const PROJECT_Z = Math.sin(Math.atan2(1100, 850));
 
@@ -200,6 +203,8 @@ function prepareCollisionOverlay(coast: ImageData, obstacles: Point[][]) {
 const viewport = element<HTMLDivElement>('map');
 const mapUi = viewport.closest('main')!;
 const menuButton = element<HTMLButtonElement>('harbor-menu');
+const mixer = { sound: 70, music: 50 };
+let syncMixer = () => {};
 let menuVisible = true;
 let launching = false;
 let sceneBlocked = () => true;
@@ -383,7 +388,11 @@ async function start() {
   }
   updateWaterSettings();
   let storm: ReturnType<typeof createStorm> | undefined;
+  let pendingFit = false;
   function fit() {
+    // Resizing clears the WebGL buffer. Keep the last painted frame during pause.
+    if (document.querySelector('#pause-menu[open]')) { pendingFit = true; return; }
+    pendingFit = false;
     const { clientWidth, clientHeight } = viewport;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(clientWidth, clientHeight, false);
@@ -517,15 +526,17 @@ async function start() {
   let boatScale = sizeInput.valueAsNumber / 100;
   let navigation: BoatNavigation;
   let audioContext: AudioContext | undefined;
+  let rowingGain: GainNode | undefined;
   let rowingAudio: ReturnType<typeof createRowingAudio> | undefined;
   let rowingLoad: Promise<void> | undefined;
   function enableRowingAudio() {
     if (!window.AudioContext) return;
     if (!audioContext) {
       audioContext = new AudioContext();
-      const effects = audioContext.createGain();
-      effects.connect(audioContext.destination);
-      rowingAudio = createRowingAudio(audioContext, effects);
+      rowingGain = audioContext.createGain();
+      rowingGain.gain.value = mixer.sound / 100;
+      rowingGain.connect(audioContext.destination);
+      rowingAudio = createRowingAudio(audioContext, rowingGain);
     }
     rowingLoad ??= rowingAudio?.load().catch(error => {
       rowingLoad = undefined;
@@ -543,7 +554,7 @@ async function start() {
     isWater: (x, z) => navigation?.isWater(boatPoint(x, z)) ?? true,
     waterClearance: (x, z) => navigation?.waterClearance(boatPoint(x, z)) ?? Infinity,
     waterMask: { texture: maskTexture, width: WIDTH, height: HEIGHT, projectZ: PROJECT_Z },
-    onOarStroke: speed => rowingAudio?.playOarStroke(speed),
+    onOarStroke: speed => { if (mixer.sound) rowingAudio?.playOarStroke(speed); },
   });
   const [fauna] = await Promise.all([faunaLoading, boat.ready]);
   navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z, boat.hullOutline);
@@ -612,10 +623,10 @@ async function start() {
   let gameStarted = false;
   let nextSave = 0;
   function syncMapInput() {
-    const blocked = menuVisible || intro.active || !!shopHost?.open || !!fishing?.open;
+    const blocked = menuVisible || intro.active || pause.paused || !!shopHost?.open || !!fishing?.open;
     if (mapUi.inert !== blocked) mapUi.inert = blocked;
   }
-  sceneBlocked = () => mapUi.inert || transition.active || mapInventory.open;
+  sceneBlocked = () => mapUi.inert || transition.active || exitingToMenu;
   const keys = new Set<string>();
   function boatControlsBlocked() {
     return sceneBlocked() || !settings.hidden ||
@@ -819,7 +830,6 @@ async function start() {
   viewport.addEventListener('lostpointercapture', event => endTouch(event, true));
 
   const shopTrigger = element<HTMLButtonElement>('ithaca-shop-trigger');
-  const shopArrow = shopTrigger.querySelector<HTMLElement>('.shop-marker__arrow');
   const clearSceneInput = () => {
     keys.clear();
     navigation.stop();
@@ -829,10 +839,48 @@ async function start() {
     touchDidPinch = false;
     touchMoved = false;
   };
-  const mapInventory = mountMapInventory(element('harbor-inventory'), inventory, clearSceneInput);
-  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput);
+  let exitingToMenu = false;
+  const controls = (): SceneControls => ({ paused: pause.paused, ...mixer });
+  function syncControls() {
+    shopHost?.setControls(controls());
+    fishing?.setControls(controls());
+  }
+  function canPause() {
+    return gameStarted && !menuVisible && !intro.active && !transition.active && !exitingToMenu
+      && settings.hidden && editorPanel.hidden;
+  }
+  const pause = mountPauseMenu({
+    canOpen: canPause,
+    getTime: () => gameTime,
+    onPause(paused) {
+      keys.clear();
+      if (paused) persistProgress();
+      syncControls();
+      if (!paused) {
+        if (pendingFit) fit();
+        syncMapInput();
+        if (!fishing?.open && !shopHost?.open) viewport.focus({ preventScroll: true });
+      }
+    },
+    onAudio(channel, level) {
+      mixer[channel] = level;
+      syncMixer();
+      menu.setAudio(channel, level);
+    },
+    onExit: () => { void exitToMenu(); },
+  });
+  const menuBridge = { open: pause.open, controls };
+  syncMixer = () => {
+    if (rowingGain) rowingGain.gain.value = mixer.sound / 100;
+    pause.setAudio('music', mixer.music);
+    pause.setAudio('sound', mixer.sound);
+    syncControls();
+  };
+  syncMixer();
+  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput, menuBridge);
   const harborFishing = mountHarborFishing({
     host: element('harbor-fishing'),
+    bridge: menuBridge,
     assetRoot: ASSET_ROOT,
     width: WIDTH,
     height: HEIGHT,
@@ -854,43 +902,9 @@ async function start() {
   fishing = harborFishing;
   let liveFishingSpots = acousticFishingSettings.value.liveSpots;
   if (liveFishingSpots) water.setFishingSpots(harborFishing.spots, WIDTH, HEIGHT);
-  shopTrigger.hidden = false;
-  const shopMarkerWidth = shopTrigger.offsetWidth;
-  const shopMarkerHeight = shopTrigger.offsetHeight;
-  for (const eventName of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
-    shopTrigger.addEventListener(eventName, event => event.stopPropagation());
-  }
-  shopTrigger.addEventListener('lostpointercapture', event => event.stopPropagation());
-
-  function updateShopMarker() {
-    const rect = viewport.getBoundingClientRect();
-    const targetX = (SHOP_WORLD_POINT.x - mapView.left) * mapView.scale;
-    const targetY = (SHOP_WORLD_POINT.y - mapView.top) * mapView.scale;
-    const width = shopMarkerWidth;
-    const height = shopMarkerHeight;
-    const safeTop = 68;
-    const horizontalMargin = Math.min(rect.width / 2, width / 2 + 12);
-    const visible = targetX >= horizontalMargin && targetX <= rect.width - horizontalMargin &&
-      targetY >= height + 8 && targetY <= rect.height - 12;
-    const pinned = String(!visible);
-    if (shopTrigger.dataset.pinned !== pinned) shopTrigger.dataset.pinned = pinned;
-    const setPosition = (left: number, top: number) => {
-      const leftValue = `${left}px`;
-      const topValue = `${top}px`;
-      if (shopTrigger.style.left !== leftValue) shopTrigger.style.left = leftValue;
-      if (shopTrigger.style.top !== topValue) shopTrigger.style.top = topValue;
-    };
-    if (visible) {
-      setPosition(targetX, targetY);
-      return;
-    }
-    const pinX = Math.min(rect.width - horizontalMargin, Math.max(horizontalMargin, targetX));
-    const verticalMargin = Math.min(rect.height / 2, height / 2 + 12);
-    const pinY = Math.min(rect.height - verticalMargin, Math.max(Math.min(safeTop, rect.height / 2), targetY));
-    setPosition(pinX, pinY);
-    const direction = Math.round((Math.atan2(targetY - pinY, targetX - pinX) / (Math.PI / 4) + 8) % 8);
-    const arrow = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'][direction];
-    if (shopArrow && shopArrow.textContent !== arrow) shopArrow.textContent = arrow;
+  const prompts = mountMapPrompts(shopTrigger, element('harbor-fishing'), boatControlsBlocked);
+  for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'lostpointercapture']) {
+    shopTrigger.addEventListener(name, event => event.stopPropagation());
   }
 
   sizeInput.addEventListener('input', () => {
@@ -948,15 +962,20 @@ async function start() {
     persistProgress();
     acousticFishingSettings.syncEquipment();
   }
-  menuButton.addEventListener('click', () => {
-    if (sceneBlocked()) return;
-    clearSceneInput();
-    persistProgress();
-    menuVisible = true;
-    syncMapInput();
-    menu.show();
-  });
-  element('harbor-actions').hidden = false;
+  async function exitToMenu() {
+    if (exitingToMenu || transition.active) return;
+    exitingToMenu = true;
+    try {
+      // Let the active scene settle its inventory before returning to the main menu.
+      if (shopHost?.open && !await shopHost.leave()) return;
+      if (harborFishing.open && !await harborFishing.leave()) return;
+      clearSceneInput();
+      persistProgress();
+      menuVisible = true;
+      syncMapInput();
+      menu.show();
+    } finally { exitingToMenu = false; }
+  }
   element('reset-view').addEventListener('click', () => {
     zoomGoal = DEFAULT_MAP_ZOOM;
     inputDirection = 0;
@@ -993,6 +1012,12 @@ async function start() {
     const dt = Math.min(.05, elapsed);
     lastTime = now;
     syncMapInput();
+    const showPause = canPause();
+    if (menuButton.hidden === showPause) menuButton.hidden = !showPause;
+    if (pause.paused) {
+      requestAnimationFrame(frame);
+      return;
+    }
     const blend = dayCycle.advance(gameStarted && !menuVisible && !intro.active ? elapsed : 0, reducedMotion.matches);
     gameTime = blend;
     harborFishing.updateTime(blend);
@@ -1059,8 +1084,10 @@ async function start() {
 
     const { y } = navigation.position;
     mapView.centerOn(navigation.position);
-    updateShopMarker();
     harborFishing.update(navigation.position, blend.from, blocked);
+    const dockDistance = Math.hypot(navigation.position.x - SHOP_WORLD_POINT.x, navigation.position.y - SHOP_WORLD_POINT.y);
+    const dock = dockDistance <= SHOP_REACH && settings.hidden && editorPanel.hidden ? PIER : undefined;
+    prompts(mapView, dock, harborFishing.activeSpot, reducedMotion.matches ? 0 : now / 1000);
     if (liveFishingSpots !== acousticFishingSettings.value.liveSpots) {
       liveFishingSpots = acousticFishingSettings.value.liveSpots;
       water.setFishingSpots(liveFishingSpots ? harborFishing.spots : [], WIDTH, HEIGHT);
@@ -1210,6 +1237,11 @@ const menu = mountGameMenu({
   newGame: () => { void launch(true); },
   continueGame: () => { void launch(false); },
   onReady: transition.prepare,
+  onAudio(channel: AudioChannel, level) {
+    if (mixer[channel] === level) return;
+    mixer[channel] = level;
+    syncMixer();
+  },
   hasSave: () => !!readIthacaSave(),
 });
 const gameReady = start().then(game => {

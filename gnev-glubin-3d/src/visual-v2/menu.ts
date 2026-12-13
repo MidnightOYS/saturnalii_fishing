@@ -1,8 +1,11 @@
+import type { AudioChannel } from './pause-menu';
+
 /** Full-screen main menu imported from the supplied Ithaca menu. */
 export interface GameMenuOptions {
   newGame: () => void;
   continueGame: () => void;
   onReady?: () => void;
+  onAudio: (channel: AudioChannel, level: number) => void;
   /** Re-evaluated every time the menu is shown. */
   hasSave: boolean | (() => boolean);
   /** Optional URL for an alternate copy of the menu assets. */
@@ -12,6 +15,7 @@ export interface GameMenuOptions {
 export interface GameMenu {
   show(): void;
   hide(): void;
+  setAudio(channel: AudioChannel, level: number): void;
   destroy(): void;
 }
 
@@ -34,6 +38,13 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   }
   function onMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;
+    if (event.data.type === 'audio') {
+      const { name, level } = event.data;
+      if ((name === 'sound' || name === 'music') && Number.isInteger(level) && level >= 0 && level <= 100) {
+        options.onAudio(name, level);
+      }
+      return;
+    }
     if (event.data.type === 'ready') {
       ready = true;
       sync();
@@ -47,6 +58,9 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   return {
     show() { visible = true; frame.hidden = false; sync(); },
     hide() { visible = false; frame.hidden = true; sync(); },
+    setAudio(name, level) {
+      frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: 'audio', name, level }, location.origin);
+    },
     destroy() {
       destroyed = true;
       window.removeEventListener('message', onMessage);

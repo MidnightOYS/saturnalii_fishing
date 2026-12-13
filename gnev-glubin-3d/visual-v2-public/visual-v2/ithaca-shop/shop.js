@@ -801,14 +801,16 @@ function openShop(port, setSceneActive) {
   let active=standalone;
   const coin=byId("wallet").querySelector(".coin"), warning=byId("packing-warning");
   const levels={"fish-eject":.435,"fish-hover":.24,"shop-hover":.27,"shop-buy":.51,"shop-sell":.59,"shop-credit":.52,"stone-brush":.21,"stone-press":.28,"workshop-build":.5,"oar-hover":.87,"oar-press":.87};
+  let soundVolume=1, menuOpen=false;
   const voices = new Set(), timers = new Set();
   const sound = {
     play(name,delay=0,rate=1) {
+      if (!soundVolume || menuOpen) return;
       const recording=byId("sfx-"+name);
       if (!recording) return;
       const play=()=>{
         const voice=recording.cloneNode();
-        voice.volume=levels[name] ?? .48;
+        voice.volume=(levels[name] ?? .48)*soundVolume;
         voice.preservesPitch=false;
         voice.playbackRate=rate;
         voices.add(voice);
@@ -841,7 +843,9 @@ function openShop(port, setSceneActive) {
     sound.play("oar-hover",0,.965+Math.random()*.07);
   });
   bow.addEventListener("click",e=>{
-    if (e.button===0 && !bow.disabled) sound.play("oar-press",0,.98+Math.random()*.04);
+    if (e.button===0 && !bow.disabled && canNavigate() && leave()) {
+      sound.play("oar-press",0,.98+Math.random()*.04);
+    }
   });
   const stock=byId("stock"), tabs=[...document.querySelectorAll(".lintel [role=tab]")];
   const closed=byId("section-status");
@@ -1064,7 +1068,7 @@ function openShop(port, setSceneActive) {
     view.sellHeld();
   });
 
-  const controls=[camera,byId("leave"),document.querySelector(".lintel")];
+  const controls=[camera,document.querySelector(".lintel")];
 
   function clearPurchases() {
     clearNotice();
@@ -1129,6 +1133,17 @@ function openShop(port, setSceneActive) {
 
   if (port) {
     port.onmessage=({data})=>{
+      if (data?.type==="controls") {
+        soundVolume=data.value.sound/100;
+        menuOpen=data.value.paused;
+        if (!soundVolume || menuOpen) sound.stop();
+        if (active) setSceneActive(!menuOpen);
+        return;
+      }
+      if (data?.type==="leave") {
+        if (!leave()) port.postMessage({type:"leave-blocked"});
+        return;
+      }
       if (data?.type==="time") { harbor.setSharedTime(data.time); return; }
       if (data?.type==="viewport") { setShopViewport(data); return; }
       if (data?.type==="covered") { setSceneActive(false); return; }
@@ -1149,10 +1164,15 @@ function openShop(port, setSceneActive) {
     };
   }
 
-  byId("leave").addEventListener("click",leave);
   byId("return").addEventListener("click",enter);
   document.addEventListener("keydown",e=>{
-    if (!run.bag || e.repeat) return;
+    if (!run.bag || e.repeat || menuOpen) return;
+    if (active && port && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.code==="KeyP" || (e.code==="Escape" && !view.drag && !run.held))) {
+      e.preventDefault();
+      port.postMessage({type:"pause-menu"});
+      return;
+    }
     if (e.code==="KeyR") { e.preventDefault();view.rotate(); }
     if (e.code==="Escape") {
       e.preventDefault();

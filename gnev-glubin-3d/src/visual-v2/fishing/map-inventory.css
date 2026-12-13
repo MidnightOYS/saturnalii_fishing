@@ -27,19 +27,3 @@
 .map-inventory__grid > [data-kind="catch"] { background: var(--gd-action-bg); color: var(--gd-action-fg); }
 .map-inventory__items { display: grid; gap: 4px; padding: 0; margin: 14px 0 0; list-style: none; }
 .map-inventory__items > li { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
-
-.harbor-actions {
-  position: absolute;
-  z-index: 2;
-  top: max(16px, env(safe-area-inset-top));
-  left: max(16px, env(safe-area-inset-left));
-  display: flex;
-  gap: 6px;
-}
-.harbor-actions[hidden] { display: none; }
-.harbor-actions button { min-height: 40px; background: var(--gd-bg-hud); }
-.harbor-actions button:hover { background: var(--gd-bg-raised); }
-
-@media (max-width: 380px) {
-  .harbor-actions { top: calc(max(16px, env(safe-area-inset-top)) + 48px); }
-}

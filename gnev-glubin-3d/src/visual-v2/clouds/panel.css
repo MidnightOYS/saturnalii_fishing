@@ -47,6 +47,6 @@
 .cloud-curve-line {stroke:var(--studio-text);stroke-width:2}
 #cloud-settings button.cloud-curve-point {position:absolute; transform:translate(-50%,-50%); display:grid;place-items:center; width:30px;height:30px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent; touch-action:none; cursor:grab}
 #cloud-settings button.cloud-curve-point::before {content:''; display:block; width:10px;height:10px;border-radius:50%;border:2px solid var(--studio-focus);background:var(--studio-deep)}
-#cloud-settings button.cloud-curve-point:focus-visible {outline:2px solid var(--studio-focus);outline-offset:-3px}
+#cloud-settings button.cloud-curve-point:focus-visible {filter:brightness(1.3)}
 #cloud-settings button.cloud-curve-point:active {cursor:grabbing}
 .cloud-curve-help {color:var(--studio-sub);font-size:11px;line-height:1.45;margin:5px 0 0}

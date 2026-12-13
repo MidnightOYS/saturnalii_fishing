@@ -7,8 +7,7 @@
 .acoustic-prototype-error { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font: 16px/1.5 system-ui, sans-serif; }
 .acoustic-prototype-error p { margin: 0; padding: 8px 14px; background: var(--gd-bg-panel); }
 #acoustic-prototype-dialog button { min-height: 44px; padding: 8px 14px; color: var(--gd-fg-primary); background: var(--gd-bg-raised); border: 1px solid var(--gd-border-control); cursor: pointer; font: 600 14px/1.2 system-ui, sans-serif; }
-#acoustic-prototype-dialog button:hover { background: var(--gd-selected-bg); }
-#acoustic-prototype-dialog button:focus-visible { outline: 3px solid var(--gd-focus-outer); outline-offset: 3px; }
+#acoustic-prototype-dialog button:is(:hover, :focus-visible) { background: var(--gd-selected-bg); }
 .acoustic-prototype-close { position: absolute; z-index: 1; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); box-shadow: 0 3px 15px var(--gd-bg-canvas); }
 .acoustic-prototype-close span { padding-left: 6px; font-size: 19px; }
 .acoustic-prototype-notice { position: absolute; z-index: 1; top: max(56px, calc(env(safe-area-inset-top) + 52px)); right: 8px; max-width: min(320px, calc(100% - 16px)); margin: 0; padding: 8px 12px; color: var(--gd-warning-fg); background: var(--gd-bg-hud); }

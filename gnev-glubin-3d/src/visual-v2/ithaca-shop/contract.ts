@@ -1,3 +1,4 @@
+import type { SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
 
 export type ShopState = {
@@ -25,7 +26,8 @@ export type ShopCommand =
   | { type: 'open'; state?: ShopState; time: PhaseBlend }
   | { type: 'time'; time: PhaseBlend }
   | { type: 'viewport'; width: number; height: number }
-  | { type: 'focus' | 'covered' };
+  | { type: 'controls'; value: SceneControls }
+  | { type: 'focus' | 'covered' | 'leave' };
 
 function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="shop.css">
   <link rel="stylesheet" href="workshop.css">
   <script defer src="trade.js"></script>
+  <script defer src="stone.js"></script>
   <script defer src="bay.js"></script>
   <script defer src="actors.js"></script>
   <script defer src="lighting.js"></script>
@@ -64,7 +65,7 @@
     <div id="bow-window">
       <div id="bow">
         <div class="tone" id="bow-art"><img id="prow" data-art="prow.webp" alt=""></div>
-        <button id="bow-target" type="button" aria-label="Лодка у причала" disabled></button>
+        <button id="bow-target" type="button" aria-label="Лодка у причала — вернуться на карту" data-leave-shop disabled></button>
       </div>
     </div>
     <div id="masonry" class="tone">
@@ -210,9 +211,5 @@
   </div>
 </main>
 </div>
-<button type="button" id="leave" data-leave-shop>
-  <img class="stone" data-art="leave-stone.webp" alt="" draggable="false">
-  Покинуть лавку
-</button>
 </body>
 </html>
