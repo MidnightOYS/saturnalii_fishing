@@ -3,6 +3,7 @@ import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { offerRetry } from './load-retry';
 import { simulationSeconds } from './simulation';
 import { mapResolution, pageGraphics, pixelRatio } from './graphics';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
@@ -131,12 +132,28 @@ interface SpriteArt {
   image: HTMLImageElement;
 }
 
-async function readSprites(): Promise<SpriteArt[]> {
+async function withMapRetry<T>(phase: Phase, load: () => Promise<T>): Promise<T> {
+  const name = {day:'дня', evening:'вечера', night:'ночи'}[phase];
+  for (;;) {
+    try { return await load(); }
+    catch (error) {
+      console.warn('Карта времени суток', phase, error);
+      await new Promise<void>(resolve => offerRetry('phase-retry-' + phase,
+        'Не удалось загрузить карту для ' + name + '.', resolve));
+    }
+  }
+}
+
+function overlayFile(sprite: HarborSprite, phase: Phase) {
+  return phase === 'day' || sprite.submerged ? sprite.file : `day-cycle/${phase}/sprites/${sprite.id}.webp`;
+}
+
+async function readSprites(phase: Phase): Promise<SpriteArt[]> {
   const response = await fetch(new URL('sprites.json', ASSET_ROOT));
   if (!response.ok) throw new Error(`Слои гавани: HTTP ${response.status}`);
   const metadata: HarborSprite[] = await response.json();
   return Promise.all(metadata.filter(sprite => !(sprite.submerged && sprite.baked)).sort((a, b) => a.depth - b.depth).map(async sprite => ({
-    sprite, image: await readImage(sprite.file),
+    sprite, image: await readImage(overlayFile(sprite, phase)),
   })));
 }
 
@@ -338,7 +355,8 @@ function boatPose(point: Point) {
   return { x: point.x - WIDTH / 2, z: (point.y - HEIGHT / 2) / PROJECT_Z, angle: 0 };
 }
 
-async function start() {
+async function start(initialTime: number) {
+  const initialPhase = dayCycle.phaseAt(initialTime).from;
   const sceneCanvas = element<HTMLCanvasElement>('scene');
   const overlay = element<HTMLCanvasElement>('overlay');
   const overlayContext = overlay.getContext('2d');
@@ -438,11 +456,12 @@ async function start() {
     return null;
   });
   const [{ spriteArt, atlas }, coastImage, waterMask, inventory] = await Promise.all([
-    readSprites().then(async spriteArt => ({
-      spriteArt,
-      atlas: await readTiles('day', renderer.capabilities.maxTextureSize,
-        spriteArt.filter(({ sprite }) => sprite.submerged && !sprite.baked)),
-    })),
+    withMapRetry(initialPhase, async () => {
+      const spriteArt = await readSprites(initialPhase);
+      const submerged = initialPhase === 'day' ? spriteArt.filter(({sprite}) => sprite.submerged) : [];
+      const atlas = await readTiles(initialPhase, renderer.capabilities.maxTextureSize, submerged);
+      return { spriteArt, atlas };
+    }),
     readImage('coast.png'),
     readImage('water-mask.png'),
     loadFishingInventory(ASSET_ROOT),
@@ -494,35 +513,35 @@ async function start() {
   storm = nightStorm;
   nightStorm.resize(viewport.clientWidth, viewport.clientHeight, renderer.getPixelRatio());
   stormPanel.onTest(nightStorm.preview);
-  async function loadPhaseArt() {
-    dayCycle.setStatus('loading');
-    const allocated: Texture[] = [];
-    async function readPhase(phase: Exclude<Phase, 'day'>) {
-      const map = await readTiles(phase, renderer.capabilities.maxTextureSize);
-      allocated.push(map);
-      const overlays = await Promise.all(sprites.map(async sprite => {
-        const image = await readImage(`day-cycle/${phase}/sprites/${sprite.id}.webp`);
-        return image;
-      }));
-      return { map, overlays };
-    }
-    try {
-      const evening = await readPhase('evening');
-      const night = await readPhase('night');
-      for (const [phase, result] of [['evening', evening], ['night', night]] as const) {
-        mapArt[phase] = result.map;
-        sprites.forEach((sprite, index) => {
-          sprite.art[phase] = pictureTexture(result.overlays[index]);
-        });
+  const installed = new Set<Phase>([initialPhase]);
+  const loading = new Map<Phase, Promise<void>>();
+  function preparePhase(phase: Phase) {
+    if (installed.has(phase)) return Promise.resolve();
+    const current = loading.get(phase);
+    if (current) return current;
+    const pending = withMapRetry(phase, async () => {
+      const submerged = phase === 'day' ? spriteArt.filter(({sprite}) => sprite.submerged) : [];
+      const map = await readTiles(phase, renderer.capabilities.maxTextureSize, submerged);
+      try {
+        const overlays = await Promise.all(sprites.map(sprite => readImage(overlayFile(sprite, phase))));
+        // Publish the full phase together. A failed layer must never show a mixed map.
+        mapArt[phase] = map;
+        sprites.forEach((sprite, i) => { sprite.art[phase] = pictureTexture(overlays[i]); });
+        installed.add(phase);
+        previousBlend = undefined;
+      } catch (error) {
+        map.dispose();
+        throw error;
       }
-      dayCycle.setStatus('ready');
-    } catch (error) {
-      allocated.forEach(texture => texture.dispose());
-      dayCycle.setStatus('error');
-      console.warn('Карты времени суток', error);
-    }
+    }).finally(() => loading.delete(phase));
+    loading.set(phase, pending);
+    return pending;
   }
-  dayCycle.onRetry(() => { void loadPhaseArt(); });
+  async function prepareClock(seconds: number) {
+    const plan = dayCycle.phaseAt(seconds);
+    await preparePhase(plan.from);
+    if (plan.remaining <= plan.transition + 2) await preparePhase(plan.to);
+  }
   const obstacles = sprites.map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
   const navigationMap = { width: WIDTH, height: HEIGHT, coast, obstacles };
   let collisionOverlay: HTMLCanvasElement | undefined;
@@ -991,8 +1010,14 @@ async function start() {
       persistProgress();
     }
   });
-  // Let the sprite atlas decoders finish before decoding the large phase maps.
-  const phaseArtReady = vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
+  // In the game the next phase streams ahead of the blend. Studio allows arbitrary scrubbing.
+  async function startClock() {
+    await vegetationSprites.ready.catch(() => {});
+    await prepareClock(initialTime);
+    if (studioEnabled) for (const phase of phases) await preparePhase(phase);
+    dayCycle.setStatus('ready');
+  }
+  const phaseArtReady = startClock();
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
@@ -1008,8 +1033,15 @@ async function start() {
     }
     // Exploring either bay, visiting the shop or opening the deck cannot spend the first day.
     const running = gameStarted && !menuVisible && !intro.active && firstCasts !== 0;
-    const blend = dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
-    if (running && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);
+    const plan = dayCycle.phaseAt(dayCycle.elapsed);
+    if (gameStarted && !menuVisible && !intro.active) {
+      if (!installed.has(plan.from)) void preparePhase(plan.from);
+      if (plan.remaining <= 60 && !installed.has(plan.to)) void preparePhase(plan.to);
+    }
+    const waiting = !installed.has(plan.from)
+      || (plan.remaining <= plan.transition + 1.5 && !installed.has(plan.to));
+    const blend = waiting ? gameTime : dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
+    if (running && !waiting && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);
     else gameMusic.stop();
     gameTime = blend;
     harborFishing.updateTime(blend);
@@ -1139,7 +1171,7 @@ async function start() {
   cancelAnimationFrame(preSceneFrame);
   frame(performance.now());
   await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]);
-  return { resetRun, restoreRun, syncMapInput };
+  return { resetRun, restoreRun, syncMapInput, prepareClock };
 }
 
 const stormPanel = mountStormPanel(settings);
@@ -1180,7 +1212,8 @@ async function launch(newGame: boolean) {
     return;
   }
   launching = true;
-  gameReady ??= start().then(game => {
+  const startTime = newGame ? 0 : readHarborCheckpoint()?.time ?? 0;
+  gameReady ??= start(startTime).then(game => {
     settingsFile.ready();
     return game;
   }).catch(reportStartupError);
@@ -1194,6 +1227,7 @@ async function launch(newGame: boolean) {
       }, { initialCover: .32, reveal: false });
       const game = await gameReady;
       if (!game) return;
+      await game.prepareClock(0);
       game.resetRun(false);
       intro.loaded();
     } else {
@@ -1201,6 +1235,7 @@ async function launch(newGame: boolean) {
       await transition.run(async () => {
         const game = await gameReady;
         if (!game) return;
+        await game.prepareClock(startTime);
         game.restoreRun();
         menuVisible = false;
         menu.hide();

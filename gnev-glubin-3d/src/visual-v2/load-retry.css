@@ -1,0 +1,25 @@
+.load-retry {
+  position: fixed;
+  inset: auto auto 8% 50%;
+  z-index: 2147483600;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: 90vw;
+  padding: 14px 18px;
+  font: 16px/1.35 system-ui, sans-serif;
+  color: #fff3ce;
+  background: #051d22f5;
+  border: 1px solid #ac9256;
+  border-radius: 12px;
+}
+.load-retry button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  color: #0e2926;
+  background: #efe3bf;
+  cursor: pointer;
+}
+.load-retry button:is(:hover, :focus-visible) { background: #fff8df; }

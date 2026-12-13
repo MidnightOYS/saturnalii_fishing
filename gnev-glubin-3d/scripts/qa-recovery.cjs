@@ -1,0 +1,94 @@
+// Fault injection only in fresh Playwright profiles against loopback.
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const {seedSaveOnFirstLoad,continueGame} = require('./qa-game-entry.cjs');
+const url = process.env.GG_QA_URL || 'http://127.0.0.1:4173/';
+assert.equal(new URL(url).hostname,'127.0.0.1');
+const key = 'gd.visual-v2.ithaca-shop.v1';
+const options = {viewport:{width:1440,height:900},reducedMotion:'reduce'};
+
+async function checkMenu(browser) {
+  const page = await browser.newPage(options);
+  const damaged = '{"version":1,"items":[';
+  await page.addInitScript(({key,damaged})=>{
+    if (window===window.top && localStorage.getItem(key)===null) localStorage.setItem(key,damaged);
+  },{key,damaged});
+  await page.route('**/ithaca-menu/index.html',r=>r.fulfill({status:404,body:''}),{times:1});
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.locator('#menu-retry button').press('Enter',{timeout:24000});
+  const menu = page.frameLocator('iframe[title="Главное меню"]');
+  await menu.locator('#bad-save').waitFor();
+  assert.equal(await menu.locator('#continue').isVisible(),false);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await menu.locator('#bad-save').waitFor();
+  assert.deepEqual(await page.evaluate(key=>[localStorage.getItem(key),
+    localStorage.getItem(key+'.recovery.1'), localStorage.getItem(key+'.recovery.2')],key),[damaged,damaged,null]);
+  await page.close();
+  console.log('PASS menu retry, corrupt save still available after reload');
+}
+
+async function checkMap(browser,phase,time,asset) {
+  const page=await browser.newPage(options);
+  const requests=[];
+  const errors=[];
+  page.on('request',req=>requests.push(req.url()));
+  page.on('pageerror',err=>errors.push(err.message));
+  await seedSaveOnFirstLoad(page);
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.evaluate(({key,time})=>{
+    const save=JSON.parse(localStorage.getItem(key));
+    save.checkpoint={x:1035,y:272,time,firstCasts:2};
+    localStorage.setItem(key,JSON.stringify(save));
+  },{key,time});
+  let fail=true;
+  const target = new RegExp(asset);
+  await page.route(target,route=>fail?route.abort():route.continue());
+  const go = continueGame(page);
+  await page.locator('#phase-retry-'+phase+' button').waitFor({timeout:35000});
+  fail=false;
+  await page.locator('#phase-retry-'+phase+' button').click();
+  await go;
+  await page.waitForFunction(({key,time})=>JSON.parse(localStorage.getItem(key)).checkpoint.time>time,{key,time},{timeout:15000});
+  assert(!requests.some(path=>/\/visual-v2\/(?:tiles|adaptive\/\d+\/day)\/\d-\d\.(png|webp)$/.test(path)), 'wrong phase downloaded');
+  assert.equal(await page.locator('.load-retry').count(),0);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log('PASS',phase,asset,'retry and clock');
+}
+
+async function checkShop(browser) {
+  const page=await browser.newPage({...options,viewport:{width:1920,height:1080}});
+  await seedSaveOnFirstLoad(page);
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await continueGame(page);
+  let hold=true, requests=0;
+  await page.route('**/workshop-art.webp',r=>{requests++;return hold?r.abort():r.continue();});
+  await page.locator('#ithaca-shop-trigger').press('Enter');
+  const shop = page.frameLocator('#ithaca-shop-dialog iframe');
+  await shop.locator('#bow-target:enabled').waitFor({timeout:60000});
+  await page.locator('#scene-transition').waitFor({state:'hidden',timeout:60000});
+  assert.equal(requests,0);
+  const tab=shop.locator('#tab-upgrades');
+  await tab.press('Enter');
+  await shop.locator('#section-status').filter({hasText:'не загрузилась'}).waitFor();
+  hold=false;
+  await tab.press('Enter');
+  await shop.locator('#shop[data-room=upgrades]').waitFor();
+  await shop.locator('#tab-market').press('Enter');
+  await shop.locator('#bow-target').press('Enter');
+  await page.locator('#ithaca-shop-dialog').waitFor({state:'hidden'});
+  await page.close();
+  console.log('PASS delayed workshop loading, failed workshop retry, return to map');
+}
+
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH,
+    args:['--use-angle='+(process.env.GG_QA_ANGLE || 'swiftshader'),'--enable-unsafe-swiftshader']});
+  try {
+    await checkMenu(browser);
+    await checkMap(browser,'evening',140,'/evening/(tiles/)?0-0[.]webp');
+    await checkMap(browser,'night',187,'/night/(tiles/)?0-1[.]webp');
+    await checkMap(browser,'night',187,'/night/sprites/dock[.]webp');
+    await checkShop(browser);
+  } finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});

@@ -27,7 +27,8 @@ async function check(browser, height, density, connection) {
     await continueGame(page);
     assert.equal(await page.locator('#scene').evaluate(c => c.height), height);
     const prefix = height === 2160 ? '/tiles/' : '/adaptive/' + height + '/';
-    assert.equal(tiles().length, 48);
+    assert.equal(tiles().length, 16, 'First morning should only request day tiles');
+    assert(!requests.some(path => path.includes('/dark-wreck.')));
     assert(tiles().every(path => path.includes(prefix)), tiles().join(', '));
     await page.keyboard.press('Escape');
     await page.locator('#pause-resume.etched').waitFor();
@@ -51,7 +52,7 @@ async function check(browser, height, density, connection) {
     assert.equal(requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path)).length, height === 2160 ? 0 : 34);
     assert.equal(requests.filter(path => path.includes('/adaptive/gestures/')).length, 13);
     assert.deepEqual(errors, []);
-    console.log('PASS',height,'display density',density,connection,'48 matching tiles, pause and shop',frame);
+    console.log('PASS',height,'display density',density,connection,'16 day tiles, pause, shop and workshop',frame);
   } finally { await page.close(); }
 }
 

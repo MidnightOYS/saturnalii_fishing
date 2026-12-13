@@ -67,9 +67,17 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
     if (phase === 'day') return 0;
     return durations.day + (phase === 'night' ? durations.evening : 0);
   }
-  function current(): Phase {
-    if (elapsed < durations.day) return 'day';
-    return elapsed < durations.day + durations.evening ? 'evening' : 'night';
+  function current(at = elapsed): Phase {
+    if (at < durations.day) return 'day';
+    return at < durations.day + durations.evening ? 'evening' : 'night';
+  }
+  function phaseAt(seconds: number) {
+    const at = seconds % total();
+    const from = current(at);
+    const to = phases[(phases.indexOf(from) + 1) % phases.length];
+    const remaining = offset(from) + durations[from] - at;
+    const transition = Math.min(maxTransition, durations[from] * .33);
+    return { from, to, remaining, transition };
   }
   function updatePlayback() {
     playback.textContent = playing ? 'Пауза' : 'Продолжить';
@@ -143,6 +151,7 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
 
   return {
     setStatus,
+    phaseAt,
     get elapsed() { return elapsed; },
     get ticking() { return ticking(); },
     finishShortDusk() {
@@ -161,13 +170,9 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
     },
     onRetry(action: () => void) { retry.addEventListener('click', action); },
     advance(dt: number, reducedMotion: boolean): PhaseBlend {
-      if (!ready) return { from: 'day', to: 'day', mix: 0 };
       if (ticking()) elapsed = (elapsed + dt * rate) % total();
       updateTimeline();
-      const from = current();
-      const to = phases[(phases.indexOf(from) + 1) % phases.length];
-      const transition = Math.min(maxTransition, durations[from] * .33);
-      const remaining = offset(from) + durations[from] - elapsed;
+      const { from, to, remaining, transition } = phaseAt(elapsed);
       const t = reducedMotion ? 0 : Math.max(0, 1 - remaining / transition);
       return { from, to, mix: t * t * (3 - 2 * t) };
     },

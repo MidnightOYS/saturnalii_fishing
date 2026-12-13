@@ -1,3 +1,4 @@
+import { offerRetry } from './load-retry';
 import { pageGraphics } from './graphics';
 import type { AudioChannel } from './pause-menu';
 
@@ -22,7 +23,7 @@ export interface GameMenu {
 }
 
 export function mountGameMenu(options: GameMenuOptions): GameMenu {
-  const frame = document.createElement('iframe');
+  let frame = document.createElement('iframe');
   frame.title = 'Главное меню';
   frame.src = new URL('index.html', options.assetRoot ?? new URL('ithaca-menu/', document.baseURI)).href;
   Object.assign(frame.style, {
@@ -33,6 +34,23 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   let ready = false;
   let destroyed = false;
 
+  let deadline = 0;
+  let warning: HTMLElement | undefined;
+  function failed() {
+    if (destroyed || ready || warning) return;
+    clearTimeout(deadline);
+    warning = offerRetry('menu-retry', 'Главное меню не загрузилось.', () => {
+      warning = undefined;
+      frame.remove();
+      frame = frame.cloneNode(false) as HTMLIFrameElement;
+      load();
+    });
+  }
+  function load() {
+    frame.addEventListener('error', failed, {once:true});
+    deadline = window.setTimeout(failed, 15000);
+    document.body.append(frame);
+  }
   function sync() {
     if (!ready || destroyed) return;
     const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
@@ -48,6 +66,10 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
       return;
     }
     if (event.data.type === 'ready') {
+      if (ready) return;
+      clearTimeout(deadline);
+      warning?.remove();
+      warning = undefined;
       ready = true;
       sync();
       options.onReady?.();
@@ -56,7 +78,7 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
     else if (visible && event.data.type === 'continueGame') options.continueGame();
   }
   window.addEventListener('message', onMessage);
-  document.body.append(frame);
+  load();
   return {
     show() { visible = true; frame.hidden = false; sync(); },
     hide() { visible = false; frame.hidden = true; sync(); },
@@ -65,6 +87,8 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
     },
     destroy() {
       destroyed = true;
+      clearTimeout(deadline);
+      warning?.remove();
       window.removeEventListener('message', onMessage);
       frame.remove();
     },
