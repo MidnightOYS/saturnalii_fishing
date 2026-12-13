@@ -52,6 +52,13 @@ const IthacaStone = (() => {
       c.fillRect(0,0,w,h);
     } else c.fillText(label,w/2,(h+m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
 
+    const sx=(stone.naturalWidth || stone.width)/scene.width;
+    const sy=(stone.naturalHeight || stone.height)/scene.height;
+    carveFace(ink,cut,size,stone,(rect.x-scene.x)*sx,(rect.y-scene.y)*sy,rect.width*sx,rect.height*sy);
+  }
+
+  function carveFace(ink,cut,size,stone,x,y,sw,sh) {
+    const c=ink.getContext("2d"),w=ink.width,h=ink.height;
     // Recessed chisel facets: the top and left inside edges are in shade;
     // a thin rim below catches sunlight. Let the actual marble show through.
     const pen=cut.getContext("2d",{willReadFrequently:true});
@@ -80,11 +87,8 @@ const IthacaStone = (() => {
     c.globalCompositeOperation="source-atop";
     c.globalAlpha=.29;
     c.filter="contrast(2.6) brightness(.42) sepia(.52)";
-    const sx=(stone.naturalWidth || stone.width)/scene.width;
-    const sy=(stone.naturalHeight || stone.height)/scene.height;
-    c.drawImage(stone,(rect.x-scene.x)*sx,(rect.y-scene.y)*sy,
-      rect.width*sx,rect.height*sy,0,0,w,h);
+    c.drawImage(stone,x,y,sw,sh,0,0,w,h);
   }
 
-  return { carve, light, day: bayLightGrades.day };
+  return { carve, carveFace, light, day: bayLightGrades.day };
 })();

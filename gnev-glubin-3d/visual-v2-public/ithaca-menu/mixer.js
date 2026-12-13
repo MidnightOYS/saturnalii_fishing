@@ -6,7 +6,7 @@ const mountIthacaMixer = (() => {
     src: new URL("amphora.webp", document.currentScript.src).href,
     glass: "#20372fea",
     activeGlass: "#355345",
-    clear: false,
+    glassOpacity: 1,
   };
   // The SVG frame and the live glass use the same 144 × 220 coordinate system.
   const amphoraGlass = new Path2D("M51 15H93L90 35Q89 50 110 67C139 93 118 155 94 181L84 197H60L50 181C26 155 5 93 34 67Q55 50 54 35Z");
@@ -95,12 +95,12 @@ const mountIthacaMixer = (() => {
       c.clearRect(0,0,144,220);
       c.save();
       c.clip(amphoraGlass);
-      const active = this.canvas.closest(this.material.clear ? ".adjusting, .track:active" : ".adjusting, .track:hover");
+      const active = this.canvas.closest(".adjusting, .track:hover");
+      c.globalAlpha = this.material.glassOpacity;
       c.fillStyle = active ? this.material.activeGlass : this.material.glass;
       c.fillRect(0,0,144,220);
+      c.globalAlpha = 1;
       if (this.level) this.paintWater(c, baseY - spanY*this.level/100);
-      // Preserve the clear glass alpha at the edges, including over pale stone.
-      if (this.material.clear) c.globalCompositeOperation = "source-atop";
       c.fillStyle = gradient(c,20,0,124,0, ["#00101ba8","#8ce4ce15","#91e0c600","#12252516","#02131796"]);
       c.fillRect(0,0,144,220);
       c.restore();
@@ -187,6 +187,48 @@ const mountIthacaMixer = (() => {
     }
   }
 
+  // Scale the water in the pause artwork in two passes to keep the fine rim continuous.
+  class PauseVessel extends MenuVessel {
+    constructor(canvas,reduced,material){
+      super(canvas,reduced,material);
+      this.layers=[];
+    }
+    update(){
+      if(this.canvas.closest(".open"))this.resize();
+      super.update();
+    }
+    resize(){
+      const box=this.canvas.getBoundingClientRect();
+      const w=Math.max(1,Math.round(box.width*Math.min(2,devicePixelRatio)));
+      const h=Math.max(1,Math.round(box.height*Math.min(2,devicePixelRatio)));
+      if(this.layers.length && this.canvas.width===w && this.canvas.height===h)return;
+
+      this.canvas.width=w;
+      this.canvas.height=h;
+      this.layers=[this.canvas.getContext("2d")];
+      // Reuse every surface until the display scale changes.
+      for(let scale=2;scale<=4 && h*scale<=928;scale*=2){
+        const buffer=document.createElement("canvas");
+        buffer.width=w*scale;
+        buffer.height=h*scale;
+        this.layers.push(buffer.getContext("2d"));
+      }
+      this.ctx=this.layers[this.layers.length-1];
+      this.ctx.setTransform(this.ctx.canvas.width/144,0,0,this.ctx.canvas.height/220,0,0);
+      for(const layer of this.layers.slice(0,-1)){
+        layer.globalCompositeOperation="copy";
+        layer.imageSmoothingEnabled=true;
+      }
+    }
+    render(){
+      super.render();
+      for(let i=this.layers.length-2;i>=0;i--){
+        const layer=this.layers[i];
+        layer.drawImage(this.layers[i+1].canvas,0,0,layer.canvas.width,layer.canvas.height);
+      }
+    }
+  }
+
   return function mount(root, {material = original, onLevel, onStart = () => {}, canToggle = () => true}) {
     const vessels = new Map();
     const setters = new Map();
@@ -224,7 +266,7 @@ const mountIthacaMixer = (() => {
       if (dragging || !active) return;
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => {
-        if (!active.matches(":hover") && !active.querySelector(":focus-visible")) show(null);
+        if (active && !active.matches(":hover") && !active.querySelector(":focus-visible")) show(null);
       }, 300);
     }
 
@@ -236,7 +278,8 @@ const mountIthacaMixer = (() => {
       channel.querySelector(".amphora").src = material.src;
       const slider = channel.querySelector("input");
       const track = channel.querySelector(".track");
-      const vessel = new MenuVessel(track.querySelector("canvas"), still, material);
+      const Vessel = material === original ? MenuVessel : PauseVessel;
+      const vessel = new Vessel(track.querySelector("canvas"), still, material);
       // Without a continuous animation, redraw the glass when the pointer crosses it.
       for (const event of ["pointerenter", "pointerleave"]) {
         track.addEventListener(event, () => { if (still.matches) vessel.update(); });
@@ -318,11 +361,6 @@ const mountIthacaMixer = (() => {
       });
       slider.addEventListener("lostpointercapture", () => {
         dragging = null;
-        if (material.clear) {
-          clearTimeout(adjustmentTimer);
-          channel.classList.remove("adjusting");
-          if (still.matches) vessel.update();
-        }
         delayClose();
       });
       slider.addEventListener("input", () => {
@@ -336,6 +374,7 @@ const mountIthacaMixer = (() => {
     }
 
     root.querySelectorAll(".channel").forEach(setupChannel);
+    if (material !== original) window.addEventListener("resize", () => vessels.get(active)?.update());
     return {
       setLevel(name, value) { setters.get(name)?.(value); },
       close() {

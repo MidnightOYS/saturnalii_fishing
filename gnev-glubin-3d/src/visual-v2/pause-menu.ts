@@ -3,7 +3,7 @@ import type { PhaseBlend } from './day-cycle';
 import { preparePauseStone } from './pause-stone';
 
 declare function mountIthacaMixer(root: HTMLElement, options: {
-  material: { src: string; glass: string; activeGlass: string; clear: boolean };
+  material: { src: string; glass: string; activeGlass: string; glassOpacity: number };
   onLevel: (channel: AudioChannel, level: number, changed: boolean) => void;
 }): { setLevel(channel: AudioChannel, level: number): void; close(): void };
 
@@ -43,10 +43,10 @@ export function mountPauseMenu(options: {
 
   const mixer = mountIthacaMixer(audio, {
     material: {
-      src: new URL('./pause-amphora.webp', import.meta.url).href,
-      clear: true,
-      glass: 'rgb(0 0 0 / 5%)',
-      activeGlass: 'rgb(0 0 0 / 15%)',
+      src: './visual-v2/pause/amphora.webp',
+      glass: '#20372fea',
+      activeGlass: '#355345',
+      glassOpacity: .25,
     },
     onLevel(channel, level, changed) {
       if (channel === 'sound') volume = level;

@@ -234,7 +234,7 @@
           <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
         </filter>
       </svg>
-      <img class="pause-stone" src="/src/visual-v2/pause-marble.webp" alt="" draggable="false">
+      <img class="pause-stone" alt="" draggable="false">
       <div class="pause-actions">
         <button id="pause-resume" type="button">Продолжить</button>
         <button id="pause-bestiary" type="button" aria-disabled="true" aria-describedby="pause-hint">Бестиарий</button>
@@ -243,10 +243,16 @@
       </div>
       <div class="pause-audio" role="group" aria-label="Громкость">
         <div class="channel" id="pause-sound" data-audio="sound" data-level="70">
-          <button type="button" data-channel="sound" aria-label="Звуки" aria-pressed="true"><img src="./ithaca-menu/sound.svg" alt="" draggable="false"></button>
+          <button type="button" data-channel="sound" aria-label="Звуки" aria-pressed="true">
+            <span class="enabled"><img src="./visual-v2/pause/sound.svg" alt="" draggable="false"></span>
+            <span class="muted"><img src="./visual-v2/pause/sound-off.svg" alt="" draggable="false"></span>
+          </button>
         </div>
         <div class="channel" id="pause-music" data-audio="music" data-level="50">
-          <button type="button" data-channel="music" aria-label="Музыка" aria-pressed="true"><img src="./ithaca-menu/music.svg" alt="" draggable="false"></button>
+          <button type="button" data-channel="music" aria-label="Музыка" aria-pressed="true">
+            <span class="enabled"><img src="./visual-v2/pause/music.svg" alt="" draggable="false"></span>
+            <span class="muted"><img src="./visual-v2/pause/music-off.svg" alt="" draggable="false"></span>
+          </button>
         </div>
       </div>
     </div>
