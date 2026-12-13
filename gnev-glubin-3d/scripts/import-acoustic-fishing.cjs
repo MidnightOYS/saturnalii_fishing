@@ -49,7 +49,7 @@ function installFishingScene(source, output = defaultOutput) {
 
   require('./acoustic-fishing-tuning.cjs')(edit);
   require('./acoustic-fishing-seams.cjs')(edit);
-  edit('</body>', '<script src="bridge.js"></script>\n</body>');
+  edit('</body>', '<link rel="stylesheet" href="fullscreen.css">\n<script src="bridge.js"></script>\n</body>');
 
   mkdirSync(dirname(output), { recursive: true });
   try {

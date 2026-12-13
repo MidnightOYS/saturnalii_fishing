@@ -125,9 +125,11 @@ function sceneBounds() { return byId("shop").getBoundingClientRect(); }
 function setShopViewport({width,height}) {
   if (!Number.isFinite(width) || width<=0 || !Number.isFinite(height) || height<=0) return;
   const viewport=byId("shop-scroll");
+  const firstPortraitSize=width<height && !viewport.hasAttribute("data-panning");
   viewport.style.inlineSize=width+"px";
   viewport.style.blockSize=height+"px";
-  viewport.toggleAttribute("data-panning",width<720 && width<height);
+  viewport.toggleAttribute("data-panning",width<height);
+  if (firstPortraitSize) viewport.scrollLeft=(viewport.scrollWidth-width)/2;
 }
 
 function size(){

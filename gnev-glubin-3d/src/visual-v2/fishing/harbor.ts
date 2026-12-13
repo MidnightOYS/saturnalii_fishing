@@ -3,7 +3,7 @@ import type { Phase } from '../day-cycle';
 import { harborFishingSpots, isAtFishingSpot } from '../fishing-spots/locations';
 import { FISHING_CATCH_CHARTS } from './charts';
 import { loadFishingInventory, writeIthacaSave, type FishingInventory } from './inventory-state';
-import { mountAcousticPrototype } from './prototype-host';
+import { mountAcousticPrototype, type AcousticPrototypeMode } from './prototype-host';
 import type { mountAcousticFishingSettings } from './settings';
 
 type Options = {
@@ -59,14 +59,14 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
-    button.firstChild!.nodeValue = loadFailed ? 'Повторить загрузку ' : 'Закинуть удочку ';
+    button.firstChild!.nodeValue = loadFailed ? 'Повторить загрузку ' : 'Начать рыбалку ';
     hint.hidden = !message;
     if (hint.textContent !== message) hint.textContent = message;
   }
 
-  function enter(mode: 'cast' | 'practice' | 'preview', chartId?: string) {
+  function enter(mode: AcousticPrototypeMode, chartId?: string) {
     if (!inventory || scene.open) return false;
-    const live = mode === 'cast';
+    const live = mode === 'deck';
     if (live && (!atSpot || blocked || !settings.value.liveSpots || moonUnavailable() || !inventory.availableBait())) return false;
     onBegin(!live);
     const opened = scene.start({
@@ -86,14 +86,14 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
     return opened;
   }
 
-  function cast() {
+  function boardBoat() {
     if (loadFailed) { load(); return; }
-    enter('cast', settings.value.track || undefined);
+    enter('deck', settings.value.track || undefined);
   }
 
   button.setAttribute('aria-controls', 'acoustic-prototype-dialog');
   button.setAttribute('aria-expanded', 'false');
-  button.addEventListener('click', cast);
+  button.addEventListener('click', boardBoat);
   for (const event of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
     host.addEventListener(event, e => e.stopPropagation());
   }
@@ -101,7 +101,7 @@ export function mountHarborFishing({ host, assetRoot, width, height, settings, o
     if (event.defaultPrevented || event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey
         || host.hidden || button.disabled || (event.target instanceof HTMLElement && event.target.closest('button, input, select, textarea, a, [contenteditable], [role="tab"]'))) return;
     event.preventDefault();
-    cast();
+    boardBoat();
   });
   window.addEventListener('storage', () => { viewDirty = true; settings.syncEquipment(); });
 

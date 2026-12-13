@@ -1,0 +1,36 @@
+#sea-window {
+  height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#inlet {
+  /* Keep the landscape composition as long as the center crop leaves
+     enough of the deck visible on narrow screens. */
+  width: min(177.77778dvh, 150vw);
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+@media (max-aspect-ratio: 16/9) {
+  #first-person {
+    top: 0;
+    height: 100%;
+  }
+
+  #rhythm-board {
+    left: max(3.2%, calc(50% - 50vw + 8px));
+    width: min(35%, 46vw);
+  }
+}
+
+.boat-guide-action {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}

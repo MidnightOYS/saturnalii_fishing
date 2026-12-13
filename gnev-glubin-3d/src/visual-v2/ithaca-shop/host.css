@@ -1,41 +1,33 @@
 #ithaca-shop-dialog {
-  width: min(1670px, calc(100vw - 24px));
-  height: min(1000px, calc(100dvh - 24px));
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   max-width: none;
   max-height: none;
   padding: 0;
+  margin: 0;
   overflow: hidden;
   color: var(--gd-fg-primary);
   background: var(--gd-bg-panel);
-  border: 1px solid var(--gd-border-control);
-  box-shadow: 0 16px 70px var(--gd-bg-canvas);
-}
-
-#ithaca-shop-dialog[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  border: 0;
 }
 
 #ithaca-shop-dialog::backdrop {
-  background: color-mix(in srgb, var(--gd-bg-canvas) 75%, transparent);
-}
-
-.ithaca-shop-bar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--gd-border-decor);
+  background: var(--gd-bg-canvas);
 }
 
 .ithaca-shop-save-status {
-  flex: 1;
+  position: absolute;
+  z-index: 1;
+  inset: max(8px, env(safe-area-inset-top)) 8px auto auto;
   margin: 0;
+  padding: 8px 12px;
   color: var(--gd-warning-fg);
+  background: var(--gd-bg-hud);
 }
 
-.ithaca-shop-scroll-hint { display: none; }
+.ithaca-shop-save-status:empty { display: none; }
 
 #ithaca-shop-dialog button {
   min-height: 44px;
@@ -50,7 +42,7 @@
   outline-offset: 2px;
 }
 
-.ithaca-shop-screen { position: relative; }
+.ithaca-shop-screen { position: relative; height: 100%; }
 
 .ithaca-shop-screen iframe {
   display: block;
@@ -71,14 +63,9 @@
 
 #ithaca-shop-dialog [hidden] { display: none; }
 
-@media (max-width: 640px), (max-height: 480px) {
-  #ithaca-shop-dialog { width: calc(100vw - 8px); height: calc(100dvh - 8px); }
-}
-
-@media (max-width: 640px) and (orientation: portrait) {
-  .ithaca-shop-scroll-hint {
-    display: block;
-    margin: 0 auto 0 0;
-    color: var(--gd-fg-secondary);
-  }
+.ithaca-shop-back {
+  position: absolute;
+  left: 50%;
+  bottom: max(7.3%, env(safe-area-inset-bottom));
+  translate: -50% 0;
 }

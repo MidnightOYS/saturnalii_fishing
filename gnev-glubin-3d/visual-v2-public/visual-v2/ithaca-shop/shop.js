@@ -981,7 +981,6 @@ function openShop(port, setSceneActive) {
     catch (error) {
       warning.textContent=error.message;
       warning.hidden=false;
-      port?.postMessage({type:"close-blocked"});
       return null;
     }
     view.endDrag();
@@ -1029,7 +1028,6 @@ function openShop(port, setSceneActive) {
 
   if (port) {
     port.onmessage=({data})=>{
-      if (data?.type==="request-close") { leave(); return; }
       if (data?.type==="viewport") { setShopViewport(data); return; }
       if (data?.type==="focus") {
         tabs.find(tab=>tab.tabIndex===0)?.focus({preventScroll:true});
@@ -1056,7 +1054,6 @@ function openShop(port, setSceneActive) {
       e.preventDefault();
       if (view.drag && !view.drag.fresh) view.cancel();
       else if (run.held && !view.drag) { run.select(null);view.refresh(); }
-      else leave();
     }
     if (e.code==="Delete" && e.target.matches(".cell,.fallen-fish") && !view.drag) {
       const item=view.fishAtTarget(e.target);

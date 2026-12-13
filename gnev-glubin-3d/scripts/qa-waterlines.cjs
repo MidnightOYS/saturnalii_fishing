@@ -15,10 +15,10 @@ let res=await r.fetch(),s=await res.text(),three=s.match(/from "(\/node_modules\
 s='import { WebGLRenderTarget as TestTarget } from "'+three+'";\n'+s;
 let needle='water.render(renderer, waterTime, waterView, waterSettings);';if(!s.includes(needle))throw Error('water hook');
 s=s.replace(needle,needle+`
-window.qaWater = (x,y,w,h,phase,distortion,variant,time) => {
+window.qaWater = (x,y,w,h,phase,distortion,variant,time,strength = 1,foam = 0) => {
  const target = new TestTarget(200,148); const previous=renderer.getRenderTarget(); renderer.setRenderTarget(target); renderer.clear();
  water.setPhase(mapArt,{from:phase,to:phase,mix:0});water.setFauna(null,0,0);
- water.render(renderer,time,waterView.clone().set(x/2048,y/1152,w/2048,h/1152),{...waterSettings,variant,distortion,strength:1,waveScale:1.35,foam:0,glints:0});
+ water.render(renderer,time,waterView.clone().set(x/2048,y/1152,w/2048,h/1152),{...waterSettings,variant,distortion,strength,waveScale:1.35,foam,glints:0});
  const pixels=new Uint8Array(200*148*4); renderer.readRenderTargetPixels(target,0,0,200,148,pixels);renderer.setRenderTarget(previous);target.dispose();
  return pixels;
 };
@@ -28,12 +28,22 @@ window.qaNavigation=()=>{
  const base= navigation.canOccupy({x:268,y:226},0,.65);
  const dockGap= navigation.canOccupy({x:952,y:184},0,.3);
  const spawn155= navigation.canOccupy({x:1035,y:272},0,1.55);
- return {under,base,dockGap,spawn155};
+ const byCascade = {x:1600,y:481};
+ const openCascade = navigation.canOccupy(byCascade, Math.PI / 2, .65);
+ const cascadeRock = navigation.canOccupy({x:1638,y:483}, Math.PI / 2, .65);
+ const approach = new BoatNavigation(navigationMap, {x:1528,y:450}, 1, PROJECT_Z);
+ const approachTarget = {x:1592,y:477};
+ approach.steerTo(approachTarget);
+ for (let frame = 0; frame < 240 && approach.destination; frame++) approach.update(1 / 60, 120);
+ const reachesCascade = Math.hypot(approach.position.x - approachTarget.x, approach.position.y - approachTarget.y) < .5;
+ return {under,base,dockGap,spawn155,openCascade,cascadeRock,reachesCascade};
 };`);
 await r.fulfill({response:res,body:s});
 });
 await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
-assert.deepEqual(await p.evaluate(()=>qaNavigation()),{under:true,base:false,dockGap:false,spawn155:true});
+assert.deepEqual(await p.evaluate(()=>qaNavigation()),{
+ under:true,base:false,dockGap:false,spawn155:true,openCascade:true,cascadeRock:false,reachesCascade:true,
+});
 const reps=await p.evaluate(()=>{const out=[];
 for(const [name,x,y,w,h] of [['face',1471,293,70,43],['wreck',414,826,53,28],['dry rock',245,160,29,25],['dry pier',931,168,26,12],['dry red sail',248,815,20,19]]){
 for(const phase of ['day','evening','night'])for(const variant of [0,1]){
@@ -42,6 +52,20 @@ for(let i=0;i<a.length;i+=4){let d=0; for(let j=0;j<3;j++)d+=Math.abs(a[i+j]-b[i
 out.push({name,phase,variant,pct:+(changed*400/a.length).toFixed(2),MAE:+(avg*4/a.length).toFixed(2)});}
 }return out});console.log(JSON.stringify(reps));
 for(const r of reps){if (['face','wreck'].includes(r.name)&&r.pct<55)throw Error('Weak refraction '+JSON.stringify(r));if(r.name.startsWith('dry'))assert.equal(r.pct,0,'Dry control distorted: '+JSON.stringify(r));}
+const lighthouse = await p.evaluate(() => {
+ const areas = {steps:[1054.5,422.5,10,7],wall:[1068.5,443,5,12],sea:[1083,423,13,16]};
+ return ['day','evening','night'].flatMap(phase => Object.entries(areas).map(([name, rect]) => {
+  const still = qaWater(...rect, phase, 1.55, 1, 7, 0, 1.3);
+  const moving = qaWater(...rect, phase, 1.55, 1, 7, 1, 1.3);
+  const changes = still.reduce((count, value, index) => count + (Math.abs(value - moving[index]) > 3), 0);
+  return {phase,name,changes};
+ }));
+});
+for (const {phase,name,changes} of lighthouse) {
+ if (name === 'sea') assert(changes > 100, phase + ' water did not move beside the lighthouse');
+ else assert.equal(changes, 0, phase + ' water shader reached the lighthouse ' + name);
+}
+console.log(JSON.stringify({lighthouse}));
 assert.deepEqual(errors,[]);
 }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

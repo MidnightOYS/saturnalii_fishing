@@ -22,8 +22,7 @@ export type ShopItem = {
 export type ShopCommand =
   | { type: 'open'; state?: ShopState }
   | { type: 'viewport'; width: number; height: number }
-  | { type: 'focus' }
-  | { type: 'request-close' };
+  | { type: 'focus' };
 
 function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;

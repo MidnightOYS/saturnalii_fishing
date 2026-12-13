@@ -1,7 +1,7 @@
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
 import './prototype-host.css';
 
-export type AcousticPrototypeMode = 'cast' | 'practice' | 'preview';
+export type AcousticPrototypeMode = 'deck' | 'practice' | 'preview';
 export interface AcousticPrototypeOptions {
   mode: AcousticPrototypeMode;
   state: ShopState;

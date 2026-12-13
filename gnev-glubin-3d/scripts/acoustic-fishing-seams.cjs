@@ -5,6 +5,30 @@ module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
   edit(
+    '  const guideLights = acoustic && makeGuideLights(guide);',
+    `  const guideLights = acoustic && makeGuideLights(guide);
+  if (acoustic) {
+    function bindGuideButton(key, label, action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "boat-guide-action";
+      button.setAttribute("aria-label", label);
+      key.append(button);
+      button.addEventListener("click", () => {
+        if (guide.hidden) return;
+        stage.focus({preventScroll:true});
+        action();
+      });
+    }
+    bindGuideButton(guide.querySelector("#guide-cast kbd"), "Закинуть удочку", act);
+    bindGuideButton(guide.querySelector("#guide-shift"), "Достать лук", () => {
+      sound.unlock();
+      toggleBow();
+    });
+  }`
+  );
+
+  edit(
     '  if (acoustic) {\n    window.IthacaLocation = {',
     `  if (acoustic) {
     let importedOwnsCloak = false;
@@ -70,7 +94,7 @@ module.exports = function patchScene(edit) {
         if (trackId) {
           trackIndex = run.rhythmCharts.findIndex(chart => chart.id === trackId);
           if (trackIndex < 0) return {ok:false, reason:"Партитура не найдена."};
-        } else if (intent !== "cast") {
+        } else if (intent === "preview" || intent === "practice") {
           trackIndex = Math.max(0, run.rhythmCharts.findIndex(chart => chart.id === "axel-f"));
         }
         if (trackIndex >= 0) {
@@ -106,8 +130,12 @@ module.exports = function patchScene(edit) {
           stage.focus({preventScroll:true});
           return {ok:true, intent, state:snapshotForHost()};
         }
-        if (intent !== "cast") return {ok:false, reason:"Неизвестный режим рыбалки."};
+        if (intent !== "cast" && intent !== "deck") return {ok:false, reason:"Неизвестный режим рыбалки."};
         if (run.outOfBait) return {ok:false, reason:"Нет наживки."};
+        if (intent === "deck") {
+          sync();
+          return {ok:true, intent, state:snapshotForHost(), phase:run.phase};
+        }
         act();
         return {ok:run.phase === "cast", intent, state:snapshotForHost(), phase:run.phase};
       },

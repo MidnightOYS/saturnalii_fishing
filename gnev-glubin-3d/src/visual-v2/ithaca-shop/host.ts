@@ -8,15 +8,12 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   dialog.id = 'ithaca-shop-dialog';
   dialog.setAttribute('aria-label', 'Лавка Итаки');
   dialog.innerHTML = `
-    <div class="ithaca-shop-bar">
-      <p class="ithaca-shop-scroll-hint">Прокрути лавку вбок</p>
-      <p class="ithaca-shop-save-status" role="status"></p>
-      <button class="ithaca-shop-back" type="button" autofocus>На карту</button>
-    </div>
     <div class="ithaca-shop-screen">
+      <p class="ithaca-shop-save-status" role="status"></p>
       <div class="ithaca-shop-loading">
         <p role="status"></p>
-        <button type="button" hidden>Повторить</button>
+        <button type="button" class="ithaca-shop-retry" hidden>Повторить</button>
+        <button class="ithaca-shop-back" type="button" autofocus>Покинуть лавку</button>
       </div>
     </div>`;
   document.body.append(dialog);
@@ -28,7 +25,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   const screen = dialog.querySelector<HTMLElement>('.ithaca-shop-screen')!;
   const loading = dialog.querySelector<HTMLElement>('.ithaca-shop-loading')!;
   const status = loading.querySelector('p')!;
-  const retry = loading.querySelector('button')!;
+  const retry = loading.querySelector<HTMLButtonElement>('.ithaca-shop-retry')!;
   const saveStatus = dialog.querySelector<HTMLElement>('.ithaca-shop-save-status')!;
 
   let frame: HTMLIFrameElement | undefined;
@@ -37,7 +34,6 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   let opening = false;
   let artRequest: AbortController | undefined;
   let loadTimer: number | undefined;
-  let closeTimer: number | undefined;
 
   function save(raw: unknown) {
     const result = writeIthacaSave(raw);
@@ -135,29 +131,10 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     loadTimer = window.setTimeout(failLoad, 60_000);
   }
 
-  function resetClose() {
-    clearTimeout(closeTimer);
-    closeTimer = undefined;
-    exit.disabled = false;
-  }
-
   function closeShop() {
-    resetClose();
     if (frame) frame.style.visibility = 'hidden';
     dialog.close();
     trigger.setAttribute('aria-expanded', 'false');
-  }
-
-  function requestClose() {
-    if (!ready || opening) {
-      unloadShop();
-      closeShop();
-      return;
-    }
-    if (closeTimer !== undefined) return;
-    exit.disabled = true;
-    send({ type: 'request-close' });
-    closeTimer = window.setTimeout(closeShop, 3_000);
   }
 
   window.addEventListener('message', event => {
@@ -185,10 +162,6 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
           save(data.state);
           closeShop();
           break;
-        case 'close-blocked':
-          resetClose();
-          frame?.focus();
-          break;
       }
     };
     frame.contentWindow?.postMessage({ type: 'gd:ithaca-shop:connect' }, '*', [channel.port2]);
@@ -204,15 +177,15 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     if (ready) enterShop();
     else loadShop();
   });
-  exit.addEventListener('click', requestClose);
+  exit.addEventListener('click', () => {
+    unloadShop();
+    closeShop();
+  });
   retry.addEventListener('click', loadShop);
   dialog.addEventListener('close', () => {
     if (!dialog.open) trigger.focus({ preventScroll: true });
   });
-  dialog.addEventListener('cancel', event => {
-    event.preventDefault();
-    requestClose();
-  });
+  dialog.addEventListener('cancel', event => event.preventDefault());
 
   return { get open() { return dialog.open; } };
 }
