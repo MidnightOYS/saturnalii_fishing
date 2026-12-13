@@ -983,7 +983,7 @@ function openShop(port, setSceneActive) {
       blank.append(side.cloneNode(),side.cloneNode());
       tag.append(blank); stock.append(tag);
     }
-    buttons.set(product,{button,tag});
+    buttons.set(product,{button,tag,value,note});
     button.addEventListener("pointerenter",()=>{
       if (run.bag && !view.drag && !run.held && !button.disabled) sound.play("shop-hover",0,.96+Math.random()*.08);
     });
@@ -995,6 +995,13 @@ function openShop(port, setSceneActive) {
     });
     button.addEventListener("click",event=>{
       if (!run.bag || run.held || view.drag) return;
+      if (kind==="bait-worm" && run.canTakeFreeWorm) {
+        const worm=run.takeFreeWorm();
+        sound.play("shop-buy");
+        view.refresh();
+        view.flyToStack(img,worm);
+        return;
+      }
       if (run.coins<product.price) { lowFunds(img); return; }
       let stack;
       if (bait) {
@@ -1038,17 +1045,22 @@ function openShop(port, setSceneActive) {
     dockBasket.setAttribute("aria-label","Расширить корзину до 6×6 за двух скатов"+(short?" · Мало скатов":""));
     warning.hidden=true;
     if (!run.bag || run.coins!==view.balance.total) view.balance.reset(run.coins);
-    for (const [product,{button,tag}] of buttons) {
+    for (const [product,{button,tag,value,note}] of buttons) {
       const {kind}=product;
       const owned=kind===argosCloak.kind ? run.ownsCloak : run.instrument===kind;
       let action=owned ? "owned" : "buy";
       if (IthacaTrade.baits[kind]) action=run.baitStack(kind) ? "refill" : "drag";
-      button.dataset.action=action;
+      const free=kind==="bait-worm" && run.canTakeFreeWorm;
+      const price=free ? 0 : product.price;
+      value.textContent=String(price);
+      note.textContent=free ? "Один червь бесплатно" : shopHints[kind];
+      button.dataset.action=free ? "gift" : action;
       button.hidden=button.disabled=owned;
       if (tag) tag.hidden=!owned;
-      button.classList.toggle("expensive",!owned && run.coins<product.price);
-      const funds=run.coins<product.price ? " · Мало денег" : "";
-      button.setAttribute("aria-label",product.name+" · цена в драхмах "+product.price+" · "+shopHints[kind]+funds);
+      button.classList.toggle("expensive",!owned && run.coins<price);
+      const funds=run.coins<price ? " · Мало денег" : "";
+      button.setAttribute("aria-label",free ? "Взять одного червя бесплатно" :
+        product.name+" · цена в драхмах "+price+" · "+shopHints[kind]+funds);
     }
     if (run.bag) publishState();
   }
@@ -1181,7 +1193,7 @@ function openShop(port, setSceneActive) {
     }
     if (e.code==="Delete" && e.target.matches(".cell,.fallen-fish") && !view.drag) {
       const item=view.fishAtTarget(e.target);
-      if (!item) return;
+      if (!item || !run.salePrice(item)) return;
       e.preventDefault();
       run.select(item.id);
       view.sellHeld();

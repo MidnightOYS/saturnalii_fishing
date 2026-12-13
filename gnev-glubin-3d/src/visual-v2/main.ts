@@ -32,7 +32,7 @@ import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
-import { loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint } from './fishing/inventory-state';
+import { loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, writeIthacaSave } from './fishing/inventory-state';
 import { mountMapPrompts } from './map-prompts';
 import { mountPauseMenu, type AudioChannel, type SceneControls } from './pause-menu';
 import { mountGameMenu } from './menu';
@@ -878,6 +878,7 @@ async function start() {
   };
   syncMixer();
   shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput, menuBridge);
+  let firstCasts: number | undefined;
   const harborFishing = mountHarborFishing({
     host: element('harbor-fishing'),
     bridge: menuBridge,
@@ -887,6 +888,10 @@ async function start() {
     settings: acousticFishingSettings,
     transition,
     getTime: () => gameTime,
+    onState(state, casts) {
+      if (firstCasts !== undefined && casts !== undefined) firstCasts = Math.max(firstCasts, casts);
+      writeIthacaSave(state, checkpoint());
+    },
     onDeath() {
       resetRun(true);
       status.textContent = 'Одиссей погиб. Новый поход начался с одной бесплатной наживкой.';
@@ -930,7 +935,7 @@ async function start() {
   element('reset-boat').addEventListener('click', () => placeBoat(SPAWN));
 
   function checkpoint() {
-    return { ...navigation.position, time: dayCycle.elapsed };
+    return { ...navigation.position, time: dayCycle.elapsed, firstCasts };
   }
   function persistProgress() {
     if (gameStarted) saveHarborCheckpoint(checkpoint());
@@ -947,6 +952,7 @@ async function start() {
     pendingReverse = 0;
     placeBoat(SPAWN);
     applyGoalImmediately();
+    firstCasts = afterDeath ? undefined : 0;
     dayCycle.restoreTime(0, true);
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
@@ -956,6 +962,7 @@ async function start() {
   function restoreRun() {
     const save = readHarborCheckpoint();
     if (save && save.x < WIDTH && save.y < HEIGHT) placeBoat(save);
+    firstCasts = save?.firstCasts;
     dayCycle.restoreTime(save?.time ?? 0);
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
@@ -1018,7 +1025,9 @@ async function start() {
       requestAnimationFrame(frame);
       return;
     }
-    const blend = dayCycle.advance(gameStarted && !menuVisible && !intro.active ? elapsed : 0, reducedMotion.matches);
+    // Exploring either bay, visiting the shop or opening the deck cannot spend the first day.
+    const running = gameStarted && !menuVisible && !intro.active && firstCasts !== 0;
+    const blend = dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
     gameTime = blend;
     harborFishing.updateTime(blend);
     shopHost?.updateTime(blend);

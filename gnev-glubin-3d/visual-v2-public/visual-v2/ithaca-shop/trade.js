@@ -84,17 +84,17 @@ for (const fish of IthacaCatches) {
   ].map(([cx,cy]) => [cx, cy, fish.scale]);
 }
 
-// Prices and bait tuning for the standalone shop playtest (drachmas per unit).
+// Shared harbor and shop prices in drachmas. Stock is for the standalone demo only.
 const IthacaTrade = (() => {
   const baits = {
-    "bait-worm": {name:"Червь", price:3, wait:1, stock:12, effect:"Обычная поклёвка"},
-    "bait-fly":  {name:"Мушка", price:5, wait:.7, stock:5, effect:"Ускоряет поклёвку"},
-    "bait-lure": {name:"Блесна", price:12, wait:.5, stock:3, effect:"Быстрая поклёвка, чаще крупная рыба"}
+    "bait-worm": {name:"Червь", price:2, wait:1, stock:12, effect:"Обычная поклёвка"},
+    "bait-fly":  {name:"Мушка", price:4, wait:.7, stock:5, effect:"Ускоряет поклёвку"},
+    "bait-lure": {name:"Блесна", price:10, wait:.5, stock:3, effect:"Быстрая поклёвка, чаще крупная рыба"}
   };
-  const harp = {kind:"golden-harp", name:"Золотая арфа", price:42, effect:"Пять сердец при вываживании"};
-  const prices = {"brown-meagre":8, "painted-comber":24, "red-mullet":6, "tub-gurnard":12,
-    "pilotfish":10, "john-dory":17, "mediterranean-moray":30, "long-snouted-seahorse":7,
-    "european-anglerfish":25, "atlantic-lizardfish":18, "ocean-sunfish":40, "common-stingray":28};
+  const harp = {kind:"golden-harp", name:"Золотая арфа", price:60, effect:"Пять сердец при вываживании"};
+  const prices = {"brown-meagre":12, "painted-comber":16, "red-mullet":10, "tub-gurnard":14,
+    "pilotfish":12, "john-dory":14, "mediterranean-moray":18, "long-snouted-seahorse":10,
+    "european-anglerfish":14, "atlantic-lizardfish":14, "ocean-sunfish":40, "common-stingray":16};
   for (const fish of IthacaCatches) {
     const cells = fish.shape.flatMap((row,y) => Array.from(row,(mark,x) => mark === "#" ? [x,y] : null).filter(Boolean));
     Items[fish.kind] = {name:fish.name, type:"fish", basketFish:fish, cells, value:prices[fish.kind]};
@@ -112,6 +112,7 @@ const IthacaTrade = (() => {
     if (run.pending || run.fallen.length || run.held) throw Error("Сначала завершите укладку улова.");
     return {version:1, basket:run.basket, coins:run.coins, instrument:run.instrument,
       activeBait:run.availableBait ?? run.activeBait ?? "bait-worm", nextId:run.nextId, moonSecured:!!run.moonSecured, ownsCloak:run.ownsCloak,
+      freeWormId:run.freeWormId,
       items:run.items.map(({id,kind,x,y,turns,count}) => ({id,kind,x,y,turns,count}))};
   }
 
@@ -141,6 +142,7 @@ const IthacaTrade = (() => {
     if (!Number.isSafeInteger(nextId) || nextId < Math.max(0,...ids)) throw Error("Некорректный счётчик предметов.");
     Object.assign(run,{items,coins,instrument,activeBait,nextId,basket:state.basket,
       moonSecured:!!state.moonSecured,ownsCloak:state.ownsCloak ?? false,
+      freeWormId:items.find(item => item.kind==="bait-worm" && item.id===state.freeWormId)?.id,
       offer:null,pending:null,fallen:[]});
     run.select(null);
   }
@@ -239,7 +241,7 @@ const withIthacaBasket = Base => class extends Base {
 
   discard() {
     const item = this.held;
-    if (!this.bag || !item) return;
+    if (!this.bag || !item || item.id===this.freeWormId) return;
     this.items = this.items.filter(other => other !== item);
     this.fallen = this.fallen.filter(other => other !== item);
     if (item === this.pending) this.pending = null;
@@ -260,7 +262,7 @@ const withIthacaBasket = Base => class extends Base {
   }
 };
 
-const argosCloak = {kind:"argos-cloak", name:"Плащ Аргоса", price:18, effect:"Костюм для Аргоса"};
+const argosCloak = {kind:"argos-cloak", name:"Плащ Аргоса", price:36, effect:"Костюм для Аргоса"};
 // Manual sale only. Bait left on the floor is still returned on departure.
 const baitResale = Object.freeze({"bait-worm":1, "bait-fly":2, "bait-lure":5});
 
@@ -294,6 +296,22 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
 
   baitStack(kind) {
     return this.items.find(item => item.kind === kind && item.count > 0);
+  }
+
+  // Only a visit to the shop can supply the next free cast. No loose cargo counts as empty.
+  get canTakeFreeWorm() {
+    return this.bag && !this.held && !this.pending && !this.fallen.length && !this.items.length &&
+      this.coins < IthacaTrade.baits["bait-worm"].price;
+  }
+
+  takeFreeWorm() {
+    if (!this.canTakeFreeWorm) return null;
+    const worm = this.item("bait-worm",0,this.gridHeight-1);
+    this.items.push(worm);
+    this.freeWormId = worm.id;
+    this.activeBait = worm.kind;
+    this.inventoryVersion++;
+    return worm;
   }
 
   refill(kind) {
@@ -346,7 +364,8 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     if (!super.place(x,y,pointerCell)) return false;
     // The displaced piece under the pointer stays in hand. Settle the rest
     // before showing the sale, so leaving during the animation keeps the coins.
-    const sold = this.fallen.splice(0);
+    const sold = this.fallen.filter(item => item.id!==this.freeWormId);
+    this.fallen = this.fallen.filter(item => item.id===this.freeWormId);
     if (sold.length) {
       for (const item of sold)
         this.coins += (baitResale[item.kind] ?? IthacaTrade.prices[item.kind]) * item.count;
@@ -358,6 +377,7 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
 
   salePrice(item) {
     if (!this.bag || !item || !(this.items.includes(item) || this.fallen.includes(item) || this.pending === item)) return 0;
+    if (item.id===this.freeWormId && item.count===1) return 0;
     return baitResale[item.kind] ?? IthacaTrade.prices[item.kind] ?? 0;
   }
 

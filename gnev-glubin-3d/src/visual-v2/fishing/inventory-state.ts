@@ -6,6 +6,13 @@ export interface HarborCheckpoint {
   x: number;
   y: number;
   time: number;
+  /** Absent on old saves and post-death restarts. Zero keeps the harbor at dawn. */
+  firstCasts?: number;
+}
+
+export function readFirstCasts(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 7
+    ? value : undefined;
 }
 
 export type BaitKind = ShopState['activeBait'];
@@ -16,6 +23,7 @@ type BasketRun = {
 };
 
 interface TradeModel {
+  baits: Record<BaitKind, { price: number }>;
   items: Record<string, { name: string; basketFish?: { name: string } } | undefined>;
   shapeOf(kind: string, turns: number): [number, number][];
   snapshot(run: BasketRun): ShopState;
@@ -39,7 +47,9 @@ function readSave() {
         const checkpoint = raw.checkpoint;
         memorySave = checkpoint && [checkpoint.x, checkpoint.y, checkpoint.time].every(Number.isFinite)
           && checkpoint.x >= 0 && checkpoint.y >= 0 && checkpoint.time >= 0
-          ? { ...state, checkpoint: { x: checkpoint.x, y: checkpoint.y, time: checkpoint.time } }
+          ? { ...state, checkpoint: {
+            x: checkpoint.x, y: checkpoint.y, time: checkpoint.time, firstCasts: readFirstCasts(checkpoint.firstCasts),
+          } }
           : state;
       }
     } catch { /* Continue with the last in-memory save. */ }
@@ -67,9 +77,9 @@ export function readHarborCheckpoint() {
   return readSave()?.checkpoint;
 }
 
-export function writeIthacaSave(raw: unknown) {
+export function writeIthacaSave(raw: unknown, checkpoint = readHarborCheckpoint()) {
   const state = readShopState(raw);
-  return state ? writeSave(state, readHarborCheckpoint()) : 'invalid';
+  return state ? writeSave(state, checkpoint) : 'invalid';
 }
 
 export function saveHarborCheckpoint(checkpoint: HarborCheckpoint) {
@@ -91,13 +101,12 @@ function createFishingInventory(model: TradeModel) {
   }
 
   function startRun(checkpoint: HarborCheckpoint, afterDeath: boolean) {
-    const starter = model.snapshot(model.createRun());
-    if (afterDeath) {
-      starter.coins = 0;
-      starter.nextId = 1;
-      starter.items = [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 1 }];
-    }
-    writeSave(starter, checkpoint);
+    // The standalone shop has a demo inventory. A real voyage always starts empty except for bait.
+    writeSave({
+      version: 1, basket: 'wicker', coins: 0, instrument: 'wooden-harp', activeBait: 'bait-worm',
+      nextId: 1, moonSecured: false, ownsCloak: false,
+      items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: afterDeath ? 1 : 7 }],
+    }, checkpoint);
   }
 
   function getState() {
@@ -128,6 +137,7 @@ function createFishingInventory(model: TradeModel) {
 
   return {
     getState, equipBait, chooseBasket, fillBasket, startRun,
+    wormPrice: model.baits['bait-worm'].price,
     itemName: (kind: string) => model.items[kind]?.name,
     itemShape: (kind: string, turns: number) => model.items[kind] ? model.shapeOf(kind, turns) : [],
     availableBait: () => readBasket().availableBait,

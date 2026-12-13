@@ -4,8 +4,8 @@ import type { Phase, PhaseBlend } from '../day-cycle';
 import { harborFishingSpots, fishingSpotAt, type FishingSpot } from '../fishing-spots/locations';
 import type { SceneTransition } from '../scene-transition';
 import { FISHING_CATCH_CHARTS } from './charts';
-import { loadFishingInventory, writeIthacaSave, type FishingInventory } from './inventory-state';
-import { mountAcousticPrototype, type AcousticPrototypeMode } from './prototype-host';
+import { loadFishingInventory, readHarborCheckpoint, type FishingInventory } from './inventory-state';
+import { mountAcousticPrototype, type AcousticPrototypeMode, type AcousticPrototypeOptions } from './prototype-host';
 import type { mountAcousticFishingSettings } from './settings';
 
 type Options = {
@@ -18,10 +18,11 @@ type Options = {
   transition: SceneTransition;
   getTime: () => PhaseBlend;
   onBegin: (playtest: boolean) => void;
+  onState: NonNullable<AcousticPrototypeOptions['onState']>;
   onDeath: () => void;
 };
 
-export function mountHarborFishing({ host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath }: Options) {
+export function mountHarborFishing({ host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onState }: Options) {
   const button = host.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const hint = host.querySelector<HTMLParagraphElement>('#fishing-cast-hint')!;
   const scene = mountAcousticPrototype(assetRoot, transition, bridge);
@@ -54,6 +55,12 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
     return moonAtNight && phase !== 'night' && FISHING_CATCH_CHARTS.find(chart => chart.id === track)?.fish === 'ocean-sunfish';
   }
 
+  function noBaitHint(basket: FishingInventory) {
+    const { items, coins } = basket.getState();
+    return !items.length && coins < basket.wormPrice
+      ? 'В лавке можно бесплатно взять одного червя.' : 'Нет наживки. Пополни запас в лавке.';
+  }
+
   function refresh() {
     viewDirty = false;
     button.setAttribute('aria-expanded', String(scene.open));
@@ -61,7 +68,7 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
     if (host.hidden) return;
     const message = loadFailed ? 'Не удалось загрузить корзину.'
       : !inventory ? 'Загружаем корзину…'
-      : !inventory.availableBait() ? 'Нет наживки. Пополни запас в лавке.'
+      : !inventory.availableBait() ? noBaitHint(inventory)
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
@@ -81,9 +88,11 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
       state: inventory.getState(),
       getTime,
       location: atSpot?.location ?? 'trident',
-      settings: settings.value,
+      settings: live ? {
+        ...settings.value, firstCasts: readHarborCheckpoint()?.firstCasts, wormPrice: inventory.wormPrice,
+      } : settings.value,
       chartId,
-      onState: live ? writeIthacaSave : undefined,
+      onState: live ? onState : undefined,
       onDeath: live ? onDeath : undefined,
       onClose() {
         settings.syncEquipment();

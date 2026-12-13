@@ -4,6 +4,21 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  // A shop gift lasts until the next cast. The basket cannot discard it on the boat.
+  edit('  discard() {\n    const item = this.held;\n    if (!this.bag || !item) return;\n    this.items = this.items.filter(other => other !== item);',
+    `  discard() {
+    const item = this.held;
+    if (!this.bag || !item || item.id===this.freeWormId) return;
+    this.items = this.items.filter(other => other !== item);`);
+
+  edit('      noBait.hidden = !empty || !onDeck || urgent;',
+    `      noBait.hidden = !empty || !onDeck || urgent;
+      if (!noBait.hidden) {
+        const free = !run.items.length && run.coins < window.GDFishingScene?.settings?.wormPrice;
+        const hint = free ? "В ЛАВКЕ МОЖНО ВЗЯТЬ ЧЕРВЯ БЕСПЛАТНО" : "НЕТ НАЖИВКИ";
+        if (noBait.textContent !== hint) noBait.textContent = hint;
+      }`);
+
   // Freeze both the simulation and the independent rhythm clock. Never charge
   // the elapsed time in the menu to the next frame.
   edit('  function tick(now) {\n    if (document.hidden) return;',
@@ -97,7 +112,7 @@ module.exports = function patchScene(edit) {
       try {
         const state = IthacaTrade.snapshot(run);
         const activeBait = state.activeBait || run.activeBait || "bait-worm";
-        return {...state, activeBait, ownsCloak: importedOwnsCloak};
+        return {...state, activeBait, freeWormId: run.freeWormId, ownsCloak: importedOwnsCloak};
       } catch { return null; }
     }
     function setHostTime(time) {
@@ -120,12 +135,16 @@ module.exports = function patchScene(edit) {
   edit(
     '        sync();\n      }\n    };\n  }\n  for (const button of skyButtons)',
     `        importedOwnsCloak = state?.ownsCloak === true;
+        run.freeWormId = state?.freeWormId;
         sync();
       },
       status() {
         const end = byId("night-end"), basketDialog = byId("bag");
         return {
           phase: run.phase,
+          firstCasts: run.firstCasts,
+          waitSeconds: run.waitSeconds,
+          hookSeconds: run.hookSeconds,
           finished: !!run.finished || !!bow.over,
           dead: !!bow.over,
           bag: !!run.bag,
@@ -162,6 +181,7 @@ module.exports = function patchScene(edit) {
         const settings = payload.settings && typeof payload.settings === "object" ? payload.settings : {};
         window.GDFishingScene = window.GDFishingScene || {};
         window.GDFishingScene.settings = settings;
+        run.firstCasts = Number.isInteger(settings.firstCasts) ? settings.firstCasts : undefined;
         if (typeof IthacaAcoustic.configure === "function") IthacaAcoustic.configure(settings);
         if (payload.state) {
           try {

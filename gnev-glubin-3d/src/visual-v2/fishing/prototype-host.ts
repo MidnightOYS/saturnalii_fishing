@@ -3,6 +3,7 @@ import type { PhaseBlend } from '../day-cycle';
 import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
 import type { SceneTransition } from '../scene-transition';
+import { readFirstCasts } from './inventory-state';
 import './prototype-host.css';
 
 export type AcousticPrototypeMode = 'deck' | 'practice' | 'preview';
@@ -13,7 +14,7 @@ export interface AcousticPrototypeOptions {
   chartId?: string;
   getTime: () => PhaseBlend;
   location: FishingLocation;
-  onState?: (state: ShopState) => void;
+  onState?: (state: ShopState, firstCasts?: number) => void;
   onDeath?: () => void;
   onClose?: () => void;
 }
@@ -168,7 +169,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       }
       if (data?.type === 'state' || data?.type === 'closed') {
         const state = readShopState(data.state);
-        if (state) options.onState?.(state);
+        if (state) options.onState?.(state, readFirstCasts(data.firstCasts));
       }
       if (data?.type === 'state' && frame?.style.visibility === 'hidden') {
         frame.style.removeProperty('visibility');

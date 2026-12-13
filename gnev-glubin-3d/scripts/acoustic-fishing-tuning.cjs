@@ -34,7 +34,7 @@ class BoatRhythmFight {`);
     ['get castDuration() { return .75; }', `get castDuration() { return ${num('castSeconds', '.75')}; }`],
     ['this.between(Balance.waitMin, Balance.waitMax);\n      this.enter("cast");',
       `this.between(${num('waitMinSeconds', 'Balance.waitMin')}, ${num('waitMaxSeconds', 'Balance.waitMax')});\n      this.enter("cast");`],
-    ['this.phaseAge >= Balance.hookWindow', `this.phaseAge >= ${num('hookWindowSeconds', 'Balance.hookWindow')}`],
+    ['this.phaseAge >= Balance.hookWindow', `this.phaseAge >= (this.hookSeconds ?? ${num('hookWindowSeconds', 'Balance.hookWindow')})`],
     ['lane === 1 ? -.43 * this.direction : .78 * (lane - 1);',
       `lane === 1 ? ${num('sideCenterTarget', '-.43')} * this.direction : ${num('sideEdgeTarget', '.78')} * (lane - 1);`],
     ['beat ? .16 + .78 * Math.exp(-4.3 * (now - beat.time)) : .08;',
@@ -48,7 +48,21 @@ class BoatRhythmFight {`);
     ['[2.35,1.9,1.55][chart.difficulty-1] || 1.9', `[${num('noteLeadEasySeconds', '2.35')}, ${num('noteLeadMediumSeconds', '1.9')}, ${num('noteLeadHardSeconds', '1.55')}][chart.difficulty-1] || 1.9`],
     ['{swing: .52, splash: .92}', `{get swing() { return Math.max(.001, ${num('castSwingFraction', '.52')}); }, get splash() { return Math.max(.641, ${num('castSplashFraction', '.92')}); }}`],
     ['this.waitSeconds *= IthacaTrade.baits[stack.kind].wait;', `const key = {"bait-worm":"wormWait","bait-fly":"flyWait","bait-lure":"lureWait"}[stack.kind];
-        this.waitSeconds *= gdFishingNumber(key, IthacaTrade.baits[stack.kind].wait, "harbor");`],
+        this.waitSeconds *= gdFishingNumber(key, IthacaTrade.baits[stack.kind].wait, "harbor");
+        if (stack.id === this.freeWormId) this.freeWormId = undefined;
+        this.hookSeconds = undefined;
+        if (this.firstCasts != null && this.firstCasts < 7) {
+          this.firstCasts++;
+          if (stack.kind === "bait-worm") {
+            // Measure to the bite from Space, including the cast animation.
+            const delay = this.firstCasts === 1 ? this.between(2, 3) : this.between(6, 10);
+            this.waitSeconds = Math.max(0, delay - this.castDuration);
+            this.hookSeconds = this.firstCasts === 1 ? 3.5 : this.firstCasts === 2 ? 2.8 : 2.2;
+          }
+        }`],
+    // Send the debit together with the counter instead of waiting for the next polling tick.
+    ['this.activeBait = this.availableBait;\n        this.inventoryVersion++;',
+      'this.activeBait = this.availableBait;\n        this.inventoryVersion++;\n        window.GDFishingScene?.cast?.();'],
     ['return largeAndDifficult ? 4 : 1;', 'return largeAndDifficult ? gdFishingNumber("lureLargeWeight", 4, "harbor") : gdFishingNumber("lureCommonWeight", 1, "harbor");'],
     ['run.isNight = () => bow.phase === "night";', 'run.isNight = () => bow.phase === "night" || window.GDFishingScene?.settings?.moonAtNight === false;'],
     ['const snap=.055;', `const snap=${num('audioSnapSeconds', '.055')};`],

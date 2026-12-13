@@ -5,9 +5,9 @@ export const phases = ['day', 'evening', 'night'] as const;
 export type Phase = typeof phases[number];
 const labels: Record<Phase, string> = { day: 'День', evening: 'Вечер', night: 'Ночь' };
 const settingsLimits = {
-  day: { initial: 120, min: 15, max: 900 },
+  day: { initial: 135, min: 15, max: 900 },
   evening: { initial: 45, min: 15, max: 300 },
-  night: { initial: 75, min: 15, max: 900 },
+  night: { initial: 120, min: 15, max: 900 },
 };
 const maxTransition = 12;
 const scrubScale = 1000;
