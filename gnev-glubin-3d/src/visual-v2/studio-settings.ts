@@ -14,7 +14,7 @@ export function initStudioSettings(form: HTMLFormElement) {
   // Resolve the original direct fieldsets before constructing the new navigation.
   const source = Array.from(form.children).filter((node): node is HTMLFieldSetElement => node instanceof HTMLFieldSetElement);
   const boat = find('map-zoom').closest('fieldset')!, water = find('water').closest('fieldset')!;
-  const vignette = find('vignette-strength').closest('fieldset')!, wake = find('wake-glide-enabled').closest('fieldset')!;
+  const vignette = find('vignette-strength').closest('fieldset')!;
   const fauna = find('fauna-settings').closest('fieldset')!;
   const otherRoots = Array.from(form.children).filter((node): node is HTMLElement => node instanceof HTMLElement && !(node instanceof HTMLFieldSetElement));
   const originalControls = Array.from(form.querySelectorAll('input, select, button, output'));
@@ -231,23 +231,12 @@ export function initStudioSettings(form: HTMLFormElement) {
   const optic = details(flow,'Свет и искажения'); range(optic,'distortion'); range(optic,'glints');
   const coast=group(waves,'Береговая пена','Цвет и ширина полосы базового шейдера. Пена исчезает вместе с ним.'); range(coast,'foam'); range(coast,'foam-width'); color(coast,'foam-color');
   const hull = group(vessel,'Лодка'); range(hull,'speed'); range(hull,'size'); hull.append(origin('size-status')); action(hull,'reset-boat');
-  const inertia = group(vessel,'Инерция','Тяга разгоняет лодку, вода постепенно гасит скорость. При повороте лодка сохраняет ход. 0 мс убирает задержку отклика.');
-  range(inertia,'boat-acceleration',false,'мс');
-  range(inertia,'boat-braking',false,'мс');
-  const trail=group(vessel,'След лодки','Три слоя рисуются общим шейдером. Для каждого отдельно задаются размер, непрозрачность и включение.');
-  for(const key of ['glide','foam','oars']) {
-    const c=origin('wake-'+key+'-enabled');
-    const slot=el('div','ss-layer');
-    trail.append(slot); attachCheckbox(slot,c.id);
-    range(slot,'wake-'+key+'-scale'); range(slot,'wake-'+key+'-opacity');
-  }
-  action(trail,'reset-wake');
   const pods = group(life,'Подводная фауна','Общие лимит и плотность действуют на все виды. В каждом виде можно отдельно задать частоту, количество и зоны появления.');
   pods.append(origin('fauna-settings'));
   decoratePluginControls(origin('fauna-settings'));
 
   // Existing or future custom fieldsets keep their original elements, IDs and listeners.
-  const owned = new Set([boat, water, wake, vignette, fauna]);
+  const owned = new Set([boat, water, vignette, fauna]);
   const stormField = find<HTMLFieldSetElement>('storm-sprites-settings');
   const stormWaves = group(waves,'Спрайтовые волны','Ночью заменяют процедурные волны на открытой воде. При силе 0% волны здесь исчезают; береговая пена и дождь настраиваются отдельно в разделе «Шторм».');
   attachCheckbox(stormWaves,'storm-sprites-enabled');

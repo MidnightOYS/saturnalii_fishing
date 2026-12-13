@@ -54,11 +54,10 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
       assert.equal(got,want,key);
     };
     for(const [key,value] of Object.entries(expected)) compare(value,settings[key],key);
-    assert(settings.boatInertia && typeof settings.boatInertia.accelerationMs==='number','New inertia is exported');
     // Keep a real custom state, change it and restore it from an independently copied slot.
     await css('#s-tab-boat').click();
     await css('#speed').evaluate(el=>{el.value='95';el.dispatchEvent(new Event('input',{bubbles:true}));});
-    await css('#boat-acceleration').evaluate(el=>{el.value='950';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await css('#size').evaluate(el=>{el.value='165';el.dispatchEvent(new Event('input',{bubbles:true}));});
     await css('#s-tab-presets').click();
     await save2.click(); assert((await notice.innerText()).includes('сохранены'));
     await p.reload();
@@ -67,7 +66,7 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
     await apply2.click(); assert.equal(await notice.innerText(),'Пресет 2 применён.');
     const restored = await download();
     assert.equal(restored.boat.speedPercent,95);
-    assert.equal(restored.boatInertia.accelerationMs,950);
+    assert.equal(restored.boat.sizePercent,165);
     for(const [w,h] of [[390,844],[844,390]]) {
       await p.setViewportSize({width:w,height:h});
       await css('#s-tab-presets').click();
@@ -79,6 +78,6 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname));
       assert.equal(await notice.innerText(),'Пресет 1 применён.');
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS all source JSON fields and migrated zoom thresholds, keyboard, applied scene export, custom slot after reload, inertia roundtrip, 1440/390/844, reduced motion.');
+    console.log('PASS all source JSON fields and migrated zoom thresholds, keyboard, applied scene export, custom slot after reload, boat speed/size roundtrip, 1440/390/844, reduced motion.');
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

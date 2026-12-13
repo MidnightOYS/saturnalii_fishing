@@ -39,8 +39,10 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
     await css('#settings-toggle').click();
     await p.waitForFunction(() => document.getElementById('export-all-settings')?.disabled === false);
     const base = await download();
-    for (const key of ['camera','boat','water','vignette','wake','dayCycle','clouds','cloudShadows','fauna','spriteEditor'])
+    for (const key of ['camera','boat','water','vignette','dayCycle','clouds','cloudShadows','fauna','spriteEditor'])
       assert(key in base, 'Missing ' + key);
+    assert(!('wake' in base), 'Legacy wake settings are not exported');
+    assert(!('boatInertia' in base), 'Legacy boat inertia settings are not exported');
     if(process.env.GG_EXPECT_HANDOFFS === '1') for(const key of ['cameraEasing','fishingSpot','nightStorm','stormSprites'])
       assert(Object.keys(base[key] || {}).length > 1, 'Missing live handoff model: ' + key);
 
@@ -65,10 +67,6 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
         assert.equal(await css('#cloud-'+k.replace('Curve','')+'-point-1').count(),1);
       } else field('cloud-'+k, ['crownEnter','crownExit'].includes(k) ? v/100 : v);
     }
-    if(base.boatInertia) {
-      field('boat-acceleration',base.boatInertia.accelerationMs);
-      field('boat-braking',base.boatInertia.brakingMs);
-    }
     function eachLeaf(prefix, obj) {
       for (const [k,v] of Object.entries(obj)) {
         const id=prefix+'-'+k;
@@ -77,7 +75,6 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
     }
     const faunaPrefix = (await css('#fauna-settings select[id$="-global-mix"]').getAttribute('id')).replace(/-global-mix$/,'');
     eachLeaf(faunaPrefix+'-global',base.fauna.global); eachLeaf(faunaPrefix+'-effects',base.fauna.effects);
-    eachLeaf('wake',base.wake);
     if(base.fishingSpot) eachLeaf('fish',base.fishingSpot);
     if(base.stormSprites) eachLeaf('storm-sprites',base.stormSprites);
     if(base.cameraEasing) {

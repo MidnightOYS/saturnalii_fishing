@@ -31,18 +31,17 @@ window.qaNavigation=()=>{
  const byCascade = {x:1600,y:481};
  const openCascade = navigation.canOccupy(byCascade, Math.PI / 2, .65);
  const cascadeRock = navigation.canOccupy({x:1638,y:483}, Math.PI / 2, .65);
- const approach = new BoatNavigation(navigationMap, {x:1528,y:450}, 1, PROJECT_Z);
+ const approach = new BoatNavigation(navigationMap, {x:1528,y:450}, 1, PROJECT_Z, boat.hullOutline);
  const approachTarget = {x:1592,y:477};
- approach.steerTo(approachTarget);
- for (let frame = 0; frame < 240 && approach.destination; frame++) approach.update(1 / 60, 120);
- const reachesCascade = Math.hypot(approach.position.x - approachTarget.x, approach.position.y - approachTarget.y) < .5;
- return {under,base,dockGap,spawn155,openCascade,cascadeRock,reachesCascade};
+ const plansCascadeRoute = approach.steerTo(approachTarget)
+   && Math.hypot(approach.destination.x - approachTarget.x, approach.destination.y - approachTarget.y) < 3;
+ return {under,base,dockGap,spawn155,openCascade,cascadeRock,plansCascadeRoute};
 };`);
 await r.fulfill({response:res,body:s});
 });
 await p.goto(url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
 assert.deepEqual(await p.evaluate(()=>qaNavigation()),{
- under:true,base:false,dockGap:false,spawn155:true,openCascade:true,cascadeRock:false,reachesCascade:true,
+ under:true,base:false,dockGap:false,spawn155:true,openCascade:true,cascadeRock:false,plansCascadeRoute:true,
 });
 const reps=await p.evaluate(()=>{const out=[];
 for(const [name,x,y,w,h] of [['face',1471,293,70,43],['wreck',414,826,53,28],['dry rock',245,160,29,25],['dry pier',931,168,26,12],['dry red sail',248,815,20,19]]){

@@ -7,10 +7,6 @@
       "speedPercent": 100,
       "sizePercent": 260
     },
-    "boatInertia": {
-      "accelerationMs": 500,
-      "brakingMs": 600
-    },
     "camera": {
       "zoomPercent": 118,
       "showCollisions": false
@@ -329,23 +325,6 @@
       "softnessPercent": 100,
       "centerXPercent": 50,
       "centerYPercent": 50
-    },
-    "wake": {
-      "glide": {
-        "enabled": true,
-        "scale": 100,
-        "opacity": 100
-      },
-      "foam": {
-        "enabled": true,
-        "scale": 100,
-        "opacity": 100
-      },
-      "oars": {
-        "enabled": true,
-        "scale": 100,
-        "opacity": 100
-      }
     },
     "water": {
       "variant": 1,

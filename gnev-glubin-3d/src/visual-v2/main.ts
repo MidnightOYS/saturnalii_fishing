@@ -1,13 +1,11 @@
 import {
-  Box3, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, LinearFilter,
-  Mesh, MeshStandardMaterial, OrthographicCamera, PlaneGeometry, Scene,
+  CanvasTexture, Color, DirectionalLight, HemisphereLight, LinearFilter,
+  Mesh, OrthographicCamera, PlaneGeometry, Scene,
   ShaderMaterial, SRGBColorSpace, Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BoatNavigation, type Point } from './navigation';
-import { BoatMotion, readBoatInertia, wakeBasis } from './boat-motion';
-import { createWake } from './wake';
+import { createPoseidonBoat, createRowingAudio } from './poseidon-boat';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
 import { mountStormSpriteSettings } from './storm-sprites/settings';
@@ -50,49 +48,7 @@ const ASSET_ROOT = new URL('visual-v2/', document.baseURI);
 const SPAWN = { x: 1035, y: 272 };
 const SHOP_WORLD_POINT = { x: 1008, y: 238 };
 const BOAT_LENGTH = 62;
-const BOAT_SPEED = 145;
-const WAKE_SAVE_KEY = 'gnev-glubin-visual-v2-wake';
-const ELEVATION = Math.atan2(1100, 850);
-const PROJECT_Z = Math.sin(ELEVATION);
-const WAKE_LAYERS = [
-  { id: 'glide', scale: 100, opacity: 100 },
-  { id: 'foam', scale: 100, opacity: 100 },
-  { id: 'oars', scale: 100, opacity: 100 },
-] as const;
-
-interface WakeSetting {
-  enabled: boolean;
-  scale: number;
-  opacity: number;
-}
-
-type WakeSettings = Record<(typeof WAKE_LAYERS)[number]['id'], WakeSetting>;
-
-function normalizeWakeSettings(saved?: Partial<WakeSettings> | null): WakeSettings {
-  const defaults = Object.fromEntries(WAKE_LAYERS.map(layer => [layer.id, {
-    enabled: true, scale: layer.scale, opacity: layer.opacity,
-  }])) as WakeSettings;
-  if (!saved) return defaults;
-  for (const layer of WAKE_LAYERS) {
-    const value = saved[layer.id];
-    if (!value || typeof value !== 'object') continue;
-    defaults[layer.id] = {
-      enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
-      scale: Number.isFinite(value.scale) ? Math.min(220, Math.max(40, value.scale)) : layer.scale,
-      opacity: Number.isFinite(value.opacity) ? Math.min(100, Math.max(0, value.opacity)) : layer.opacity,
-    };
-  }
-  return defaults;
-}
-
-function readWakeSettings(): WakeSettings {
-  try { return normalizeWakeSettings(JSON.parse(localStorage.getItem(WAKE_SAVE_KEY) ?? 'null')); }
-  catch { return normalizeWakeSettings(); }
-}
-
-function persistWakeSettings(value: WakeSettings) {
-  try { localStorage.setItem(WAKE_SAVE_KEY, JSON.stringify(value)); } catch { /* Storage can be disabled. */ }
-}
+const PROJECT_Z = Math.sin(Math.atan2(1100, 850));
 
 interface HarborSprite {
   id: string;
@@ -214,26 +170,6 @@ function makeOverlaySprites(art: SpriteArt[]) {
   });
 }
 
-async function makeBoat() {
-  const { scene: model } = await new GLTFLoader().loadAsync(new URL('odysseus-boat.glb', ASSET_ROOT).href);
-  // The scanned timber needs a diffuse response under the harbor's direct lighting.
-  model.traverse(object => {
-    if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) {
-      object.material.metalness = Math.min(object.material.metalness, .25);
-    }
-  });
-  const bounds = new Box3().setFromObject(model);
-  const center = bounds.getCenter(new Vector3());
-  const size = bounds.getSize(new Vector3());
-  const root = new Group();
-  model.position.sub(new Vector3(center.x, bounds.min.y + size.y * .17, center.z));
-  const art = new Group();
-  art.add(model);
-  art.scale.setScalar(BOAT_LENGTH / Math.max(size.x, size.z));
-  root.add(art);
-  return root;
-}
-
 function prepareCollisionOverlay(coast: ImageData, obstacles: Point[][]) {
   const context = canvas2d(WIDTH, HEIGHT);
   const land = context.createImageData(WIDTH, HEIGHT);
@@ -317,64 +253,10 @@ window.addEventListener('keydown', event => {
   }
 });
 for (const input of settings.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
-  if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-') || input.id.startsWith('boat-')) continue;
+  if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-')) continue;
   const output = element<HTMLOutputElement>(`${input.id}-value`);
   input.addEventListener('input', () => { output.value = `${input.value}%`; });
 }
-let wakeSettings = readWakeSettings();
-registerSettingsSection('wake', () => wakeSettings, value => {
-  wakeSettings = normalizeWakeSettings(value);
-  renderWakeSettings();
-  persistWakeSettings(wakeSettings);
-});
-const inertiaKey = 'gd.visual-v2.boat-inertia.v1';
-const inertiaInputs = [['boat-acceleration','accelerationMs'], ['boat-braking','brakingMs']] as const;
-let boatInertia = readBoatInertia(null);
-try { boatInertia = readBoatInertia(JSON.parse(localStorage.getItem(inertiaKey) ?? 'null')); } catch { /* Optional storage. */ }
-function syncBoatInertia() {
-  for (const [id, key] of inertiaInputs) {
-    element<HTMLInputElement>(id).value = String(boatInertia[key]);
-    element<HTMLOutputElement>(id + '-value').value = boatInertia[key] + ' мс';
-  }
-}
-function applyBoatInertia(raw: unknown) {
-  boatInertia = readBoatInertia(raw);
-  syncBoatInertia();
-  try { localStorage.setItem(inertiaKey, JSON.stringify(boatInertia)); } catch { /* Optional storage. */ }
-}
-syncBoatInertia();
-for (const [id,key] of inertiaInputs) {
-  const input = element<HTMLInputElement>(id);
-  input.addEventListener('input', () => applyBoatInertia({ ...boatInertia, [key]: input.valueAsNumber }));
-}
-registerSettingsSection('boatInertia', () => boatInertia, applyBoatInertia);
-function renderWakeSettings() {
-  for (const layer of WAKE_LAYERS) {
-    const value = wakeSettings[layer.id];
-    const enabled = element<HTMLInputElement>(`wake-${layer.id}-enabled`);
-    const scale = element<HTMLInputElement>(`wake-${layer.id}-scale`);
-    const opacity = element<HTMLInputElement>(`wake-${layer.id}-opacity`);
-    enabled.checked = value.enabled;
-    scale.value = String(value.scale);
-    opacity.value = String(value.opacity);
-    element<HTMLOutputElement>(`${scale.id}-value`).value = `${value.scale}%`;
-    element<HTMLOutputElement>(`${opacity.id}-value`).value = `${value.opacity}%`;
-  }
-}
-function captureWakeSettings() {
-  for (const layer of WAKE_LAYERS) {
-    wakeSettings[layer.id] = {
-      enabled: element<HTMLInputElement>(`wake-${layer.id}-enabled`).checked,
-      scale: element<HTMLInputElement>(`wake-${layer.id}-scale`).valueAsNumber,
-      opacity: element<HTMLInputElement>(`wake-${layer.id}-opacity`).valueAsNumber,
-    };
-  }
-  persistWakeSettings(wakeSettings);
-}
-renderWakeSettings();
-settings.addEventListener('input', event => {
-  if (event.target instanceof HTMLInputElement && event.target.id.startsWith('wake-')) captureWakeSettings();
-});
 function updateVignette() {
   const area = vignetteArea.valueAsNumber;
   const inner = 100 - area;
@@ -427,12 +309,17 @@ function mountVegetationCompositions(editor: VegetationEditor) {
   });
 }
 
-const directions: Record<string, Point> = {
-  KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 },
-  KeyD: { x: 1, y: 0 }, ArrowRight: { x: 1, y: 0 },
-  KeyW: { x: 0, y: -1 }, ArrowUp: { x: 0, y: -1 },
-  KeyS: { x: 0, y: 1 }, ArrowDown: { x: 0, y: 1 },
-};
+const movementKeys = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+]);
+
+function boatPoint(x: number, z: number): Point {
+  return { x: x + WIDTH / 2, y: z * PROJECT_Z + HEIGHT / 2 };
+}
+
+function boatPose(point: Point) {
+  return { x: point.x - WIDTH / 2, z: (point.y - HEIGHT / 2) / PROJECT_Z, angle: 0 };
+}
 
 async function start() {
   const sceneCanvas = element<HTMLCanvasElement>('scene');
@@ -529,7 +416,7 @@ async function start() {
     console.warn('Подводная фауна', error);
     return null;
   });
-  const [{ spriteArt, atlas }, coastImage, waterMask, boat] = await Promise.all([
+  const [{ spriteArt, atlas }, coastImage, waterMask] = await Promise.all([
     readSprites().then(async spriteArt => ({
       spriteArt,
       atlas: await readTiles(renderer.capabilities.maxTextureSize, sceneCanvas.width,
@@ -537,7 +424,6 @@ async function start() {
     })),
     readImage('coast.png'),
     readImage('water-mask.png'),
-    makeBoat(),
   ]);
   const sprites = makeOverlaySprites(spriteArt.filter(({ sprite }) => !sprite.submerged));
   const bridge = sprites.find(sprite => sprite.id === 'stone-bridge');
@@ -615,27 +501,55 @@ async function start() {
     }
   }
   dayCycle.onRetry(() => { void loadPhaseArt(); });
-  const fauna = await faunaLoading;
-  const wakes = createWake(maskTexture, WIDTH, HEIGHT);
-  let wakeMotion = 0;
-
   const obstacles = sprites.map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
   const navigationMap = { width: WIDTH, height: HEIGHT, coast, obstacles };
   const collisionOverlay = prepareCollisionOverlay(coast, obstacles);
   let boatScale = sizeInput.valueAsNumber / 100;
-  let navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z);
+  let navigation: BoatNavigation;
+  let audioContext: AudioContext | undefined;
+  let rowingAudio: ReturnType<typeof createRowingAudio> | undefined;
+  let rowingLoad: Promise<void> | undefined;
+  function enableRowingAudio() {
+    if (!window.AudioContext) return;
+    if (!audioContext) {
+      audioContext = new AudioContext();
+      const effects = audioContext.createGain();
+      effects.connect(audioContext.destination);
+      rowingAudio = createRowingAudio(audioContext, effects);
+    }
+    rowingLoad ??= rowingAudio?.load().catch(error => {
+      rowingLoad = undefined;
+      console.warn('Звук гребли', error);
+    });
+    if (audioContext.state === 'suspended') void audioContext.resume().catch(() => {});
+  }
+
+  const boat = createPoseidonBoat({
+    length: BOAT_LENGTH,
+    initial: boatPose(SPAWN),
+    canOccupy: (x, z, angle) => navigation.canOccupy(
+      boatPoint(x, z), Math.atan2(Math.sin(angle) * PROJECT_Z, Math.cos(angle)),
+    ),
+    isWater: (x, z) => navigation?.isWater(boatPoint(x, z)) ?? true,
+    waterClearance: (x, z) => navigation?.waterClearance(boatPoint(x, z)) ?? Infinity,
+    waterMask: { texture: maskTexture, width: WIDTH, height: HEIGHT, projectZ: PROJECT_Z },
+    onOarStroke: speed => rowingAudio?.playOarStroke(speed),
+  });
+  const [fauna] = await Promise.all([faunaLoading, boat.ready]);
+  navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z, boat.hullOutline);
+  boat.reset(boatPose(navigation.position));
   mapView.centerOn(navigation.position);
-  const boatMotion = new BoatMotion();
-  let previousWakePosition = { ...navigation.position };
 
   const boatScene = new Scene();
+  const wakeScene = new Scene();
   const camera = new OrthographicCamera(-WIDTH / 2, WIDTH / 2, HEIGHT / 2, -HEIGHT / 2, 1, 3800);
   camera.position.set(0, 1100, 850);
   camera.lookAt(0, 0, 0);
   const sunlight = new DirectionalLight(0xffdfae, 2.3);
   sunlight.position.set(-5, 9, -4);
   const ambient = new HemisphereLight(0xffe6c6, 0x73999c, 1.8);
-  boatScene.add(boat, sunlight, ambient);
+  boatScene.add(boat.crew, sunlight, ambient);
+  wakeScene.add(boat.water);
   const lights = {
     day: { direct: 2.3, ambient: 1.8, tint: new Color(1, 1, 1), sun: new Color(0xffdfae) },
     evening: { direct: 1.2, ambient: 1.18, tint: new Color(.73, .58, .54), sun: new Color(0xffb583) },
@@ -660,7 +574,6 @@ async function start() {
     sceneTint.copy(from.tint).lerp(to.tint, blend.mix);
     vegetation.setDaylight(sceneTint);
     cloudTint.copy(cloudTints[blend.from]).lerp(cloudTints[blend.to], blend.mix);
-    wakes.setLight(sceneTint);
     for (const sprite of sprites) applyPhaseArt(sprite.uniforms, sprite.art, blend);
     water.setPhase(mapArt, blend);
   }
@@ -686,22 +599,29 @@ async function start() {
   const vegetationReady = mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
 
   let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
-  let wasShopOpen = false;
   const keys = new Set<string>();
+  let sprintRequested = false;
+  function boatControlsBlocked() {
+    return intro.active || !!shopHost?.open || !!fishing?.open || !settings.hidden ||
+      !editorPanel.hidden || document.hidden;
+  }
+  function isBoatKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || boatControlsBlocked() || event.altKey || event.ctrlKey || event.metaKey) return false;
+    const target = event.target instanceof Element ? event.target : null;
+    if (movementKeys.has(event.code) && target?.closest('#fishing-cast, #ithaca-shop-trigger')) return true;
+    return !target?.closest('input, textarea, select, button, a, [contenteditable], [role="tab"], .studio-panel');
+  }
   window.addEventListener('keydown', event => {
-    if (intro.active) return;
-    if ((shopHost?.open || fishing?.open) && directions[event.code]) {
-      event.preventDefault();
-      keys.delete(event.code);
-      return;
-    }
-    if (!directions[event.code] || event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement || (event.target instanceof Element && !!event.target.closest('.studio-panel'))) return;
+    if (!movementKeys.has(event.code) || !isBoatKey(event)) return;
     event.preventDefault();
     keys.add(event.code);
+    enableRowingAudio();
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('blur', () => {
+    keys.clear();
+    sprintRequested = false;
+  });
 
   const zoomInput = element<HTMLInputElement>('map-zoom');
   const zoomOutput = element<HTMLOutputElement>('map-zoom-value');
@@ -831,7 +751,7 @@ async function start() {
   let rejected: Point | undefined;
   let rejectedAt = 0;
   function steer(pointOnScreen: Point) {
-    if (fishing?.open) return;
+    if (boatControlsBlocked()) return;
     const point = mapView.worldPoint(pointOnScreen);
     rejected = navigation.steerTo(point) ? undefined : point;
     rejectedAt = performance.now();
@@ -854,6 +774,7 @@ async function start() {
     }
     if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
     viewport.focus({ preventScroll: true });
+    if (!boatControlsBlocked()) enableRowingAudio();
     steer(screenPoint(event));
   });
   viewport.addEventListener('pointermove', event => {
@@ -869,7 +790,11 @@ async function start() {
     if (!touchPointers.delete(event.pointerId)) return;
     if (cancelled) touchDidPinch = true;
     if (touchPointers.size) return;
-    if (!touchDidPinch && !touchMoved) steer(screenPoint(event));
+    if (!touchDidPinch && !touchMoved && touchStart && !boatControlsBlocked()) {
+      viewport.focus({ preventScroll: true });
+      enableRowingAudio();
+      steer(screenPoint(event));
+    }
     touchStart = undefined;
     touchDidPinch = false;
     touchMoved = false;
@@ -882,6 +807,9 @@ async function start() {
   const shopArrow = shopTrigger.querySelector<HTMLElement>('.shop-marker__arrow');
   const clearSceneInput = () => {
     keys.clear();
+    sprintRequested = false;
+    navigation.stop();
+    boat.stop();
     touchPointers.clear();
     touchStart = undefined;
     touchDidPinch = false;
@@ -897,11 +825,17 @@ async function start() {
     onBegin(practice) {
       if (practice && !settings.hidden) showSettings(false);
       clearSceneInput();
-      navigation.stop();
-      boatMotion.reset();
     },
   });
   fishing = harborFishing;
+  // The contextual fishing action handles Space first when its button is available.
+  window.addEventListener('keydown', event => {
+    if (event.code !== 'Space' || !isBoatKey(event)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    sprintRequested = true;
+    enableRowingAudio();
+  });
   let liveFishingSpots = acousticFishingSettings.value.liveSpots;
   if (liveFishingSpots) water.setFishingSpots(harborFishing.spots, WIDTH, HEIGHT);
   shopTrigger.hidden = false;
@@ -956,21 +890,12 @@ async function start() {
     sizeStatus.hidden = false;
   });
   element('reset-boat').addEventListener('click', () => {
-    navigation = new BoatNavigation(navigationMap, SPAWN, boatScale, PROJECT_Z);
+    clearSceneInput();
+    navigation.reset(SPAWN);
+    boat.reset(boatPose(navigation.position));
     sizeStatus.hidden = true;
     rejected = undefined;
-    wakeMotion = 0;
-    wakes.reset();
     mapView.centerOn(navigation.position);
-    boatMotion.reset();
-    previousWakePosition = { ...navigation.position };
-  });
-  element('reset-wake').addEventListener('click', () => {
-    wakeSettings = Object.fromEntries(WAKE_LAYERS.map(layer => [layer.id, {
-      enabled: true, scale: layer.scale, opacity: layer.opacity,
-    }])) as WakeSettings;
-    renderWakeSettings();
-    persistWakeSettings(wakeSettings);
   });
   element('reset-view').addEventListener('click', () => {
     zoomGoal = DEFAULT_MAP_ZOOM;
@@ -991,7 +916,11 @@ async function start() {
   let time = 0;
   let waterTime = 0;
   let previousView = '';
-  document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
+  let wasBoatBlocked = true;
+  document.addEventListener('visibilitychange', () => {
+    lastTime = performance.now();
+    if (document.hidden) clearSceneInput();
+  });
   // Let the sprite atlas decoders finish before decoding the large phase maps.
   const phaseArtReady = vegetationSprites.ready.then(loadPhaseArt, loadPhaseArt);
   void Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]).then(intro.loaded, reportStartupError);
@@ -1028,51 +957,44 @@ async function start() {
     Object.assign(effectiveShadows, cloudSettings);
     effectiveShadows.strength *= shadowFactors[blend.from] +
       (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
-    const shopIsOpen = shopHost?.open ?? false;
-    if (shopIsOpen !== wasShopOpen) clearSceneInput();
-    wasShopOpen = shopIsOpen;
-    const direction = { x: 0, y: 0 };
-    const boatControlsAvailable = !shopIsOpen && !harborFishing.open;
-    if (boatControlsAvailable) {
-      for (const key of keys) {
-        direction.x += directions[key].x;
-        direction.y += directions[key].y;
+    const blocked = boatControlsBlocked();
+    const held = (letter: string, arrow: string) => Number(keys.has(letter) || keys.has(arrow));
+    const direction = {
+      x: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
+      y: held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'),
+    };
+    let speedMultiplier = speedInput.valueAsNumber / 100;
+    if (blocked) {
+      if (!wasBoatBlocked) clearSceneInput();
+    } else if (direction.x || direction.y || sprintRequested) {
+      navigation.stop();
+    } else {
+      const target = navigation.routeTarget();
+      if (target) {
+        direction.x = target.x - navigation.position.x;
+        direction.y = target.y - navigation.position.y;
+        speedMultiplier = Math.min(speedMultiplier, Math.hypot(direction.x, direction.y) / 42);
       }
     }
-    if (boatControlsAvailable) {
-      boatMotion.update(navigation, dt, BOAT_SPEED * speedInput.valueAsNumber / 100, boatInertia,
-        direction.x || direction.y ? direction : undefined);
-    }
+    wasBoatBlocked = blocked;
+    direction.y /= PROJECT_Z;
+    boat.update(dt, {
+      direction, speedMultiplier, blocked, scale: boatScale,
+      sprint: sprintRequested, reducedMotion: reducedMotion.matches,
+      isNight: (blend.mix < .5 ? blend.from : blend.to) === 'night',
+    });
+    sprintRequested = false;
+    const { x, y: z, angle } = boat.motion;
+    navigation.track(boatPoint(x, z), Math.atan2(Math.sin(angle) * PROJECT_Z, Math.cos(angle)));
 
-    const { x, y } = navigation.position;
+    const { y } = navigation.position;
     mapView.centerOn(navigation.position);
     updateShopMarker();
-    harborFishing.update(navigation.position, blend.from,
-      intro.active || shopIsOpen || !settings.hidden || !editorPanel.hidden);
+    harborFishing.update(navigation.position, blend.from, blocked);
     if (liveFishingSpots !== acousticFishingSettings.value.liveSpots) {
       liveFishingSpots = acousticFishingSettings.value.liveSpots;
       water.setFishingSpots(liveFishingSpots ? harborFishing.spots : [], WIDTH, HEIGHT);
     }
-    const dx = x - previousWakePosition.x;
-    const dy = y - previousWakePosition.y;
-    previousWakePosition = { x, y };
-    const forwardSpeed = dt > 0 ? (dx * Math.cos(navigation.heading) + dy * Math.sin(navigation.heading)) / dt : 0;
-    const targetWakeMotion = Math.min(1, Math.max(0, forwardSpeed / 65));
-    const wakeResponse = targetWakeMotion > wakeMotion ? .12 : .4;
-    wakeMotion += (targetWakeMotion - wakeMotion) * (1 - Math.exp(-dt / wakeResponse));
-    const projectedHeight = Math.cos(ELEVATION);
-    const bob = Math.sin(time * 2.6) * 1.5 * boatScale;
-    const heading = navigation.heading;
-    const bowAngle = Math.atan2(-Math.cos(heading), -Math.sin(heading) / PROJECT_Z);
-    boat.position.set(x - WIDTH / 2, bob, (y - HEIGHT / 2 + bob * projectedHeight) / PROJECT_Z);
-    boat.rotation.set(Math.sin(time * 1.8) * .014, bowAngle, Math.cos(time * 2.15) * .024, 'YXZ');
-    boat.scale.setScalar(boatScale);
-    boat.updateMatrix();
-    const stern = wakeBasis(boat.matrix.elements, WIDTH, HEIGHT, PROJECT_Z, projectedHeight, BOAT_LENGTH / 2);
-    wakes.update({
-      stern, boatScale, boatLength: BOAT_LENGTH, motion: wakeMotion,
-      moving: forwardSpeed > .5, dt, reducedMotion: reducedMotion.matches, settings: wakeSettings,
-    });
 
     const { left, top, width, height } = mapView;
     const viewKey = `${left},${top},${width},${height}`;
@@ -1099,11 +1021,11 @@ async function start() {
     water.render(renderer, waterTime, waterView, waterSettings);
     stormSprites?.render(renderer, waterView, dt, blend, stormSpriteSettings.values, reducedMotion.matches);
     nightStorm.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);
+    renderer.render(wakeScene, camera);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
     vegetation.setBoatY(y, true);
     vegetationSprites.setBoatY(y, true);
     renderer.render(spriteScene, spriteCamera);
-    renderer.render(wakes.scene, spriteCamera);
     renderer.clearDepth();
     renderer.render(boatScene, camera);
     for (const sprite of sprites) sprite.mesh.visible = y < sprite.depth;

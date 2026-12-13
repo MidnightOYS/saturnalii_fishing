@@ -47,9 +47,19 @@ function installFishingScene(source, output = defaultOutput) {
     tail = tail.replace(marker, () => replacement);
   }
 
-  require('./acoustic-fishing-tuning.cjs')(edit);
+  const fishingAudioOverrides = require('./acoustic-fishing-tuning.cjs')(edit);
   require('./acoustic-fishing-seams.cjs')(edit);
-  edit('</body>', '<link rel="stylesheet" href="fullscreen.css">\n<script src="bridge.js"></script>\n</body>');
+  // The original embedded assignment contains the two samples being replaced.
+  // Remove those payloads while retaining the other fishing UI recordings.
+  const recordingsScript = /<script>Object\.assign\(WaveRecordings,(\{[\s\S]*?\})\);<\/script>/;
+  const recordingsMatch = tail.match(recordingsScript);
+  if (!recordingsMatch) throw new Error('Не найдена таблица записей акустической рыбалки.');
+  const recordings = JSON.parse(recordingsMatch[1]);
+  if (!recordings['rod-swish'] || !recordings['float-plop']) throw new Error('Не найдены исходные записи взмаха удочки и поплавка.');
+  delete recordings['rod-swish'];
+  delete recordings['float-plop'];
+  tail = tail.replace(recordingsScript, `<script>Object.assign(WaveRecordings,${JSON.stringify(recordings)});</script>`);
+  edit('</body>', `<link rel="stylesheet" href="fullscreen.css">\n${fishingAudioOverrides}\n<script src="bridge.js"></script>\n</body>`);
 
   mkdirSync(dirname(output), { recursive: true });
   try {

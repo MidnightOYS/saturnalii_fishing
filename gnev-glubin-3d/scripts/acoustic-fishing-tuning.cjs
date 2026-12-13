@@ -1,3 +1,6 @@
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+
 module.exports = function patchFishingTuning(edit) {
   const num = (key, fallback) => `gdFishingNumber("${key}", ${fallback})`;
   edit('const Balance = {', `function gdFishingNumber(key, fallback, section = "balance") {
@@ -78,4 +81,10 @@ class BoatRhythmFight {`);
     }
   }
   return {charts,Music,mount,testPanelEnabled,missLimits,configure};`);
+
+  // Keep the host's cast and water contact events, timing, level and sound toggle.
+  // Replace only their embedded recordings with the handoff PCM WAVs at build time.
+  const rodFlick = readFileSync(resolve(__dirname, '../assets/acoustic-fishing/fishing-rod-flick.wav')).toString('base64');
+  const bobberPlop = readFileSync(resolve(__dirname, '../assets/acoustic-fishing/fishing-bobber-plop.wav')).toString('base64');
+  return `<script>Object.assign(WaveRecordings,{"rod-swish":${JSON.stringify(rodFlick)},"float-plop":${JSON.stringify(bobberPlop)}});</script>`;
 };

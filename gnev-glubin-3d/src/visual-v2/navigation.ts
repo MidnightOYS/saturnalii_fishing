@@ -14,26 +14,13 @@ interface NavigationMap {
 const cellSize = 4;
 const halfDiagonal = cellSize * Math.SQRT2 / 2;
 const movementStep = cellSize / 2;
-const turnSpeed = 8;
 const octileCorrection = Math.cos(Math.PI / 8);
 const directions = [
   [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1],
 ] as const;
 const headings = directions.map(([x, y]) => Math.atan2(y, x));
-// Longitudinal and lateral coordinates traced from the boat GLB at its built-in scale.
-const hull = [
-  [31, 0], [23, 6], [13, 9], [2, 10.5], [-9, 10], [-20, 7], [-29, 3],
-  [-30, -2], [-22, -6], [-11, -9], [2, -10.5], [14, -9], [24, -5.5],
-] as const;
-const hullRadius = Math.max(...hull.map(([x, y]) => Math.hypot(x, y)));
-
 function angleDelta(from: number, to: number) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
-}
-
-interface Waypoint {
-  point: Point;
-  heading: number;
 }
 
 function distance(a: Point, b: Point) {
@@ -108,36 +95,41 @@ export class BoatNavigation {
   private readonly clearance: Float32Array;
   private readonly blocked: Uint8Array;
   private scale: number;
-  private route: Waypoint[] = [];
+  private route: Point[] = [];
   private routeIndex = 0;
   position: Point;
   heading = 0;
-  moving = false;
+  private readonly hullRadius: number;
 
-  constructor(map: NavigationMap, spawn: Point, scale: number, private readonly projection: number) {
+  constructor(
+    map: NavigationMap, spawn: Point, scale: number, private readonly projection: number,
+    private readonly hull: readonly (readonly [number, number])[],
+  ) {
+    this.hullRadius = Math.max(...hull.map(([forward, lateral]) => Math.hypot(forward, lateral)));
     this.map = map;
     this.columns = Math.ceil(map.width / cellSize);
     this.rows = Math.ceil(map.height / cellSize);
     this.blocked = new Uint8Array(this.columns * this.rows);
     this.clearance = this.buildClearance();
     this.scale = scale;
-    const safeSpawn = this.canOccupy(spawn) ? spawn : this.nearestCell(spawn, Math.hypot(map.width, map.height), [this.heading]);
+    this.position = this.safeSpawn(spawn);
+  }
+
+  reset(spawn: Point) {
+    this.stop();
+    this.heading = 0;
+    this.position = this.safeSpawn(spawn);
+  }
+
+  private safeSpawn(spawn: Point) {
+    const { width, height } = this.map;
+    const safeSpawn = this.canOccupy(spawn) ? spawn : this.nearestCell(spawn, Math.hypot(width, height), [this.heading]);
     if (!safeSpawn) throw new Error('В гавани не нашлось свободного места для лодки.');
-    this.position = { ...safeSpawn };
+    return { ...safeSpawn };
   }
 
   get destination(): Point | null {
-    return this.route[this.route.length - 1]?.point ?? null;
-  }
-
-  get remainingTravel() {
-    let length = 0, from = this.position;
-    for (let i = this.routeIndex; i < this.route.length; i++) {
-      const to = this.route[i].point;
-      length += distance(from, to);
-      from = to;
-    }
-    return length;
+    return this.route[this.route.length - 1] ?? null;
   }
 
   get footprint() {
@@ -147,7 +139,6 @@ export class BoatNavigation {
   stop() {
     this.route = [];
     this.routeIndex = 0;
-    this.moving = false;
   }
 
   setScale(scale: number) {
@@ -163,17 +154,26 @@ export class BoatNavigation {
     const forwardX = Math.cos(heading);
     const forwardZ = Math.sin(heading) / this.projection;
     const worldScale = scale / Math.hypot(forwardX, forwardZ);
-    return hull.map(([forward, lateral]) => ({
+    return this.hull.map(([forward, lateral]) => ({
       x: point.x + (forward * forwardX - lateral * forwardZ) * worldScale,
       y: point.y + (forward * forwardZ + lateral * forwardX) * worldScale * this.projection,
     }));
+  }
+
+  isWater(point: Point) {
+    return point.x >= 0 && point.x < this.map.width && point.y >= 0 && point.y < this.map.height
+      && !this.blocked[this.cellAt(point)];
+  }
+
+  waterClearance(point: Point) {
+    return this.isWater(point) ? Math.max(0, this.clearance[this.cellAt(point)]) : 0;
   }
 
   canOccupy(point: Point, heading = this.heading, scale = this.scale) {
     const { x, y } = point;
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return false;
     const cell = this.cellAt(point);
-    if (this.clearance[cell] > hullRadius * scale) return true;
+    if (this.clearance[cell] > this.hullRadius * scale) return true;
     if (this.blocked[cell]) return false;
 
     const polygon = this.projectHull(point, heading, scale);
@@ -198,12 +198,11 @@ export class BoatNavigation {
     this.stop();
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
     if (distance(this.position, point) < .01) return true;
-    const direct = this.connection(this.position, this.heading, point);
-    if (direct) {
-      this.route = [direct];
+    if (this.canConnect(this.position, this.heading, point)) {
+      this.route = [point];
       return true;
     }
-    const snapDistance = Math.max(42, hullRadius * this.scale * 1.65);
+    const snapDistance = Math.max(42, this.hullRadius * this.scale * 1.65);
     const target = headings.some(heading => this.canOccupy(point, heading))
       ? point : this.nearestCell(point, snapDistance);
     if (!target) return false;
@@ -211,103 +210,36 @@ export class BoatNavigation {
     return this.route.length !== 0;
   }
 
-  update(dtSeconds: number, speedWorldPerSecond: number, direction?: Point) {
-    this.moving = false;
-    let time = Math.min(dtSeconds, .1);
-    if (!Number.isFinite(time) || time <= 0 || !Number.isFinite(speedWorldPerSecond) || speedWorldPerSecond <= 0) return;
+  track(position: Point, heading: number) {
+    this.position = position;
+    this.heading = heading;
+  }
 
-    if (direction && (direction.x || direction.y)) {
+  routeTarget(): Point | undefined {
+    while (this.routeIndex < this.route.length &&
+           distance(this.position, this.route[this.routeIndex]) <= 3) {
+      this.routeIndex++;
+    }
+    if (this.routeIndex >= this.route.length) {
       this.stop();
-      this.moveManually(time, speedWorldPerSecond, Math.atan2(direction.y, direction.x));
       return;
     }
-
-    while (time > 0 && this.routeIndex < this.route.length) {
-      const { point, heading } = this.route[this.routeIndex];
-      const remaining = distance(this.position, point);
-      if (remaining < .01) {
-        this.routeIndex++;
-        continue;
+    // Combine short grid steps where the hull can turn and sail directly.
+    const lookAhead = Math.min(this.routeIndex + 12, this.route.length - 1);
+    for (let next = lookAhead; next > this.routeIndex; next--) {
+      if (this.canConnect(this.position, this.heading, this.route[next])) {
+        this.routeIndex = next;
+        break;
       }
-      const turningTime = this.turnToward(heading, time);
-      if (turningTime === null) {
-        this.stop();
-        return;
-      }
-      time -= turningTime;
-      if (time <= 0 || Math.abs(angleDelta(this.heading, heading)) > 1e-5) break;
-      const step = Math.min(remaining, time * speedWorldPerSecond, movementStep);
-      const next = {
-        x: this.position.x + (point.x - this.position.x) * step / remaining,
-        y: this.position.y + (point.y - this.position.y) * step / remaining,
-      };
-      if (!this.canOccupy(next)) {
-        this.stop();
-        return;
-      }
-      this.position = next;
-      this.moving = true;
-      time -= step / speedWorldPerSecond;
     }
-    if (this.routeIndex === this.route.length) {
-      this.route = [];
-      this.routeIndex = 0;
-    }
-  }
-
-  private moveManually(time: number, speed: number, heading: number) {
-    const step = Math.min(time * speed, movementStep);
-    const probe = (angle: number) => ({
-      x: this.position.x + Math.cos(angle) * step, y: this.position.y + Math.sin(angle) * step,
-    });
-    const delta = Math.abs(angleDelta(this.heading, heading));
-    if (delta > Math.PI * .83 && !this.canTurn(this.position, this.heading, heading)
-        && this.canOccupy(probe(heading))) {
-      this.advance(time * speed, heading);
-      return;
-    }
-
-    const alongX = Math.cos(heading) < 0 ? Math.PI : 0;
-    const alongY = Math.sin(heading) < 0 ? -Math.PI / 2 : Math.PI / 2;
-    const alternatives = Math.abs(Math.sin(2 * heading)) > .01 ? [heading, alongX, alongY] : [heading];
-    for (const candidate of alternatives) {
-      if (!this.canOccupy(probe(candidate), candidate) || !this.canTurn(this.position, this.heading, candidate)) continue;
-      const used = this.turnToward(candidate, time);
-      if (used !== null && Math.abs(angleDelta(this.heading, candidate)) < 1e-5) {
-        this.advance((time - used) * speed, candidate);
-      }
-      return;
-    }
-  }
-
-  private advance(budget: number, heading: number) {
-    const dx = Math.cos(heading);
-    const dy = Math.sin(heading);
-    while (budget > 0) {
-      const step = Math.min(budget, movementStep);
-      const next = { x: this.position.x + dx * step, y: this.position.y + dy * step };
-      if (!this.canOccupy(next)) return;
-      this.position = next;
-      this.moving = true;
-      budget -= step;
-    }
-  }
-
-  private turnToward(target: number, time: number) {
-    const delta = angleDelta(this.heading, target);
-    if (Math.abs(delta) < 1e-5) return 0;
-    const angle = Math.min(Math.abs(delta), time * turnSpeed);
-    const next = this.heading + Math.sign(delta) * angle;
-    if (!this.canTurn(this.position, this.heading, next)) return null;
-    this.heading = angle === Math.abs(delta) ? target : next;
-    return angle / turnSpeed;
+    return this.route[this.routeIndex];
   }
 
   private canTurn(point: Point, from: number, to: number) {
-    if (this.clearance[this.cellAt(point)] > hullRadius * this.scale) return true;
+    if (this.clearance[this.cellAt(point)] > this.hullRadius * this.scale) return true;
     if (!this.canOccupy(point, to)) return false;
     const delta = angleDelta(from, to);
-    const samples = Math.ceil(Math.abs(delta) * hullRadius * this.scale / movementStep);
+    const samples = Math.ceil(Math.abs(delta) * this.hullRadius * this.scale / movementStep);
     for (let index = 1; index < samples; index++) {
       if (!this.canOccupy(point, from + delta * index / samples)) return false;
     }
@@ -345,19 +277,19 @@ export class BoatNavigation {
     return nearest;
   }
 
-  private connection(from: Point, currentHeading: number, to: Point, heading?: number): Waypoint | undefined {
+  private canConnect(from: Point, currentHeading: number, to: Point, heading?: number) {
     const length = distance(from, to);
-    if (length < 1e-5) return { point: to, heading: currentHeading };
+    if (length < 1e-5) return true;
     const travelHeading = heading ?? Math.atan2(to.y - from.y, to.x - from.x);
-    if (!this.canOccupy(to, travelHeading) || !this.canTurn(from, currentHeading, travelHeading)) return undefined;
-    if (!this.canOccupy(from, travelHeading)) return undefined;
+    if (!this.canOccupy(to, travelHeading) || !this.canTurn(from, currentHeading, travelHeading)) return false;
+    if (!this.canOccupy(from, travelHeading)) return false;
     const samples = Math.ceil(length / movementStep);
     for (let index = 1; index < samples; index++) {
       const t = index / samples;
       const sample = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
-      if (!this.canOccupy(sample, travelHeading)) return undefined;
+      if (!this.canOccupy(sample, travelHeading)) return false;
     }
-    return { point: to, heading: travelHeading };
+    return true;
   }
 
   private buildClearance() {
@@ -439,7 +371,7 @@ export class BoatNavigation {
     queue.push({ cell: start, priority: distance(this.position, target) });
     let closest = start;
     let closestDistance = distance(this.position, target);
-    let finish: Waypoint | undefined;
+    let finish = false;
     let nextShortcut = closestDistance - 32;
 
     let entry = queue.pop();
@@ -457,9 +389,7 @@ export class BoatNavigation {
         }
         if (separation < cellSize * 2 || separation < nextShortcut) {
           nextShortcut = separation - 32;
-          const arrival = Math.atan2(target.y - point.y, target.x - point.x);
-          finish = this.connection(point, heading, target, arrival)
-            ?? this.connection(point, heading, target, arrival + Math.PI);
+          finish = this.canConnect(point, heading, target);
           if (finish) {
             closest = state;
             break;
@@ -472,30 +402,28 @@ export class BoatNavigation {
           if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) continue;
           const neighbor = row * this.columns + column;
           const nextPoint = this.pointAt(neighbor);
-          for (const reverse of [false, true]) {
-            const facing = (index + (reverse ? headingCount / 2 : 0)) % headingCount;
-            const nextState = neighbor * headingCount + facing;
-            const nextHeading = headings[facing];
-            const turnCost = Math.abs(angleDelta(heading, nextHeading));
-            const score = scores[state] + distance(point, nextPoint) * (reverse ? 1.25 : 1) + turnCost * 2;
-            if (closed[nextState] || score >= scores[nextState]
-                || !this.connection(point, heading, nextPoint, nextHeading)) continue;
-            scores[nextState] = score;
-            parents[nextState] = state;
-            queue.push({ cell: nextState, priority: score + distance(nextPoint, target) * 2.4 });
-          }
+          const nextState = neighbor * headingCount + index;
+          const nextHeading = headings[index];
+          const turnCost = Math.abs(angleDelta(heading, nextHeading));
+          const turningRoom = Math.max(0, this.hullRadius * this.scale + 16 - this.clearance[neighbor]);
+          const score = scores[state] + distance(point, nextPoint) * (1 + turningRoom * .09) + turnCost * 2;
+          if (closed[nextState] || score >= scores[nextState]
+              || !this.canConnect(point, heading, nextPoint, nextHeading)) continue;
+          scores[nextState] = score;
+          parents[nextState] = state;
+          queue.push({ cell: nextState, priority: score + distance(nextPoint, target) * 2.4 });
         }
       }
       entry = queue.pop();
     }
 
     if (!finish && (closest === start || closestDistance > snapDistance)) return [];
-    const route: Waypoint[] = [];
+    const route: Point[] = [];
     for (let state = closest; state !== start; state = parents[state]) {
-      route.push({ point: this.pointAt(Math.floor(state / headingCount)), heading: headings[state % headingCount] });
+      route.push(this.pointAt(Math.floor(state / headingCount)));
     }
     route.reverse();
-    if (finish) route.push(finish);
+    if (finish) route.push(target);
     return route;
   }
 }
