@@ -186,7 +186,7 @@ async function firstTrip(page) {
       { key: saveKey, i }, { timeout: 5000 });
     const cast = await status();
     const planned = cast.waitSeconds + .75;
-    assert(i === 1 ? planned >= 2 && planned <= 3 : planned >= 6 && planned <= 10);
+    assert(i === 1 ? planned >= 2 && planned <= 3 : planned >= 8 && planned <= 10);
     assert.equal(cast.hookSeconds, i === 1 ? 3.5 : i === 2 ? 2.8 : 2.2);
     assert.equal((await readSave(page)).items[0]?.count ?? 0, 7 - i);
     await phase('bite');
