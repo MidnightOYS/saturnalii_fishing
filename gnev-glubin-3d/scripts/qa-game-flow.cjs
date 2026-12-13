@@ -10,7 +10,9 @@ const clouds = page => page.locator('#scene-transition');
 const readSave = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), saveKey);
 const mapReady = page => page.waitForFunction(() =>
   !document.querySelector('main').inert && document.querySelector('#scene-transition').hidden
-  && document.activeElement?.id === 'map', undefined, { timeout });
+  // Intro completion focuses the map. The next frame synchronizes its HUD.
+  && document.activeElement?.id === 'map' && !document.querySelector('#harbor-menu').hidden,
+  undefined, { timeout });
 
 async function holdHarborRequest(page) {
   let release;
@@ -62,7 +64,7 @@ async function checkPlayerMap(page) {
   await page.locator('#map').press('KeyO');
   assert.equal(await page.locator('#settings').isVisible(), false);
   assert.equal(await page.locator('#vegetation-editor').isVisible(), false);
-  assert(await page.locator('#harbor-menu').isVisible());
+  await page.locator('#harbor-menu').waitFor({ state: 'visible', timeout });
 }
 
 async function freshGame(page) {

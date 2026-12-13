@@ -30,7 +30,8 @@ async function continueGame(page) {
   await page.waitForFunction(() => {
     const map = document.querySelector('main');
     const transition = document.querySelector('#scene-transition');
-    return !!map && !map.inert && (!transition || transition.hidden);
+    const pause = document.querySelector('#harbor-menu');
+    return !!map && !map.inert && (!transition || transition.hidden) && !!pause && !pause.hidden;
   }, null, { timeout: 60_000 });
 }
 
