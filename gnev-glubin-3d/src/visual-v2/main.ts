@@ -42,6 +42,7 @@ import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
 import { mountIthacaShop } from './ithaca-shop/host';
 import { mountIntro } from './intro';
+import { mountGameMusic } from './game-music';
 import { createIntroLogo } from './intro-logo';
 
 const WIDTH = 2048;
@@ -204,6 +205,7 @@ const viewport = element<HTMLDivElement>('map');
 const mapUi = viewport.closest('main')!;
 const menuButton = element<HTMLButtonElement>('harbor-menu');
 const mixer = { sound: 70, music: 50 };
+const gameMusic = mountGameMusic(element<HTMLAudioElement>('game-music'));
 let syncMixer = () => {};
 let menuVisible = true;
 let launching = false;
@@ -354,6 +356,8 @@ async function start() {
   renderer.autoClear = false;
   renderer.outputColorSpace = SRGBColorSpace;
   const mapView = new MapView(WIDTH, HEIGHT);
+  const initialZoom = studioEnabled ? DEFAULT_MAP_ZOOM : MAX_GAMEPLAY_ZOOM;
+  mapView.setZoom(initialZoom);
   const clouds = createCloudPass(renderer, cloudPanel);
   const renderIntroLogo = createIntroLogo(renderer);
   registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
@@ -742,24 +746,23 @@ async function start() {
     if (zoomOutput.value !== `${value}%`) zoomOutput.value = `${value}%`;
   }
   updateZoomControl();
-  zoomInput.addEventListener('input', () => {
+  zoomInput.disabled = !studioEnabled;
+  if (studioEnabled) zoomInput.addEventListener('input', () => {
     zoomGoal = zoomInput.valueAsNumber / 100;
     inputDirection = 0;
     pendingReverse = 0;
     applyGoalImmediately();
   });
 
-  // One-finger tap steers. A two-finger pinch changes zoom without setting a destination.
+  // Map gestures never steer. Zoom controls are available only in the Studio build.
   const touchPointers = new Map<number, Point>();
-  let touchStart: Point | undefined;
-  let touchDidPinch = false;
-  let touchMoved = false;
   const touchDistance = () => {
     const [a, b] = Array.from(touchPointers.values());
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
   };
   viewport.addEventListener('wheel', event => {
     event.preventDefault();
+    if (!studioEnabled) return;
     const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     const delta = Math.max(-180, Math.min(180, event.deltaY * multiplier));
     if (delta) queueZoom(Math.exp(-delta * (event.ctrlKey ? .009 : .003)));
@@ -773,77 +776,38 @@ async function start() {
   }, { passive: false });
   viewport.addEventListener('gesturechange', event => {
     event.preventDefault();
-    if (touchPointers.size || touchDidPinch) return;
+    if (!studioEnabled || touchPointers.size) return;
     const { scale } = event as Event & { scale: number };
     if (!Number.isFinite(scale) || scale <= 0) return;
     if (scale !== pinchScale) queueZoom(scale / pinchScale);
     pinchScale = scale;
   }, { passive: false });
 
-  let rejected: Point | undefined;
-  let rejectedAt = 0;
-  function steer(pointOnScreen: Point) {
-    if (boatControlsBlocked()) return;
-    const point = mapView.worldPoint(pointOnScreen);
-    rejected = navigation.steerTo(point) ? undefined : point;
-    rejectedAt = performance.now();
-  }
   viewport.addEventListener('contextmenu', event => event.preventDefault());
-  viewport.addEventListener('pointerdown', event => {
-    if (event.target instanceof Element && event.target.closest('button')) return;
-    if (event.pointerType === 'touch') {
-      const point = screenPoint(event);
-      if (!touchPointers.size) {
-        touchStart = point;
-        touchDidPinch = false;
-        touchMoved = false;
-      } else {
-        touchDidPinch = true;
-      }
-      touchPointers.set(event.pointerId, point);
+  if (studioEnabled) {
+    viewport.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'touch' || (event.target instanceof Element && event.target.closest('button'))) return;
+      touchPointers.set(event.pointerId, screenPoint(event));
       viewport.setPointerCapture(event.pointerId);
-      return;
-    }
-    if (!event.isPrimary || event.button !== 0 || event.shiftKey) return;
-    viewport.focus({ preventScroll: true });
-    if (!boatControlsBlocked()) enableRowingAudio();
-    steer(screenPoint(event));
-  });
-  viewport.addEventListener('pointermove', event => {
-    if (!touchPointers.has(event.pointerId)) return;
-    const point = screenPoint(event);
-    const previous = touchDistance();
-    touchPointers.set(event.pointerId, point);
-    const next = touchDistance();
-    if (previous > 4 && next > 4 && Math.abs(next - previous) > .3) queueZoom(next / previous);
-    if (touchStart && Math.hypot(point.x - touchStart.x, point.y - touchStart.y) > 12) touchMoved = true;
-  });
-  function endTouch(event: PointerEvent, cancelled: boolean) {
-    if (!touchPointers.delete(event.pointerId)) return;
-    if (cancelled) touchDidPinch = true;
-    if (touchPointers.size) return;
-    if (!touchDidPinch && !touchMoved && touchStart && !boatControlsBlocked()) {
-      viewport.focus({ preventScroll: true });
-      enableRowingAudio();
-      steer(screenPoint(event));
-    }
-    touchStart = undefined;
-    touchDidPinch = false;
-    touchMoved = false;
+    });
+    viewport.addEventListener('pointermove', event => {
+      if (!touchPointers.has(event.pointerId)) return;
+      const previous = touchDistance();
+      touchPointers.set(event.pointerId, screenPoint(event));
+      const next = touchDistance();
+      if (previous > 4 && next > 4 && Math.abs(next - previous) > .3) queueZoom(next / previous);
+    });
+    const endTouch = (event: PointerEvent) => touchPointers.delete(event.pointerId);
+    viewport.addEventListener('pointerup', endTouch);
+    viewport.addEventListener('pointercancel', endTouch);
+    viewport.addEventListener('lostpointercapture', endTouch);
   }
-  viewport.addEventListener('pointerup', event => endTouch(event, false));
-  viewport.addEventListener('pointercancel', event => endTouch(event, true));
-  viewport.addEventListener('lostpointercapture', event => endTouch(event, true));
 
   const shopTrigger = element<HTMLButtonElement>('ithaca-shop-trigger');
   const clearSceneInput = () => {
     keys.clear();
-    navigation.stop();
     boat.stop();
     touchPointers.clear();
-    touchStart = undefined;
-    touchDidPinch = false;
-    touchMoved = false;
   };
   let exitingToMenu = false;
   const controls = (): SceneControls => ({ paused: pause.paused, ...mixer });
@@ -860,7 +824,10 @@ async function start() {
     getTime: () => gameTime,
     onPause(paused) {
       keys.clear();
-      if (paused) persistProgress();
+      if (paused) {
+        gameMusic.stop();
+        persistProgress();
+      }
       syncControls();
       if (!paused) {
         if (pendingFit) fit();
@@ -878,6 +845,7 @@ async function start() {
   const menuBridge = { open: pause.open, controls };
   syncMixer = () => {
     if (rowingGain) rowingGain.gain.value = mixer.sound / 100;
+    gameMusic.setVolume(mixer.music);
     pause.setAudio('music', mixer.music);
     pause.setAudio('sound', mixer.sound);
     syncControls();
@@ -946,7 +914,6 @@ async function start() {
     navigation.reset(position);
     boat.reset(boatPose(navigation.position));
     sizeStatus.hidden = true;
-    rejected = undefined;
     mapView.centerOn(navigation.position);
   }
   element('reset-boat').addEventListener('click', () => placeBoat(SPAWN));
@@ -964,7 +931,7 @@ async function start() {
     status.hidden = true;
     if (!settings.hidden) showSettings(false);
     if (!editorPanel.hidden) editorToggle.click();
-    zoomGoal = DEFAULT_MAP_ZOOM;
+    zoomGoal = initialZoom;
     inputDirection = 0;
     pendingReverse = 0;
     placeBoat(SPAWN);
@@ -997,13 +964,14 @@ async function start() {
       if (harborFishing.open && !await harborFishing.leave()) return;
       clearSceneInput();
       persistProgress();
+      gameMusic.stop();
       menuVisible = true;
       syncMapInput();
       menu.show();
     } finally { exitingToMenu = false; }
   }
   element('reset-view').addEventListener('click', () => {
-    zoomGoal = DEFAULT_MAP_ZOOM;
+    zoomGoal = initialZoom;
     inputDirection = 0;
     pendingReverse = 0;
     applyGoalImmediately();
@@ -1025,6 +993,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     lastTime = performance.now();
     if (document.hidden) {
+      gameMusic.stop();
       clearSceneInput();
       persistProgress();
     }
@@ -1047,6 +1016,8 @@ async function start() {
     // Exploring either bay, visiting the shop or opening the deck cannot spend the first day.
     const running = gameStarted && !menuVisible && !intro.active && firstCasts !== 0;
     const blend = dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
+    if (running && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);
+    else gameMusic.stop();
     gameTime = blend;
     harborFishing.updateTime(blend);
     shopHost?.updateTime(blend);
@@ -1087,19 +1058,8 @@ async function start() {
       x: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
       y: held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'),
     };
-    let speedMultiplier = speedInput.valueAsNumber / 100;
-    if (blocked) {
-      if (!wasBoatBlocked) clearSceneInput();
-    } else if (direction.x || direction.y) {
-      navigation.stop();
-    } else {
-      const target = navigation.routeTarget();
-      if (target) {
-        direction.x = target.x - navigation.position.x;
-        direction.y = target.y - navigation.position.y;
-        speedMultiplier = Math.min(speedMultiplier, Math.hypot(direction.x, direction.y) / 42);
-      }
-    }
+    const speedMultiplier = speedInput.valueAsNumber / 100;
+    if (blocked && !wasBoatBlocked) clearSceneInput();
     wasBoatBlocked = blocked;
     direction.y /= PROJECT_Z;
     boat.update(dt, {
@@ -1178,15 +1138,6 @@ async function start() {
       overlayContext!.moveTo(bow.x, bow.y);
       for (const point of sides) overlayContext!.lineTo(point.x, point.y);
       overlayContext!.closePath();
-      overlayContext!.stroke();
-    }
-    const destination = navigation.destination;
-    const marker = destination ?? (now - rejectedAt < 480 ? rejected : undefined);
-    if (marker) {
-      overlayContext!.strokeStyle = destination ? '#f6d08c' : '#ff9d95';
-      overlayContext!.lineWidth = 2.5;
-      overlayContext!.beginPath();
-      overlayContext!.arc(marker.x, marker.y, 9, 0, Math.PI * 2);
       overlayContext!.stroke();
     }
     requestAnimationFrame(frame);

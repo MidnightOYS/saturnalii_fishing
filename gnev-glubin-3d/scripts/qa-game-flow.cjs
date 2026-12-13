@@ -44,6 +44,14 @@ async function resume(page, checkpoint, overrides = {}) {
   assert.equal(await page.locator('#game-intro').isVisible(), false);
 }
 
+async function musicTime(page) {
+  await page.waitForFunction(() => {
+    const track = document.querySelector('#game-music');
+    return !track.paused && !track.seeking && track.readyState >= 2 && track.currentTime > 0 && !track.error;
+  }, undefined, { timeout: 10000 });
+  return page.locator('#game-music').evaluate(track => track.currentTime);
+}
+
 async function checkPlayerMap(page) {
   const studio = process.env.VITE_STUDIO === '1';
   assert.equal(await page.locator('#studio-dock').isVisible(), studio);
@@ -61,7 +69,10 @@ async function freshGame(page) {
   const releaseHarbor = await holdHarborRequest(page);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const mainMenu = menu(page);
+  const music = page.locator('#game-music');
+  const silent = () => music.evaluate(track => track.paused && track.currentTime === 0);
   await mainMenu.locator('#new-game').waitFor({ timeout });
+  assert(await silent());
   assert.equal(await mainMenu.locator('#continue').isVisible(), false);
   assert.equal(await page.locator('#game-intro').isVisible(), false);
   await page.waitForFunction(() => document.querySelector('iframe[title="Главное меню"]')
@@ -76,11 +87,14 @@ async function freshGame(page) {
   releaseHarbor();
   const skip = page.locator('#intro-skip');
   await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > 0);
+  assert(await silent());
   await skip.press('Enter');
   await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0);
+  assert(await silent());
   await skip.press('Enter');
   await mapReady(page);
   await checkPlayerMap(page);
+  assert(await silent(), 'The first day is still frozen after the intro');
   const startingSave = await readSave(page);
   assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }]);
   assert.equal(startingSave.coins, 0);
@@ -96,6 +110,18 @@ async function freshGame(page) {
   await page.keyboard.press('Escape');
   await page.locator('#pause-menu').waitFor();
   assert.equal(await page.locator('#pause-menu').getByRole('button', { name: 'Новая игра' }).count(), 0);
+  const note = page.locator('#pause-music button');
+  const effects = page.locator('#pause-sound button');
+  await note.hover();
+  await page.locator('#pause-music-volume').press('ArrowLeft');
+  assert.equal(await music.evaluate(track => track.volume), .49);
+  await effects.click();
+  assert(await music.evaluate(track => !track.muted && track.volume === .49));
+  await effects.click();
+  await note.click();
+  assert(await music.evaluate(track => track.muted && track.volume === 0));
+  await note.click();
+  assert(await music.evaluate(track => !track.muted && track.volume === .49));
   await page.locator('#pause-menu').getByRole('button', { name: 'Продолжить' }).click();
   await page.locator('#pause-menu').waitFor({ state: 'hidden' });
   assert.deepEqual((await readSave(page)).items, startingSave.items);
@@ -103,6 +129,7 @@ async function freshGame(page) {
   await pause.click();
   await page.locator('#pause-main').press('Enter');
   await mainMenu.locator('#continue').waitFor({ timeout });
+  assert(await silent());
   await page.evaluate(key => {
     const save = JSON.parse(localStorage.getItem(key));
     save.items.push({ id: 2, kind: 'red-mullet', x: 0, y: 0, turns: 0, count: 1 },
@@ -129,6 +156,9 @@ async function freshGame(page) {
     await settings.click();
   }
   assert.equal((await readSave(page)).activeBait, 'bait-fly');
+  assert((await musicTime(page)) >= 146, 'Restoring the evening should restore the soundtrack position');
+  assert.equal(await music.evaluate(track => track.volume), .49);
+  const beforeShop = await musicTime(page);
   await prompt.waitFor({ timeout });
   await page.locator('#map').press('Space');
   await clouds(page).waitFor({ state: 'visible' });
@@ -137,6 +167,8 @@ async function freshGame(page) {
   await leave.waitFor({ timeout });
   await clouds(page).waitFor({ state: 'hidden' });
   await shop.locator('#shop[style*="--shop-light: url"]').waitFor({ timeout });
+  assert((await musicTime(page)) > beforeShop);
+  console.log('PASS silent game track before the first cast, independent levels, mute, restored clock and shop');
   assert.equal(await shop.getByRole('button', { name: /Мушка ×5, ряд/ }).getAttribute('aria-pressed'), 'true');
   const before = await readSave(page);
   await shop.getByRole('button', { name: 'Барабуля, ряд 1, столбец 1' }).press('Delete');
@@ -170,7 +202,55 @@ async function freshGame(page) {
   await mapReady(page);
   assert.equal((await readSave(page)).coins, shopping.coins);
   assert.deepEqual((await readSave(page)).items, shopping.items);
+  assert((await musicTime(page)) > beforeShop);
   console.log('PASS menu video, immediate clouds on a cold launch, prologue and logo, returning menu, pause controls, bait selection, sale, purchase and boat exit');
+}
+
+async function musicCycle(page) {
+  await resume(page, { x: 1341, y: 758, time: 0, firstCasts: 0 });
+  const music = page.locator('#game-music');
+  const silent = () => music.evaluate(track => track.paused && track.currentTime === 0);
+  assert(await silent(), 'Continue before the first cast must keep the track stopped');
+  await page.locator('#fishing-cast').press('Enter');
+  const stage = page.frameLocator('#acoustic-prototype-dialog iframe').locator('#inlet');
+  await stage.waitFor({ timeout });
+  await clouds(page).waitFor({ state: 'hidden', timeout });
+  assert(await silent(), 'Boarding the fishing boat must not start the track');
+  await stage.press('Space');
+  assert((await musicTime(page)) < 3);
+  assert(await music.evaluate(track => track.loop && Math.abs(track.duration - 300) < .1 && track.volume === .5));
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).checkpoint.time > 0, saveKey);
+  await stage.press('KeyP');
+  await page.locator('#pause-menu').waitFor();
+  assert(await music.evaluate(track => track.paused));
+  const pausedAt = await music.evaluate(track => track.currentTime);
+  assert(Math.abs(pausedAt - (await readSave(page)).checkpoint.time) < .5);
+  await page.locator('#pause-music button').click();
+  assert(await music.evaluate(track => track.muted && track.volume === 0));
+  await page.locator('#pause-resume').press('Enter');
+  await page.waitForFunction(time => document.querySelector('#game-music').currentTime > time + .3, pausedAt);
+  await stage.press('KeyP');
+  await page.locator('#pause-music button').click();
+  assert(await music.evaluate(track => !track.muted && track.volume === .5));
+  await page.locator('#pause-main').press('Enter');
+  await menu(page).locator('#continue').waitFor({ timeout });
+  assert(await music.evaluate(track => track.paused));
+
+  // Restore just before dawn to exercise the real five-minute wrap on both clocks.
+  await page.evaluate(key => {
+    const save = JSON.parse(localStorage.getItem(key));
+    save.checkpoint.time = 296;
+    localStorage.setItem(key, JSON.stringify(save));
+  }, saveKey);
+  await menu(page).locator('#continue').press('Enter');
+  await mapReady(page);
+  assert((await musicTime(page)) >= 296);
+  await page.waitForFunction(() => {
+    const track = document.querySelector('#game-music');
+    return track.currentTime > 0 && track.currentTime < 5 && !track.seeking && !track.paused
+      && document.querySelector('#day-cycle-phase').textContent === 'День';
+  }, undefined, { timeout: 10000 });
+  console.log('PASS first cast starts music with the clock, pause, muted progress, menu, restore and dawn loop');
 }
 
 async function checkFishingHud(dialog) {
@@ -492,6 +572,7 @@ async function fishing(page, location, checkpoint) {
   await checkPlayerMap(page);
   assert.equal(await page.locator('#fishing-cast span').innerText(), 'НАЧАТЬ РЫБАЛКУ');
   if (process.env.GG_QA_SHOTS) await page.screenshot({path: process.env.GG_QA_SHOTS + '/spot-' + location + '.png'});
+  const beforeFishing = await musicTime(page);
   if (location === 'trident') await page.locator('#fishing-cast').click();
   else await page.locator('#map').press('Space');
   const dialog = page.locator('#acoustic-prototype-dialog');
@@ -503,6 +584,7 @@ async function fishing(page, location, checkpoint) {
   await stage.waitFor({ timeout });
   assert.equal(await scene.locator('#sea-plates').evaluate(el => el.classList.contains('wreck-bay')), location === 'shipwreck');
   assert.equal(await scene.locator('#bay-switch').isVisible(), false);
+  assert((await musicTime(page)) > beforeFishing);
   await checkFishingHud(dialog);
   if (location === 'shipwreck') {
     assert.equal(await stage.getAttribute('data-sky'), 'night');
@@ -518,6 +600,7 @@ async function fishing(page, location, checkpoint) {
     assert.equal(after.moonSecured, false);
     assert.deepEqual(after.items.map(({ kind, count }) => ({ kind, count })), [{ kind: 'bait-worm', count: 1 }]);
     assert(after.checkpoint.time < 8);
+    assert((await musicTime(page)) < 8, 'The track must follow the reset clock');
     assert(Math.abs(after.checkpoint.x - checkpoint.x) > 400);
     assert.match(await page.locator('#status').innerText(), /бесплатной наживкой/);
     console.log('PASS shipwreck routing, night persists in fishing, natural monster death, and one-bait restart');
@@ -564,6 +647,7 @@ async function run() {
     ];
     const cases = process.env.GG_QA_NIGHT ? nightCases : process.env.GG_QA_GIFT ? [giftCase] : process.env.GG_QA_FIRST_TRIP ? [firstTripCase] : [
       [{ viewport: { width: 1440, height: 900 } }, freshGame],
+      [{ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' }, musicCycle],
       [{ viewport: process.env.GG_QA_DESKTOP ? { width: 1440, height: 900 } : { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: !process.env.GG_QA_DESKTOP },
         page => fishing(page, 'trident', { x: 1341, y: 758, time: 140 })],
       [{ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' },

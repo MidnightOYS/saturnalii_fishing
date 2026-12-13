@@ -52,18 +52,52 @@ async function wheel(p,n,delta) {
   await p.waitForTimeout(100);
 }
 async function run(){
- const browser=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH,args:process.env.GG_QA_GPU==='metal'?['--use-angle=metal']:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ const browser=await chromium.launch({executablePath:process.env.PW_CHROMIUM_PATH,args:['--enable-unsafe-swiftshader','--use-angle='+(process.env.GG_QA_ANGLE || (process.env.GG_QA_GPU==='metal'?'metal':'swiftshader'))]});
  try{
-  const p=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+  const p=await browser.newPage({viewport:{width:1440,height:900},hasTouch:true,reducedMotion:'reduce'});
   const monitor=await watch(p), zoom=p.locator('#map-zoom');
-  assert.equal(await zoom.inputValue(),'118');
+  const studio = process.env.VITE_STUDIO === '1';
+  const initial = studio ? '118' : '213';
+  assert.equal(await zoom.inputValue(), initial);
   within((await sample(p)).bounds);
-  await wheel(p,10,-450);assert.equal(await zoom.inputValue(),'213');
-  await set(p,'map-zoom',285);assert.equal(await zoom.inputValue(),'285');
-  await wheel(p,8,-400);assert.equal(await zoom.inputValue(),'285');
-  await wheel(p,1,80);const zoomedOut=+await zoom.inputValue(); assert(zoomedOut<285&&zoomedOut>=213);
-  await wheel(p,12,-220);assert.equal(+await zoom.inputValue(),zoomedOut); // settings override remains above cap until naturally zoomed out
-  await wheel(p,5,220);await wheel(p,10,-220);assert.equal(await zoom.inputValue(),'213');
+  if (studio) {
+    await wheel(p,10,-450);assert.equal(await zoom.inputValue(),'213');
+    await set(p,'map-zoom',285);assert.equal(await zoom.inputValue(),'285');
+    await wheel(p,8,-400);assert.equal(await zoom.inputValue(),'285');
+    await wheel(p,1,80);const zoomedOut=+await zoom.inputValue(); assert(zoomedOut<285&&zoomedOut>=213);
+    await wheel(p,12,-220);assert.equal(+await zoom.inputValue(),zoomedOut);
+    await wheel(p,5,220);await wheel(p,10,-220);assert.equal(await zoom.inputValue(),'213');
+  } else {
+    assert(await zoom.isDisabled());
+    for (const [width,height] of [[1919,946], [1920,1080], [1440,900]]) {
+      await p.setViewportSize({width,height});
+      const scale = 2.13 * Math.max(width/2048, height/1152);
+      await p.waitForFunction(([w,h]) => {
+        const bounds = window.__qaViewport.bounds;
+        return Math.abs(bounds.w-w)<.02 && Math.abs(bounds.h-h)<.02;
+      }, [width/scale, height/scale]);
+      const before = (await sample(p)).bounds;
+      if (process.env.GG_QA_SHOTS) await p.screenshot({path:process.env.GG_QA_SHOTS+'/fixed-map-'+width+'.png'});
+      await wheel(p,3,420);
+      await p.mouse.click(width * .58, height * .59);
+      await p.mouse.move(width * .62, height * .62);
+      await p.mouse.down();
+      await p.mouse.move(width * .7, height * .58, {steps:5});
+      await p.mouse.up();
+      await p.touchscreen.tap(Math.round(width * .57), Math.round(height * .61));
+      await p.locator('#map').evaluate(el=>{
+        el.dispatchEvent(new Event('gesturestart', {cancelable:true}));
+        el.dispatchEvent(Object.assign(new Event('gesturechange', {cancelable:true}), {scale:.5}));
+      });
+      const frame = (await sample(p)).frame;
+      await p.waitForFunction(last=>window.__qaViewport.frame >= last+14,frame);
+      assert.deepEqual((await sample(p)).bounds,before);
+      await wheel(p,3,-420);
+      assert.deepEqual((await sample(p)).bounds,before);
+      assert.equal(await zoom.inputValue(), initial);
+      console.log('PASS',width,height,'fixed 213%, click, drag, tap and zoom gestures do not move the boat or camera');
+    }
+  }
   await set(p,'debug',true);await p.waitForFunction(()=>window.__qaViewport.hull.length>=4);
   const a=await sample(p);
   assert.notEqual(a.bounds.w,0);
@@ -86,9 +120,10 @@ async function run(){
   assert(Math.hypot(aMid[0]-bMid[0],aMid[1]-bMid[1])>5,'boat should move via real control');
   within(m.bounds);
   assert(Math.abs(bMid[0]-(m.bounds.left+m.bounds.w/2))<24&&Math.abs(bMid[1]-(m.bounds.top+m.bounds.h/2))<24,'boat stays centered away from clipping edge');
-  await p.locator('#reset-view').evaluate(el=>el.click());assert.equal(await zoom.inputValue(),'118');
+  await p.locator('#reset-view').evaluate(el=>el.click());assert.equal(await zoom.inputValue(),initial);
   assert.deepEqual(monitor.sprites,[]);assert.deepEqual(monitor.err,[]);
-  console.log('PASS 118 defaults/reset, wheel 213, settings override, no pan, real moving center and map boundaries, no atlas requests/WebGL errors');
+  console.log('PASS reset, no pan, keyboard movement, camera follows the boat, map boundaries, no JS/WebGL errors');
+  if (!studio) return;
 
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,reducedMotion:'reduce'});
   const mob=await watch(mobile), cdp=await mobile.context().newCDPSession(mobile);

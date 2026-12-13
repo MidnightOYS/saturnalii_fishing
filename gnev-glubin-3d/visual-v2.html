@@ -17,7 +17,7 @@
       <canvas id="scene" aria-label="Гавань с лодкой Одиссея"></canvas>
       <div id="vignette" aria-hidden="true"></div>
       <canvas id="overlay" aria-hidden="true"></canvas>
-      <p id="map-controls-help" class="sr-only">Управление лодкой: WASD или стрелки. Нажмите или коснитесь карты, чтобы проложить маршрут. Пробел у причала открывает лавку, у рыбного места начинает рыбалку. Esc или P открывает меню.</p>
+      <p id="map-controls-help" class="sr-only">Управляйте лодкой клавишами WASD или стрелками. Пробел у причала открывает лавку, у рыбного места начинает рыбалку. Esc или P открывает меню.</p>
       <div id="harbor-prompts">
         <button id="ithaca-shop-trigger" class="space-guide" type="button" aria-label="Лавка у причала" aria-keyshortcuts="Space" aria-haspopup="dialog" aria-controls="ithaca-shop-dialog" aria-expanded="false" hidden>
           <span>ЛАВКА</span>
@@ -206,6 +206,7 @@
       </fieldset>
     </form>
   </main>
+  <audio id="game-music" src="/visual-v2/game-music.mp3" preload="none" loop></audio>
   <dialog id="game-intro" aria-label="Вступление «Гнева глубин»">
     <video id="intro-film" class="intro__film" playsinline muted aria-label="Сюжетное вступление"></video>
     <video id="intro-logo" class="intro__logo" playsinline muted aria-hidden="true"></video>

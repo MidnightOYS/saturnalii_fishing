@@ -17,7 +17,7 @@ main, #map { position: fixed; inset: 0; }
   overflow: hidden;
   background: var(--gd-deep-water);
   touch-action: none;
-  cursor: crosshair;
+  cursor: default;
 }
 
 #map:focus { outline: none; }
