@@ -279,10 +279,17 @@ async function leaveByOar(page, dialog, key) {
 
 // Run the seven real casts without accelerating the float, then advance only the map clock.
 async function firstTrip(page) {
+  // A stale Studio choice must not hide spots or force night before a first cast.
+  const key = 'gd.visual-v2.acoustic-fishing.v1';
+  const preset = JSON.stringify({track:'ya-delayu-shag', liveSpots:false, moonAtNight:true});
+  await page.addInitScript(({key,preset}) => {
+    if (window === window.top) localStorage.setItem(key,preset);
+  }, {key,preset});
   await resume(page, { x: 1341, y: 758, time: 0, firstCasts: 0 }, {
     basket: 'wicker', coins: 0, instrument: 'wooden-harp', moonSecured: false, ownsCloak: false,
     items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }],
   });
+  assert.equal(await page.evaluate(key => localStorage.getItem(key),key), preset);
   const durations = await page.evaluate(() => ['day', 'evening', 'night'].map(id =>
     document.getElementById('day-cycle-' + id).valueAsNumber));
   assert.deepEqual(durations, [135, 45, 120]);

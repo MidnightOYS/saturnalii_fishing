@@ -42,6 +42,7 @@ export function mountIthacaShop(
   let finishLeave: ((success: boolean) => void) | undefined;
   let artRequest: AbortController | undefined;
   let loadTimer = 0;
+  let leaveTimer = 0;
   let settleOpen: (() => void) | undefined;
   let sendingTime: PhaseBlend | undefined;
 
@@ -65,6 +66,25 @@ export function mountIthacaShop(
     send({ type: 'open', state: readIthacaSave(), time });
   }
 
+  let evictionTimer = 0;
+  function resetFrame() {
+    clearTimeout(evictionTimer);
+    artRequest?.abort();
+    artRequest = undefined;
+    ready = false;
+    port?.close();
+    port = undefined;
+    frame?.remove();
+    frame = undefined;
+  }
+
+  // Limit inactivity, not time spent actually downloading artwork.
+  function progress() {
+    if (!settleOpen) return;
+    clearTimeout(loadTimer);
+    loadTimer = window.setTimeout(failLoad, 45000);
+  }
+
   function finishOpen() {
     clearTimeout(loadTimer);
     const finish = settleOpen;
@@ -74,22 +94,28 @@ export function mountIthacaShop(
 
   function failLoad() {
     if (!settleOpen) return;
-    artRequest?.abort();
-    artRequest = undefined;
-    ready = false;
-    port?.close();
-    port = undefined;
-    frame?.remove();
-    frame = undefined;
+    resetFrame();
     error.hidden = false;
     finishOpen();
   }
 
-  function loadArt(names: unknown, channel: MessagePort) {
+  function recoverLeave() {
+    if (!finishLeave) return;
+    finishLeave(false);
+    finishLeave = undefined;
+    resetFrame();
+    error.querySelector('p')!.textContent = 'Лавка не ответила. Доступно последнее сохранение.';
+    error.hidden = false;
+    retry.focus();
+  }
+
+  function loadArt(names: unknown, channel: MessagePort, batch: number) {
     // The sandboxed canvas can read only assets supplied over this port.
-    if (artRequest || !Array.isArray(names) || names.length > 64
+    if (!Number.isSafeInteger(batch) || !Array.isArray(names) || names.length > 64
       || names.some(name => typeof name !== 'string' || !/^[a-z0-9-]+\.webp$/.test(name))) return;
+    artRequest?.abort();
     artRequest = new AbortController();
+    progress();
     const { signal } = artRequest;
     const height = pageGraphics().height;
     const variants = new Set(adaptive.map(name => name + '.webp'));
@@ -105,11 +131,28 @@ export function mountIthacaShop(
         try {
           const response = await fetch(url, { signal, redirect: 'error' });
           if (!response.ok) continue;
-          bytes = await response.arrayBuffer();
+          const reader = response.body?.getReader();
+          if (!reader) continue;
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          let lastUpdate = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            if (performance.now() - lastUpdate > 2000) {
+              progress();
+              channel.postMessage({ type: 'progress', batch });
+              lastUpdate = performance.now();
+            }
+          }
+          bytes = await new Blob(chunks).arrayBuffer();
           break;
         } catch { /* Retry a missing variant with the master before reporting failure. */ }
       }
-      if (!signal.aborted) channel.postMessage({ type: 'art', name, bytes }, bytes ? [bytes] : []);
+      if (!signal.aborted) {
+        progress();
+        channel.postMessage({ type: 'art', batch, name, bytes }, bytes ? [bytes] : []);
+      }
     }));
   }
 
@@ -127,15 +170,17 @@ export function mountIthacaShop(
 
   async function showShop() {
     if (transition.active) return;
+    clearTimeout(evictionTimer);
     onEnter();
     await transition.run(async () => {
       if (!dialog.open) dialog.show();
       trigger.setAttribute('aria-expanded', 'true');
+      error.querySelector('p')!.textContent = 'Лавка не загрузилась.';
       error.hidden = true;
       sendingTime = undefined;
       await new Promise<void>(resolve => {
         settleOpen = resolve;
-        loadTimer = window.setTimeout(failLoad, 20000);
+        progress();
         if (ready) enterShop();
         else loadShop();
       });
@@ -157,6 +202,7 @@ export function mountIthacaShop(
         send({ type: 'covered' });
         if (frame) frame.style.visibility = 'hidden';
         dialog.close();
+        evictionTimer = window.setTimeout(() => { if (!dialog.open) resetFrame(); }, 60000);
         trigger.setAttribute('aria-expanded', 'false');
         saveStatus.textContent = '';
       });
@@ -172,9 +218,15 @@ export function mountIthacaShop(
     const channel = new MessageChannel();
     const connection = channel.port1;
     port = connection;
+    connection.onmessageerror = () => {
+      if (connection !== port) return;
+      if (settleOpen) failLoad();
+      else recoverLeave();
+    };
     connection.onmessage = ({ data }) => {
-      if (!dialog.open || connection !== port) return;
-      if (data?.type === 'load-art') { loadArt(data.names, connection); return; }
+      if (connection !== port) return;
+      if (data?.type === 'load-art' && dialog.open) { loadArt(data.names, connection, data.batch); return; }
+      if (!dialog.open) return;
       if (data?.type === 'load-error') { failLoad(); return; }
       if (data?.type === 'loaded' && !ready) {
         ready = true;
@@ -189,7 +241,10 @@ export function mountIthacaShop(
         const result = writeIthacaSave(data.state);
         saveStatus.textContent = result === 'memory' ? 'Прогресс сохранится до закрытия страницы.' : '';
       }
-      if (data?.type === 'closed') void closeShop().then(() => { finishLeave?.(true); finishLeave = undefined; });
+      if (data?.type === 'closed') {
+        clearTimeout(leaveTimer);
+        void closeShop().then(() => { finishLeave?.(true); finishLeave = undefined; });
+      }
     };
     frame.contentWindow?.postMessage({ type: 'gd:ithaca-shop:connect' }, '*', [channel.port2]);
     syncViewport();
@@ -211,7 +266,8 @@ export function mountIthacaShop(
       if (!ready || !port) { await closeShop(); return true; }
       if (closing || finishLeave) return false;
       return new Promise<boolean>(resolve => {
-        finishLeave = resolve;
+        leaveTimer = window.setTimeout(recoverLeave, 4000);
+        finishLeave = result => { clearTimeout(leaveTimer); resolve(result); };
         send({ type: 'leave' });
       });
     },

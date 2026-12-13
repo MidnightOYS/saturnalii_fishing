@@ -63,8 +63,12 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', lab
 }
 
 export function mountAcousticFishingSettings(host: HTMLElement, actions: SettingsActions) {
+  // A Studio preview can force a nocturnal catch before the first cast starts the clock.
+  const studio = import.meta.env.VITE_STUDIO === '1';
   let saved: unknown;
-  try { saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { /* Defaults are available offline. */ }
+  if (studio) {
+    try { saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null'); } catch { /* Defaults are available offline. */ }
+  }
   let state = normalize(saved);
   const controls: Array<() => void> = [];
   const status = make('p', 'ss-help');
@@ -73,6 +77,7 @@ export function mountAcousticFishingSettings(host: HTMLElement, actions: Setting
   function update(patch: Partial<HarborFishingSettings> = {}) {
     state = normalize({ ...state, ...patch });
     for (const sync of controls) sync();
+    if (!studio) return;
     try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* This session still uses the settings. */ }
   }
 
@@ -270,7 +275,7 @@ export function mountAcousticFishingSettings(host: HTMLElement, actions: Setting
   for (const sync of controls) sync();
   syncEquipment();
   showScore();
-  registerSettingsSection('acousticFishing', () => ({
+  if (studio) registerSettingsSection('acousticFishing', () => ({
     ...state,
     charts: Object.fromEntries(FISHING_CHARTS.map(chart =>
       [chart.id, state.charts[chart.id] ?? chartOverrideJson(chart)])),

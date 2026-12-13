@@ -43,6 +43,11 @@ async function check(browser, height, density, connection) {
     await page.locator('#scene-transition').waitFor({state:'hidden',timeout:60000});
     const frame = await shop.locator('#frame').evaluate(im => [im.naturalWidth, im.naturalHeight]);
     assert.deepEqual(frame, [Math.round(height * 16/9), height]);
+    const workshop = () => requests.filter(path => path.endsWith('/workshop-art.webp'));
+    assert.equal(workshop().length, 0, 'Market must open without waiting for workshop art');
+    await shop.locator('#tab-upgrades').press('Enter');
+    await shop.locator('#shop[data-room=upgrades]').waitFor({timeout: 60000});
+    assert.equal(workshop().length, 1);
     assert.equal(requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path)).length, height === 2160 ? 0 : 34);
     assert.equal(requests.filter(path => path.includes('/adaptive/gestures/')).length, 13);
     assert.deepEqual(errors, []);

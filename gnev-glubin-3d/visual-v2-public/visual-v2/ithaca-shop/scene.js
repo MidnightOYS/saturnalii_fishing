@@ -218,43 +218,81 @@ function connectShop() {
   });
 }
 
-async function loadArt(port) {
-  const images=[...document.querySelectorAll("img[data-art]")];
+// Capture the original art once, before the stock and basket views clone nodes.
+const artImages=[...document.querySelectorAll("img[data-art]")];
+const workshopImages=artImages.filter(img=>img.closest("#workshop") || img.id==="work-dust-art");
+let batch=0;
+
+async function loadArt(port,images) {
+  const pending=images.filter(image=>!image.naturalWidth);
+  if (!pending.length) return;
   if (!port) {
-    await Promise.all(images.map(async image=>{
+    await Promise.all(pending.map(async image=>{
       image.src="assets/"+image.dataset.art;
       await image.decode();
     }));
     return;
   }
-  const waiting=new Map(images.map(image=>[image.dataset.art,image]));
-  await new Promise((resolve,reject)=>{
-    let decoded=0;
-    port.onmessage=async ({data})=>{
-      if (data?.type==="viewport") { setShopViewport(data); return; }
-      if (data?.type!=="art") return;
-      const image=waiting.get(data.name);
-      if (!image) return;
-      waiting.delete(data.name);
-      if (!(data.bytes instanceof ArrayBuffer)) {
-        reject(new Error("Ошибка загрузки изображения "+data.name));
-        return;
-      }
-      // The isolated frame must create the image URL itself for readable canvases.
-      image.src=URL.createObjectURL(new Blob([data.bytes],{type:"image/webp"}));
-      try {
-        await image.decode();
-        if (++decoded===images.length) resolve();
-      } catch (error) { reject(error); }
-    };
-    port.postMessage({type:"load-art",names:[...waiting.keys()]});
-  });
+  const id=++batch;
+  const waiting=new Map(pending.map(image=>[image.dataset.art,image]));
+  let timer;
+  let receive;
+  try {
+    await new Promise((resolve,reject)=>{
+      const progress=()=>{
+        clearTimeout(timer);
+        timer=setTimeout(()=>reject(new Error("Нет ответа при загрузке рисунков.")),45000);
+      };
+      receive=async ({data})=>{
+        if (data?.batch!==id) return;
+        if (data.type==="progress") { progress(); return; }
+        if (data.type!=="art") return;
+        const image=waiting.get(data.name);
+        if (!image) return;
+        progress();
+        if (!(data.bytes instanceof ArrayBuffer)) {
+          reject(new Error("Ошибка загрузки изображения "+data.name));
+          return;
+        }
+        try {
+          if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
+          image.src=URL.createObjectURL(new Blob([data.bytes],{type:"image/webp"}));
+          await image.decode();
+          waiting.delete(data.name);
+          if (!waiting.size) resolve();
+        } catch (error) { reject(error); }
+      };
+      port.addEventListener("message",receive);
+      port.start();
+      progress();
+      port.postMessage({type:"load-art",batch:id,names:[...waiting.keys()]});
+    });
+  } finally {
+    clearTimeout(timer);
+    port.removeEventListener("message",receive);
+  }
+}
+
+let preparingWorkshop;
+function prepareWorkshop(port) {
+  if (!preparingWorkshop) {
+    preparingWorkshop=loadArt(port,workshopImages).then(()=>{
+      harbor.workshop=new ShopWorkshop(harbor);
+    }).catch(error=>{
+      preparingWorkshop=undefined;
+      throw error;
+    });
+  }
+  return preparingWorkshop;
 }
 
 async function start() {
   const port=await connectShop();
   try {
-    await Promise.all([document.fonts.ready,loadArt(port)]);
+    if (port) port.onmessage=({data})=>{
+      if (data?.type==="viewport") setShopViewport(data);
+    };
+    await Promise.all([document.fonts.ready,loadArt(port,artImages.filter(img=>!workshopImages.includes(img)))]);
     water=new BayWater(byId("bay-water"));
     water.resize(576,565);
     size();

@@ -481,7 +481,6 @@ class ShopHarbor {
       [367,118,92,28, 65,67,125,8.9,.63],
       [903,132,100,30, 238,369,207,8.2,.73]
     ];
-    this.workshop=new ShopWorkshop(this);
   }
   paintClouds(context,t){
     const period=5390, drift=t*wind[0]%period;
@@ -541,7 +540,7 @@ class ShopHarbor {
   }
   draw(water,dt,light,flow,current,still){
     this.actors.draw(this.seconds,still);
-    if(this.workshop.draw(light,flow,still))return;
+    if(this.workshop?.draw(light,flow,still))return;
     this.lantern.draw(still?0:this.seconds,light);
     // A close view of the same painted water magnifies the facets and
     // whitecaps, while retaining the whole shore for its reflection.

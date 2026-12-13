@@ -910,9 +910,24 @@ function openShop(port, setSceneActive) {
     shop.removeAttribute("data-instant");
   }
 
-  function selectSection(tab) {
+  let sectionRequest=0;
+  async function selectSection(tab) {
     if (!canNavigate()) return;
     sound.play("stone-press",0,.98+Math.random()*.04);
+    const request=++sectionRequest;
+    if (tab.dataset.section==="upgrades" && !harbor.workshop) {
+      closed.hidden=false;
+      closed.textContent="Загружаем мастерскую…";
+      try {
+        await prepareWorkshop(port);
+      } catch {
+        if (request===sectionRequest) closed.textContent="Мастерская не загрузилась. Снова нажми «Улучшения».";
+        return;
+      }
+      if (request!==sectionRequest || !active) return;
+      closed.hidden=true;
+      if (!canNavigate()) return;
+    }
     showSection(tab.dataset.section);
   }
 
@@ -935,6 +950,7 @@ function openShop(port, setSceneActive) {
     if (!canNavigate()) return;
     sound.play("stone-press",0,.98+Math.random()*.04);
     closed.hidden=false;
+    sectionRequest++;
     closed.textContent="Лудоген пока закрыт";
     blockedPassage();
   });
@@ -1105,6 +1121,7 @@ function openShop(port, setSceneActive) {
       setSceneActive(false);
     }
     view.refresh();
+    sectionRequest++;
     active=false;
     sound.stop();
     amphora.reset();
