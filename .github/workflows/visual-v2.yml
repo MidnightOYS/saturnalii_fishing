@@ -27,8 +27,14 @@ jobs:
       - run: git diff --exit-code -- package-lock.json
       - run: npm test
       - run: npm run build
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run test:game
+      # The menu and prologue use H.264. Run the same Chrome build for all scenes.
+      - name: Check the release in Chrome
+        run: |
+          if ! command -v google-chrome >/dev/null; then
+            npx --no-install playwright install --with-deps chrome
+          fi
+          export PW_CHROMIUM_PATH="$(command -v google-chrome)"
+          npm run test:game
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

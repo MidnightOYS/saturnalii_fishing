@@ -20,7 +20,7 @@ const flight = {
   light: [pose(0, 0, .35, 0), pose(0, 0, 1.45, .79), pose(0, 0, 1.95, 0), 170, 1150],
 };
 
-export function createCloudBanks(sources, reducedMotion) {
+export function createCloudBanks(sourcesFor, reducedMotion) {
   const cover = document.createElement('div');
   cover.id = 'scene-transition';
   cover.className = 'cloud-banks';
@@ -42,9 +42,20 @@ export function createCloudBanks(sources, reducedMotion) {
     planes[key] = node;
     cover.append(node);
   }
-  let preparing, ready = false, active = false;
-  function prepare() {
-    if (reducedMotion.matches || preparing) return;
+  let requested = 'day', generation = 0, ready = false, active = false;
+  function prepare(phase = requested) {
+    requested = phase;
+    // Keep every layer of an active crossing on the same sky.
+    if (active) return;
+    if (cover.dataset.sky === phase && ['loading','ready'].includes(cover.dataset.art)) return;
+    const token = ++generation;
+    cover.dataset.sky = phase;
+    ready = false;
+    if (reducedMotion.matches) {
+      cover.dataset.art = 'still';
+      return;
+    }
+    const sources = sourcesFor(phase);
     cover.dataset.art = 'loading';
     const loads = Object.entries({ sun: art, ...planes }).map(([key, img]) => {
       if (!(img instanceof HTMLImageElement)) return;
@@ -56,14 +67,17 @@ export function createCloudBanks(sources, reducedMotion) {
     });
     // Warm up outside the critical path. A cold or failed fetch must never
     // delay the reveal, including when a player enters immediately.
-    preparing = Promise.all(loads).then(() => {
+    Promise.all(loads).then(() => {
+      if (token !== generation) return;
       ready = true;
       cover.dataset.art = 'ready';
       if (!active && !instant()) {
         cover.classList.add('warming');
         requestAnimationFrame(() => requestAnimationFrame(() => cover.classList.remove('warming')));
       }
-    }, () => { cover.dataset.art = 'unavailable'; });
+    }, () => {
+      if (token === generation) cover.dataset.art = 'unavailable';
+    });
   }
 
   const animations = [];
@@ -146,8 +160,8 @@ export function createCloudBanks(sources, reducedMotion) {
     get active() { return active; },
     async run(swap, { initialCover = 0, reveal = true } = {}) {
       if (active) return;
-      active = true;
       prepare();
+      active = true;
       // Never block a switch on a network request. A late texture set is
       // eligible for the next run only, even when it finishes mid-transition.
       const illustrated = ready && !reducedMotion.matches;
@@ -164,6 +178,7 @@ export function createCloudBanks(sources, reducedMotion) {
         stop();
         cover.hidden = true;
         active = false;
+        if (requested !== cover.dataset.sky) prepare();
       }
     },
   };

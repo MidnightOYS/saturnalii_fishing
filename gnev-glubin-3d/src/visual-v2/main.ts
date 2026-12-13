@@ -1047,6 +1047,7 @@ async function start(initialTime: number) {
     const blend = waiting ? gameTime : dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
     if (running && !waiting && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);
     else gameMusic.stop();
+    if (blend.from !== gameTime.from) transition.prepare(blend.from);
     gameTime = blend;
     harborFishing.updateTime(blend);
     shopHost?.updateTime(blend);
@@ -1217,6 +1218,7 @@ async function launch(newGame: boolean) {
   }
   launching = true;
   const startTime = newGame ? 0 : readHarborCheckpoint()?.time ?? 0;
+  transition.prepare(dayCycle.phaseAt(startTime).from);
   gameReady ??= start(startTime).then(game => {
     settingsFile.ready();
     return game;
@@ -1255,7 +1257,7 @@ async function launch(newGame: boolean) {
 const menu = mountGameMenu({
   newGame: () => { void launch(true); },
   continueGame: () => { void launch(false); },
-  onReady: transition.prepare,
+  onReady: () => transition.prepare(dayCycle.phaseAt(readHarborCheckpoint()?.time ?? 0).from),
   onAudio(channel: AudioChannel, level) {
     if (mixer[channel] === level) return;
     mixer[channel] = level;
