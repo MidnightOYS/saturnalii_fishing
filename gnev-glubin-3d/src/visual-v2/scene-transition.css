@@ -1,14 +1,102 @@
-#scene-transition {
+.cloud-banks {
+  --bank-haze: url('./clouds/sunrise/haze.webp');
+  --bank-disc: url('./clouds/sunrise/disc.webp');
+  --bank-bloom: url('./clouds/sunrise/bloom.webp');
   position: fixed;
-  z-index: 1000;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 1000;
+  overflow: hidden;
+  contain: strict;
   touch-action: none;
+  pointer-events: auto;
 }
-
-#scene-transition[hidden] { display: none; }
-
-#scene-transition.scene-transition--fallback {
-  background: linear-gradient(90deg, var(--gd-deep-water), color-mix(in srgb, var(--gd-deep-water), var(--gd-focus-outer) 29%), var(--gd-deep-water));
+.cloud-banks[hidden], .cloud-banks [hidden] { display: none; }
+.cloud-banks > * { position: absolute; pointer-events: none; user-select: none; }
+/* Prime compositing with a tiny sample before the first crossing. Never
+   allocate a second screen-sized surface or intercept input for the sample. */
+.cloud-banks[hidden].warming {
+  display: block;
+  pointer-events: none;
+  inset: auto 0 0 auto;
+  width: 32px;
+  height: 18px;
+  opacity: .004;
+}
+.cloud-banks[hidden].warming > *, .cloud-banks[hidden].warming .sunrise {
+  will-change: transform, opacity;
+  opacity: .97;
+  transform: translateZ(0) scale(1.02);
+}
+.cloud-banks[hidden].warming .sunrise::after { content: none; }
+.cloud-banks .horizon {
+  inset: 0;
+  overflow: hidden;
+  background: #ffe3bb var(--bank-haze) center / 100% 100% no-repeat;
+}
+.cloud-banks .sunrise { position: absolute; inset: 0; }
+.cloud-banks .sunrise img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* The painted sun is at (836,462.5) on the 1672×941 sky. Follow object-fit:
+   cover and restore a smooth, luminous edge in physical screen pixels. */
+.cloud-banks .sunrise::after, .cloud-banks[data-mode="light"] .horizon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(50% - max(.85vh, .478vw));
+  width: max(10vh, 5.628vw);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: var(--bank-disc) center / contain no-repeat;
+}
+.cloud-banks .wisp {
+  width: 27%;
+  top: 7%;
+  right: -2%;
+  opacity: .53;
+  transform-origin: 0 75%;
+}
+.cloud-banks .west {
+  width: 69%;
+  left: -4%;
+  bottom: -7%;
+  transform-origin: 0 100%;
+}
+.cloud-banks .east {
+  width: 65%;
+  right: -4%;
+  bottom: -6%;
+  transform-origin: 100% 100%;
+}
+.cloud-banks .crest {
+  width: 114%;
+  left: -7%;
+  bottom: -86%;
+  transform-origin: 48% 100%;
+}
+.cloud-banks .light {
+  left: 21%;
+  top: 9%;
+  width: 58%;
+  height: 80%;
+  background: var(--bank-bloom) center / 100% 100% no-repeat;
+  opacity: .26;
+}
+@media (min-aspect-ratio: 2/1) {
+  .cloud-banks .west { bottom: calc(81% - 46vw); }
+  .cloud-banks .east { bottom: calc(67% - 40vw); }
+  .cloud-banks .crest { bottom: -49vw; }
+  .cloud-banks .wisp { top: 1%; }
+}
+@media (max-aspect-ratio: 4/3) {
+  .cloud-banks .west { width: 90vh; left: calc(7vw - 19vh); }
+  .cloud-banks .east { width: 94vh; right: calc(7vw - 19vh); }
+  .cloud-banks .crest { width: 203vh; left: calc(20vw - 54vh); }
+  .cloud-banks .wisp { top: 26%; width: 40%; }
+}
+@media (max-aspect-ratio: 4/5) {
+  .cloud-banks .west { bottom: -11%; left: calc(6vw - 23vh); }
+  .cloud-banks .east { bottom: -12%; right: calc(4vw - 22vh); }
+  .cloud-banks .wisp { width: 60%; right: -10%; }
+}
+@media (max-aspect-ratio: 4/3), (min-aspect-ratio: 2/1) {
+  .cloud-banks[hidden].warming > img { width: 100%; inset: 0; }
 }

@@ -1191,7 +1191,7 @@ initStudioSettings(settings);
 const settingsFile = mountSettingsFile(settings);
 const cloudPanel = mountCloudSettings(element('cloud-settings'));
 const cloudTint = new Vector3(1, 1, 1);
-const transition = createSceneTransition(cloudPanel, reducedMotion, cloudTint);
+const transition = createSceneTransition(reducedMotion, ASSET_ROOT);
 function reportStartupError(error: unknown) {
   const hadIntro = intro.active;
   intro.failed();
