@@ -1,0 +1,137 @@
+/* One camera looking across two adjacent, equal-width rooms. The navigation
+   and the test controls stay in viewport coordinates outside the track. */
+.lintel { z-index: 6; }
+.lintel [role="tablist"] { display: contents; }
+#shop { --travel: .44s; --pan-ease: cubic-bezier(.44,0,.2,1); }
+#panorama, #market-room, #workshop { position: absolute; inset: 0; isolation: isolate; }
+/* Keep the tabs clickable between the moving masonry and its foreground. */
+#lintel-front {
+  position: absolute; inset: 0 0 auto; height: calc(336 / 2160 * 100%);
+  z-index: 7; pointer-events: none;
+}
+#lintel-front img {
+  position: absolute; left: calc(2840 / 3840 * 100%); top: 0;
+  width: 50%; height: 100%;
+}
+#market-return { left: 3210px; top: 1570px; width: 630px; height: 590px; }
+/* The merchant's cast shadow softens before the end of its canvas. */
+#market-room #paving { mask-image: linear-gradient(90deg,black 95%,transparent); }
+#panorama, #lintel-front {
+  transform: translate3d(0,0,0);
+  transition: transform var(--travel) var(--pan-ease);
+}
+#shop[data-instant] :is(#panorama,#lintel-front) { transition: none; }
+#shop[data-room="upgrades"] :is(#panorama,#lintel-front) { transform: translate3d(-100%,0,0); }
+#room-joint { position: absolute; left: calc(100% - 2px); width: 4px; height: 100%; pointer-events: none; }
+#market-room { overflow: hidden; }
+/* Keep the workshop coordinates fixed. Only the unfinished passage projects
+   past its right edge, behind the column and the last part of the paving. */
+#workshop { clip-path: inset(0 -10% 0 0); }
+#dock-return { top: 0; left: calc(100% - 8 / 3840 * 100%); width: 10%; height: 100%; }
+#panorama:not([inert]) > [inert] { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { #shop { --travel: 0s; } }
+
+#workshop {
+  left: 100%; right: auto; width: 100%;
+  --basket-center: 79.89583%;
+  --basket-size: min(11.9cqw,22.4cqh);
+  --basket-bottom: 6.7%;
+  /* The landing runs from row 1841 to the floor at 1864 in marble-4k. */
+  --sill-center: calc((2160 - 1852) / 2160 * 100%);
+}
+#workshop > *, #dock-view > * { position: absolute; pointer-events: none; }
+.work-tone { filter: var(--cut-light,none); }
+#dock-view {
+  isolation: isolate;
+  /* More sky above the same 1280px waterline. The 4K sill and the boat
+     still occupy their original positions as the crown follows the map. */
+  left: 29.166667%; top: calc(520 / 2160 * 100%); width: 41.666667%; height: calc(1470 / 2160 * 100%); overflow: hidden;
+}
+#dock-sky { inset: 0 auto auto 0; width: 100%; height: calc(770 / 1470 * 100%); }
+#dock-clouds { left: 0; top: calc(64 / 1470 * 100%); width: 100%; height: calc(650 / 1470 * 100%); }
+#dock-ridge { left: 0; top: calc(470 / 1470 * 100%); width: 100%; height: calc(352 / 1470 * 100%); }
+#dock-water, #dock-view .bay-water-fallback { left: 0; top: calc(760 / 1470 * 100%); width: 100%; height: calc(710 / 1470 * 100%); }
+#dock-boat {
+  /* Leave water between the rocking hull and the top of the price plate. */
+  left: 50%; width: min(34.85cqw,63cqh); bottom: calc(var(--sill-center) + 4.65%); translate: -50% 0;
+  transform-origin: 50% 92%;
+}
+/* Only the painted hull and wicker receive the shop highlight. Keep the
+   water, plaques and notes outside that filter and the hit areas off the sky. */
+.dock-item { appearance: none; background: none; padding: 0; border: 0; }
+.dock-item img { display: block; width: 100%; filter: var(--item-light); transition: filter .15s; }
+.dock-item:enabled::after { content: ""; position: absolute; inset: 0; pointer-events: auto; cursor: var(--click-cursor); }
+.dock-item .shop-note { display: none; bottom: calc(100% + .35em); }
+.dock-item:enabled:is(:hover,:focus-visible):not(:has(.low-funds)) .shop-note { display: block; }
+.dock-item .low-funds { width: max-content; }
+#dock-boat .low-funds { margin-top: 5.6%; } /* Centre on the wood below the raised ends. */
+#dock-boat .shop-note { bottom: calc(60% + .75em); }
+#dock-boat img {
+  --item-light: var(--cut-light,none);
+  mask-image: linear-gradient(black 90%,#000a 94%,transparent 97%);
+}
+#dock-boat::after {
+  clip-path: polygon(.5% 1%,4% 9%,6% 25%,9% 33%,16% 40%,26% 45%,47% 48%,50% 47%,50% 40%,54% 40%,
+                     54% 47%,74% 46%,95% 40%,96% 31%,100% 31%,96% 70%,97% 80%,94% 95%,12% 95%,6% 74%,2% 36%);
+}
+#dock-ripples { position: absolute; width: 100%; left: 0; bottom: -.1%; }
+#workshop-frame { inset: 0; width: 100%; height: 100%; }
+/* Measured from the painted curtain, springer, frieze and incision.
+   Keep the four distances equal even on screens taller than 16:9. */
+#dock-map {
+  --gap: min(40px,3cqw,5cqh);
+  left: calc(60 / 3840 * 100% + var(--gap));
+  top: calc(410 / 2160 * 100% + var(--gap));
+  width: calc(950 / 3840 * 100% - 2 * var(--gap));
+  height: calc(1249 / 2160 * 100% - 2 * var(--gap));
+  filter: saturate(.86) brightness(.93) var(--cut-light,brightness(1));
+}
+/* The upper edge of the actual rack lies 10% down the cutout. */
+#dock-tools, .rack-light {
+  left: var(--basket-center); top: calc(1234 / 2160 * 100% - 20px);
+  width: min(9.85cqw,18cqh); translate: -50% -10%;
+}
+#dock-craftsman, .craftsman-light {
+  left: 90.7%; bottom: 3.4%; height: min(49.5cqh,30cqw); aspect-ratio: 9/16;
+}
+#dock-craftsman { transform: scaleX(-1); }
+.craftsman-light { translate: -50% 0; z-index: 3; }
+.shutWicker-light { inset: 0; width: 100%; height: 100%; }
+.shutLeather-light {
+  left: var(--basket-center); translate: -50% 0;
+  width: calc(1.14 * var(--basket-size)); bottom: calc(var(--basket-bottom) - .075 * var(--basket-size));
+}
+#dock-basket, #dock-leather {
+  left: var(--basket-center); bottom: var(--basket-bottom); width: var(--basket-size); translate: -50% 0;
+  --item-light: var(--inventory-light,brightness(1)) brightness(var(--creel-light,1));
+}
+/* Align the painted bases at 97% (wicker) and 91% (closed leather). */
+#dock-leather {
+  width: calc(1.14 * var(--basket-size)); bottom: calc(var(--basket-bottom) - .075 * var(--basket-size));
+  filter: var(--item-light);
+}
+#work-dust {
+  left: var(--basket-center); bottom: calc(var(--basket-bottom) - .42 * var(--basket-size));
+  width: calc(2.3 * var(--basket-size)); translate: -50% 0; z-index: 4;
+}
+#dock-basket::after {
+  clip-path: polygon(4% 32%,16% 16%,91% 16%,96% 20%,95% 88%,84% 97%,6% 97%);
+}
+#workshop .price {
+  pointer-events: auto; cursor: var(--click-cursor);
+  width: min(5.8cqw,10.45cqh); translate: -50% 7.7%;
+  color: #351709; filter: brightness(var(--price-light,1));
+}
+#workshop .price.expensive > span { color: var(--gd-price-unavailable); }
+#dock-boat-cost { left: 50%; bottom: var(--sill-center); }
+#dock-boat-cost img:not(.price-side) { position: relative; top: 4%; width: 1.06em; }
+#workshop:has(#dock-basket:disabled) #dock-basket-cost { pointer-events: none; }
+/* The plaque's visible baseline sits halfway across the lid (row 314 of 1254). */
+#dock-basket-cost {
+  left: var(--basket-center);
+  bottom: calc(var(--basket-bottom) + var(--basket-size) * 940 / 1254);
+}
+#dock-basket-cost canvas { position: relative; top: 4%; width: 1.57em; }
+
+#section-status { left: 50%; top: 16%; bottom: auto; z-index: 8; }
+@media (prefers-reduced-motion: reduce) { .dock-item img { transition: none; } }

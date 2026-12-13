@@ -264,6 +264,8 @@ const argosCloak = {kind:"argos-cloak", name:"Плащ Аргоса", price:18, 
 // Manual sale only. Bait left on the floor is still returned on departure.
 const baitResale = Object.freeze({"bait-worm":1, "bait-fly":2, "bait-lure":5});
 
+const basketTrade = Object.freeze({kind:"common-stingray", price:2});
+
 class IthacaShopRun extends withIthacaBasket(BasketRun) {
   constructor() {
     super();
@@ -275,6 +277,20 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
   }
 
   get held() { return this.offer || super.held; }
+
+  get basketPayment() {
+    return this.items.filter(item => item.kind===basketTrade.kind).slice(0,basketTrade.price);
+  }
+
+  upgradeBasket() {
+    if (!this.bag || this.held || this.pending || this.fallen.length || this.basket!=="wicker") return false;
+    const payment=this.basketPayment;
+    if (payment.length!==basketTrade.price) return false;
+    this.items=this.items.filter(item=>!payment.includes(item));
+    this.basket="leather";
+    this.inventoryVersion++;
+    return true;
+  }
 
   baitStack(kind) {
     return this.items.find(item => item.kind === kind && item.count > 0);

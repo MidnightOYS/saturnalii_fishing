@@ -105,6 +105,9 @@ class OilFlame {
     // Integrate the luminous volume. All receivers use this one source,
     // with an exposure shoulder to keep the room from flashing.
     return {
+      // Centroid relative to the wick in the flame's own 420 × 360 canvas.
+      // Outdoor beacons use this directly, indoor receivers use room space.
+      offsetX:2*cx/flux,offsetY:-2*cy/flux,
       x:1654.5+cx/flux*1.68,
       y:396-1.61*cy/flux,
       power:.77+.43*ease((flux-1375)/3550),
@@ -115,7 +118,7 @@ class OilFlame {
 
 // Screen-space relief for the fixed camera. Units are half the painting's
 // pixels. Depth is measured out from the back wall towards the viewer.
-const ShopLighting=(()=>{
+const StoaLight=(()=>{
   const W=1090,H=960,X=830,Y=120;
   const brackets=[
     [1023,1456,328,1074,1402],
@@ -225,25 +228,31 @@ const ShopLighting=(()=>{
   // and gradients come from the full-size master before the sky grade.
   // Bake only four nearby incident directions. Interpolate the irradiance
   // in real time, without resampling the underlying 4K scene.
-  function incident(p,lx,ly){
-    const g=buffer(W,H),frame=g.createImageData(W,H),out=frame.data;
-    const upper=upperShade(lx,ly);
+  function incident(p,lx,ly,workshop=false,width=W){
+    const g=buffer(width,H),frame=g.createImageData(width,H),out=frame.data;
+    const upper=workshop?null:upperShade(lx,ly);
     const luminance=k=>p?(p[k]*.29+p[k+1]*.6+p[k+2]*.11)/255:.4;
     for(let j=1;j<H-1;j++){
       const y=j+Y,dy=ly-y;
-      const shelf=brackets.find(row=>y>=row[2]&&y<=row[2]+79);
-      for(let i=1,k=(j*W+1)*4;i<W-1;i++,k+=4){
+      const shelf=!workshop && brackets.find(row=>y>=row[2]&&y<=row[2]+79);
+      for(let i=1,k=(j*width+1)*4;i<width-1;i++,k+=4){
         const x=i+X,dx=lx-x,dist=dx*dx+dy*dy;
+        if(workshop && (x<1210 || (p && p[k+3]<8)))continue;
         const rad=1/(1+dist/32700);
         const l=luminance(k);
-        const gx=luminance(k+4)-luminance(k-4),gy=luminance(k+4*W)-luminance(k-4*W);
+        const gx=luminance(k+4)-luminance(k-4),gy=luminance(k+4*width)-luminance(k-4*width);
         const slope=ithacaClamp(.52+(gx*dx+gy*dy)/(65+Math.sqrt(dist)) * 1.65);
         const brass=p?p[k]>p[k+2]*1.3 && p[k]>p[k+1]*1.1:l>.35;
         const fixture=x>1599&&x<(y<360?1757:1712)&&y>224&&y<460&&brass;
         const sh=shelf&&x>=shelf[0]&&x<=shelf[1]&&brass&&(y<=shelf[2]+22||
           Math.min(Math.abs(x-shelf[3]),Math.abs(x-shelf[4]))<23);
-        const column=x>1685 && y<972 && (x>1754 || l>.45 || brass);
-        const fall=ease(i/130)*ease(j/100);
+        // In the workshop the illuminated tiles meet the sloped foot
+        // of the pier, not the rectangular bounds of the column texture.
+        const plinth=workshop && y>=908;
+        const column=plinth
+          ? y<971 && x>=1706+Math.max(0,y-957)*2.35
+          : x>1685 && y<972 && (x>1754 || l>.45 || brass);
+        const fall=(workshop?ease((x-1210)/204):ease(i/130))*ease(j/100);
         let energy,green=.52,blue=.194;
         if(fixture){
           // The lower half is on the outside of an opaque bronze bowl.
@@ -267,6 +276,7 @@ const ShopLighting=(()=>{
           const glint=ithacaClamp(.51+.49*Math.sin(groove+.4+.028*(lx-1654)+.007*dy));
           const sheen=grooves*glint**6*.57+slope*slope*.25;
           energy=(.08+1.06*l)*rad*front*facing*(.97+sheen)*ease((1899-x)/45)*ease((972-y)/42);
+          if(plinth)energy+=l*.085*ease((1920-x)/159)*ease((y-908)/12);
           green=.44+.17*l;blue=.09+.11*l;
         }else if(sh){
           const t=y-shelf[2],edge=dx>0?ease((x-shelf[1]+24)/22):0;
@@ -279,16 +289,38 @@ const ShopLighting=(()=>{
           // lose direct light inside the cone screened by the bowl.
           const spread=1.07+(ly-365)/41;
           const cone=ease((y-398)/58)*ease(((y-396)*spread+34-Math.abs(dx))/72);
-          const shade=transmission(x,y,lx,ly,upper)*(1-.78*cone);
+          const shade=(workshop?1:transmission(x,y,lx,ly,upper))*(1-.78*cone);
           const albedo=.34+1.62*l+.28*(slope-.5);
           energy=albedo*(.57*rad*shade+.084*rad)*(1-.38*ease((y-523)/310));
           green=.49+.052*rad;blue=.126+.038*rad;
           if(y>=932)energy=rad*(.37+.96*l+.36*slope);
+          if(workshop){
+            // Much of the cone is screened by the bowl. Light reflected
+            // from the fluted pier still grazes the rack and paving below.
+            const down=ease((y-408)/168), apron=ease((x-1298)/240);
+            const returnLight=down*apron*(.075+.05*slope)*albedo;
+            energy+=returnLight*(1-.57*ease((y-746)/190));
+            if(y>=932){
+              const centre=lx+(y-930)*.29,footprint=(x-centre)/235;
+              const shear=ithacaClamp(.5+(gx*.34-gy)*3.1);
+              const marble=ease((l-.16)/.43)*(.65+.37*shear+.24*slope);
+              energy+=(.21+.055*shear)*marble*ease((y-932)/45)/(1+footprint*footprint);
+            }
+          }
         }
-        energy*=fall;
+        energy*=fall*(workshop && p ? p[k+3]/255 : 1);
         out[k]=255*energy;out[k+1]=255*energy*green;out[k+2]=255*energy*blue;
         out[k+3]=255;
       }
+    }
+    if(workshop){
+      // A central difference needs a one-pixel guard. Extend the last
+      // valid sample so there is no unlit line at the two viewport edges.
+      for(let j=1;j<H-1;j++){
+        const end=(j+1)*width*4;
+        out.copyWithin(end-4,end-8,end-4);
+      }
+      out.copyWithin((H-1)*width*4,(H-2)*width*4,(H-1)*width*4);
     }
     g.putImageData(frame,0,0);
     return g.canvas;
@@ -296,16 +328,16 @@ const ShopLighting=(()=>{
 
   // A receiver keeps its own matte. In particular, the hand, hair and cup
   // are always sampled from the frame actually displayed by TavernActors.
-  const box=node=>{
-    const b=node.getBoundingClientRect(), scene=sceneBounds();
-    const rx=1920/scene.width,ry=1080/scene.height;
-    return {x:(b.x-scene.x)*rx,y:(b.y-scene.y)*ry,w:b.width*rx,h:b.height*ry};
+  const box=(node,room=byId("market-room"))=>{
+    const b=node.getBoundingClientRect(),rx=1920/room.clientWidth,ry=1080/room.clientHeight;
+    const origin=room.getBoundingClientRect();
+    return {x:(b.x-origin.x)*rx,y:(b.y-origin.y)*ry,w:b.width*rx,h:b.height*ry};
   };
   class Receiver{
     constructor(node,kind,w,h){
       this.node=node;
       this.kind=kind;
-      this.actor=node.classList.contains("actor");
+      this.actor=node.classList.contains("actor") || node.id==="dock-odysseus";
       this.base=buffer(w,h);
       this.edge=buffer(w,h);
       this.paint=buffer(w,h);
@@ -350,7 +382,7 @@ const ShopLighting=(()=>{
       this.sampled=true;
     }
     light(source,intensity,sky=false){
-      const b=this.rect,c=this.paint,e=this.edge,art=this.base.canvas;
+      const b=this.rect,c=sky && this.sun ? this.sun : this.paint,e=this.edge,art=this.base.canvas;
       const {width:w,height:h}=art;
       const mx=(source.x-b.x)*w/b.w,my=(source.y-b.y)*h/b.h;
       const dx=mx-w*.5,dy=my-h*.5,d=Math.hypot(dx,dy)||1;
@@ -428,6 +460,12 @@ const ShopLighting=(()=>{
       [[.179,.984],[.218,.988],[.274,.988],[.315,.985],[.361,.972]],
       [[.565,.973],[.637,.977],[.682,.985],[.755,.985],[.789,.982]]
     ],
+    craftsman:[
+      [[.248,.991],[.292,.995],[.362,.995],[.415,.988],[.491,.979]],
+      [[.635,.981],[.686,.992],[.722,.996],[.794,.995],[.834,.992]]
+    ],
+    shutWicker:[[[.058,.955],[.088,.962],[.847,.962],[.881,.954],[.948,.919]]],
+    shutLeather:[[[.064,.898],[.094,.907],[.811,.907],[.876,.902],[.946,.855]]],
     merchant:[
       [[.188,.989],[.214,.993],[.282,.993],[.315,.99]],
       [[.546,.969],[.624,.972],[.69,.979],[.748,.98],[.775,.977]]
@@ -438,8 +476,8 @@ const ShopLighting=(()=>{
   };
   function groundContact(c,rect,kind){
     const {x,y,w,h}=rect;
-    const px=kind==="odysseus"||kind==="merchant" ? h/510 : w/245;
     const trace=footprints[kind];
+    const px=trace.length===2 ? h/510 : w/245;
     c.save();
     c.fillStyle="#030513";c.strokeStyle="#030513";c.lineJoin="round";c.lineCap="round";
     function stroke(points,thickness,blur,alpha,offset){
@@ -500,7 +538,39 @@ const ShopLighting=(()=>{
     c.restore();
   }
 
-  return class ShopLighting{
+  function mixLamp(c,maps,source){
+    const u=ithacaClamp((source.x-1641)/26),v=ithacaClamp((source.y-355)/21);
+    const weights=[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v];
+    c.clearRect(0,0,c.canvas.width,c.canvas.height);
+    c.globalCompositeOperation="lighter";
+    for(let i=0;i<4;i++){
+      c.globalAlpha=weights[i];
+      c.drawImage(maps[i],0,0);
+    }
+    c.translate(-X,-Y);
+  }
+
+  function chainShade(c,source){
+    c.save();
+    c.globalCompositeOperation="destination-out";
+    // Start the chain shadows below the bar. No ghost of the hook
+    // above the bracket, even at the lowest position of the flame.
+    c.beginPath();c.rect(1550,274,200,130);c.clip();
+    c.filter="blur(1.85px)";
+    c.lineWidth=2.2;
+    for(const side of [-1,1]){
+      c.globalAlpha=.28;
+      for(let i=0;i<14;i++){
+        const a=i/14,k=1+a*(.57-.25*a);
+        const x=source.x+(1651+side*47*a+3*a-source.x)*k;
+        const y=279+120*a+(365-source.y)*a*.31;
+        c.beginPath();c.ellipse(x,y,i%2?1.6:3.3,6.1,-.41*side,0,Math.PI*2);c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  class ShopLighting{
     constructor(){
       const surface=plate();
       this.maps=[[1641,355],[1667,355],[1641,376],[1667,376]].map(
@@ -531,16 +601,8 @@ const ShopLighting=(()=>{
     }
     wall(source,t){
       const c=this.reflected;
-      const u=ithacaClamp((source.x-1641)/26),v=ithacaClamp((source.y-355)/21);
-      const weights=[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v];
       c.save();
-      c.clearRect(0,0,W,H);
-      c.globalCompositeOperation="lighter";
-      for(let i=0;i<4;i++){
-        c.globalAlpha=weights[i];
-        c.drawImage(this.maps[i],0,0);
-      }
-      c.translate(-X,-Y);
+      mixLamp(c,this.maps,source);
       c.globalAlpha=1;
       c.globalCompositeOperation="destination-out";
       for(const rec of this.goods){
@@ -551,20 +613,7 @@ const ShopLighting=(()=>{
         c.restore();
       }
       project(c,this.pot.base.canvas,this.pot.rect,source,23,5,.78);
-      // Start the chain shadows below the bar. No ghost of the hook
-      // above the bracket, even at the lowest position of the flame.
-      c.beginPath();c.rect(1550,274,200,130);c.clip();
-      c.filter="blur(1.85px)";
-      c.lineWidth=2.2;
-      for(const side of [-1,1]){
-        c.globalAlpha=.28;
-        for(let i=0;i<14;i++){
-          const a=i/14,k=1+a*(.57-.25*a);
-          const x=source.x+(1651+side*47*a+3*a-source.x)*k;
-          const y=279+120*a+(365-source.y)*a*.31;
-          c.beginPath();c.ellipse(x,y,i%2?1.6:3.3,6.1,-.41*side,0,Math.PI*2);c.stroke();
-        }
-      }
+      chainShade(c,source);
       c.restore();
       c.canvas.style.opacity=Math.min(1,t).toFixed(3);
     }
@@ -605,7 +654,7 @@ const ShopLighting=(()=>{
       const [dusk,night]=light;
       const tick=Math.floor(seconds*60+1e-6);
       const version=[tick,dusk,night,sceneBounds().width,sceneBounds().height,byId("shop").dataset.basket,
-        byId("section-market").hidden,document.querySelectorAll(".offer:not([hidden])").length].join("/");
+        byId("stock").hidden,document.querySelectorAll(".offer:not([hidden])").length].join("/");
       if(this.last===version)return;
       if(!this.goods.length)this.shelves();
       if(this.goods.length)this.last=version;
@@ -628,5 +677,7 @@ const ShopLighting=(()=>{
         else rec.light(source,power);
       }
     }
-  };
+  }
+  return {ShopLighting,buffer,box,Receiver,incident,mixLamp,chainShade,project,groundContact,onFloor};
 })();
+const ShopLighting=StoaLight.ShopLighting;

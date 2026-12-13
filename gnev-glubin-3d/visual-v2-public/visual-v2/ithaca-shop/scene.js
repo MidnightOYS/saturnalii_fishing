@@ -140,35 +140,37 @@ function size(){
   // Hold the foot of the plinth on the rock when previewing on a laptop.
   byId("zeus").style.transform="scaleY("+Math.min(1.13,sx/sy)+")";
   drawShopDetails();
+  harbor.workshop?.masonry();
 }
 
 const blendRGB=(day,dusk,night,d,n)=>"rgb("+day.map((v,i)=>
   Math.round(v*(1-d-n)+dusk[i]*d+night[i]*n)).join(",")+")";
 
-function paintSky(d,n){
-  const g=sky.createLinearGradient(0,0,0,1060);
+function paintSky(d,n,ctx=sky){
+  const {width:w,height:h}=ctx.canvas;
+  const g=ctx.createLinearGradient(0,0,0,h);
   const c=(a,b,f)=>blendRGB(a,b,f,d,n);
   g.addColorStop(0,c([49,120,216],[72,77,132],[9,21,44]));
   g.addColorStop(.42,c([89,161,246],[158,115,148],[19,41,71]));
   g.addColorStop(.77,c([149,204,252],[249,163,111],[47,73,109]));
   g.addColorStop(1,c([209,228,246],[255,210,148],[64,87,116]));
-  sky.fillStyle=g; sky.fillRect(0,0,576,1060);
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
   if(d){
-    const glow=sky.createRadialGradient(36,733,1,36,733,637);
+    const glow=ctx.createRadialGradient(w/16,h*.692,1,w/16,h*.692,h*.601);
     glow.addColorStop(0,"#ffdf9a");glow.addColorStop(1,"#ffb07000");
-    sky.globalAlpha=d*.86;sky.fillStyle=glow;sky.fillRect(0,0,576,1060);
+    ctx.globalAlpha=d*.86;ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
   }
   if(n){
     let s=12177;
     const random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296};
-    for(let i=0;i<230;i++){
-      const x=random()*576,y=random()*839;
-      sky.globalAlpha=n*(.21+random()*.78)*(1-(y/840)**2);
-      sky.fillStyle=i%6?"#e5f4ff":"#ffdfbd";
-      sky.beginPath();sky.arc(x,y,.5+random()**3*1.95,0,2*Math.PI);sky.fill();
+    for(let i=0;i<Math.round(230*w*h/(576*1060));i++){
+      const x=random()*w,y=random()*h*.792;
+      ctx.globalAlpha=n*(.21+random()*.78)*(1-(y/(h*.793))**2);
+      ctx.fillStyle=i%6?"#e5f4ff":"#ffdfbd";
+      ctx.beginPath();ctx.arc(x,y,.5+random()**3*1.95,0,2*Math.PI);ctx.fill();
     }
   }
-  sky.globalAlpha=1;
+  ctx.globalAlpha=1;
 }
 
 function paintClouds(t){
@@ -311,6 +313,7 @@ async function start() {
     await Promise.all([document.fonts.ready,loadArt(port)]);
     water=new BayWater(byId("bay-water"));
     water.resize(576,565);
+    size();
     harbor.start();
     openShop(port,setSceneActive);
     new ResizeObserver(size).observe(byId("shop"));

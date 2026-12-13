@@ -383,7 +383,7 @@ class ShoreWash {
 // backwash and current response, projected along the ledges of this island.
 const ithacaEase=x=>ease(x);
 class RockWash extends ShoreWash {
-  constructor(canvas,rock) {
+  constructor(canvas,rock,profile) {
     super(canvas);
     const xScale=canvas.width/323, yScale=2.92;
     const c=this.ctx;
@@ -396,16 +396,18 @@ class RockWash extends ShoreWash {
     }
     // Trace the foot of the actual slabs in the coast painting. The negative
     // relief of the two planks in the ship profile must not bend this shore.
-    const edge=[[0,1059],[78,1062],[92,1068],[155,1070],[232,1066],[270,1072],
+    const edge=profile?.edge ?? [[0,1059],[78,1062],[92,1068],[155,1070],[232,1066],[270,1072],
       [410,1067],[500,1070],[564,1065],[620,1072],[690,1068],[815,1074],
       [910,1072],[968,1079],[1030,1073],[1100,1076],[1280,1076],[1386,1073]];
+    const span=edge[edge.length-1][0];
+    const {inset,scale,offset}=profile ?? {inset:2/576,scale:576/1386,offset:870-1320-.9};
     this.lip=Float32Array.from(this.surface,(_,i)=>{
-      const x=i*.5,u=Math.max(0,(x*576/323-2)*1386/576);
-      const j=edge.findIndex(([end])=>u<end);
+      const x=i*.5,u=Math.max(0,x/323-inset)*span;
+      const j=edge.findIndex(([end])=>u<=end && end>0);
       const [x0,y0]=edge[j-1],[x1,y1]=edge[j];
-      const y=870+(y0+(y1-y0)*(u-x0)/(x1-x0))*576/1386;
+      const y=offset+(y0+(y1-y0)*(u-x0)/(x1-x0))*scale;
       const ribs=Math.max(0,1-Math.abs(x-79)/13,1-Math.abs(x-129)/15);
-      return (y-1320-.9)*2/yScale+3.72-1.61*ribs;
+      return y*2/yScale+3.72-1.61*ribs;
     });
     // Sample the little flecks of paint from the waterline itself.
     this.spray=document.createElement("canvas");
@@ -413,7 +415,7 @@ class RockWash extends ShoreWash {
     const s=this.spray.getContext("2d");
     for(let i=1;i<edge.length;i++){
       const [x,y]=edge[i-1],[end,last]=edge[i];
-      s.setTransform(1292/1386,2*(y-last)/(end-x),0,2,0,40-2*y+2*x*(last-y)/(end-x));
+      s.setTransform(1292/span,2*(y-last)/(end-x),0,2,0,40-2*y+2*x*(last-y)/(end-x));
       s.drawImage(rock,x,Math.min(y,last)-3,end-x,Math.abs(y-last)+6,
         x,Math.min(y,last)-3,end-x,Math.abs(y-last)+6);
     }
@@ -424,13 +426,16 @@ class RockWash extends ShoreWash {
     if(frame<this.nextFrame && this.lastLight===lighting)return;
     this.lastLight=lighting;
     this.nextFrame=frame+1;
+    this.paintAt(this.time,lighting);
+  }
+  paintAt(time,lighting) {
     this.ctx.clearRect(0,-24,324,48);
-    super.waves(this.time);
+    super.waves(time);
     for(let i=0;i<this.lip.length;i++){
       this.surface[i]+=this.lip[i];
       this.crest[i]+=this.lip[i];
     }
-    super.paint(this.time,...lighting);
+    super.paint(time,...lighting);
   }
 }
 
@@ -461,7 +466,7 @@ class ShopHarbor {
     });
     const eye=byId("prow").cloneNode();
     eye.id="mooring-eye";
-    byId("bow").prepend(eye);
+    byId("bow-art").prepend(eye);
     this.wash=new RockWash(byId("rock-wash"),byId("isle-art"));
     this.glints=byId("near-glints").getContext("2d");
     // Visible facets from the foreground of the bay's transparent brush map.
@@ -474,6 +479,7 @@ class ShopHarbor {
       [367,118,92,28, 65,67,125,8.9,.63],
       [903,132,100,30, 238,369,207,8.2,.73]
     ];
+    this.workshop=new ShopWorkshop(this);
   }
   paintClouds(context,t){
     const period=5390, drift=t*wind[0]%period;
@@ -532,6 +538,7 @@ class ShopHarbor {
   }
   draw(water,dt,light,flow,current,still){
     this.actors.draw(this.seconds,still);
+    if(this.workshop.draw(light,flow,still))return;
     this.lantern.draw(still?0:this.seconds,light);
     // A close view of the same painted water magnifies the facets and
     // whitecaps, while retaining the whole shore for its reflection.

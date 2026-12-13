@@ -800,7 +800,7 @@ function openShop(port, setSceneActive) {
   let lastState;
   let active=standalone;
   const coin=byId("wallet").querySelector(".coin"), warning=byId("packing-warning");
-  const levels={"fish-eject":.435,"fish-hover":.24,"shop-hover":.27,"shop-buy":.51,"shop-sell":.59,"shop-credit":.52,"stone-brush":.21,"stone-press":.28};
+  const levels={"fish-eject":.435,"fish-hover":.24,"shop-hover":.27,"shop-buy":.51,"shop-sell":.59,"shop-credit":.52,"stone-brush":.21,"stone-press":.28,"workshop-build":.5,"oar-hover":.87,"oar-press":.87};
   const voices = new Set(), timers = new Set();
   const sound = {
     play(name,delay=0,rate=1) {
@@ -814,8 +814,9 @@ function openShop(port, setSceneActive) {
         voices.add(voice);
         voice.addEventListener("ended",()=>voices.delete(voice),{once:true});
         voice.play().catch(()=>voices.delete(voice));
+        return voice;
       };
-      if (!delay) { play(); return; }
+      if (!delay) return play();
       const timer=setTimeout(()=>{timers.delete(timer);play();},delay*1000);
       timers.add(timer);
     },
@@ -828,49 +829,129 @@ function openShop(port, setSceneActive) {
   run.onFishEjected = delay => sound.play("fish-eject",delay);
   const amphora = new MerchantAmphora(sound);
   const view = new ShopBasketView(run,sound,amphora);
+  // Match the oar in both bays. Only actual pointer motion starts the
+  // brushing sound, never the heave of the hull under a stationary cursor.
+  const bow=byId("bow-target");
+  let onBow=false;
+  bow.addEventListener("pointerleave",()=>{onBow=false;});
+  bow.addEventListener("pointerdown",()=>{onBow=true;});
+  bow.addEventListener("pointermove",e=>{
+    if (onBow || bow.disabled || !e.isPrimary || e.buttons || e.pointerType==="touch") return;
+    onBow=true;
+    sound.play("oar-hover",0,.965+Math.random()*.07);
+  });
+  bow.addEventListener("click",e=>{
+    if (e.button===0 && !bow.disabled) sound.play("oar-press",0,.98+Math.random()*.04);
+  });
   const stock=byId("stock"), tabs=[...document.querySelectorAll(".lintel [role=tab]")];
+  const closed=byId("section-status");
+  const camera=byId("panorama"), market=byId("market-room"), workshop=byId("workshop");
+  const repair=new WorkshopBuild(updateMarket);
+  const dockBasket=byId("dock-basket"), dockPrice=byId("dock-basket-cost");
+  const boat=byId("dock-boat");
   const side=byId("price-plate").cloneNode();
   side.removeAttribute("id");
   side.className="price-side";
+  const canNavigate=()=>run.bag && !view.drag && !run.held;
+  const clearNotice=()=>byId("shop").querySelector(".low-funds")?.remove();
 
-  function showSection(selected) {
-    if (!run.bag || view.drag || run.held) return;
+  function lowFunds(image,message="Мало денег") {
+    clearNotice();
+    const text=document.createElement("output");
+    text.className="low-funds";
+    text.textContent=message;
+    [text.style.left,text.style.top]=paintedCenter(image);
+    const anchor=image.closest(".display") ?? image.parentElement;
+    anchor.append(text);
+    setTimeout(()=>text.remove(),2000);
+  }
+
+  function blockedPassage() {
+    const camera=byId("panorama");
+    if (reduced.matches || camera.getAnimations().some(a=>a.id==="closed-passage")) return;
+    // Translate relative to the live pan. A click during a normal transition
+    // can never move beyond the extra stone or reveal the left edge.
+    // In the shop stop short of the hero in the adjoining room.
+    const limit=byId("workshop").inert ? "-6%" : "-8.25%";
+    const recoil=[
+      {translate:"0%",offset:0,easing:"cubic-bezier(.36,0,.62,.9)"},
+      {translate:limit,offset:.51},
+      {translate:limit,offset:.56,easing:"cubic-bezier(.12,.52,.36,1)"},
+      {translate:"0%",offset:.84,easing:"ease-out"},
+      {translate:"-.24%",offset:.90,easing:"ease-in-out"},
+      {translate:"0%",offset:1}
+    ];
+    // The stone and its foreground curtain move together under the fixed tabs.
+    for(const layer of [camera,byId("lintel-front")])
+      layer.animate(recoil,{id:"closed-passage",duration:450});
+    camera.inert=true;
+  }
+  function showSection(section, immediate=false) {
     for (const tab of tabs) {
-      const active=tab===selected;
-      tab.tabIndex=active ? 0 : -1;
-      tab.setAttribute("aria-selected",String(active));
-      byId(tab.getAttribute("aria-controls")).hidden=!active;
+      const selected=tab.dataset.section===section;
+      tab.tabIndex=selected ? 0 : -1;
+      tab.setAttribute("aria-selected",String(selected));
     }
+    const right=section==="upgrades";
+    if (!right) repair.stop();
+    clearNotice();
+    closed.hidden=true;
+    if (right) clearPurchases();
+    const shop=byId("shop");
+    shop.toggleAttribute("data-instant",immediate);
+    shop.dataset.room=section;
+    market.inert=right;
+    workshop.inert=!right;
+    camera.inert=!immediate && camera.getAnimations().length>0;
+    shop.removeAttribute("data-instant");
   }
+
   function selectSection(tab) {
-    if (!run.bag || view.drag || run.held) return;
+    if (!canNavigate()) return;
     sound.play("stone-press",0,.98+Math.random()*.04);
-    showSection(tab);
+    showSection(tab.dataset.section);
   }
+
   for (const [index,tab] of tabs.entries()) {
     tab.addEventListener("pointerenter",()=>{
-      if (run.bag && !view.drag && !run.held) sound.play("stone-brush",0,.965+Math.random()*.07);
+      if (canNavigate()) sound.play("stone-brush",0,.965+Math.random()*.07);
     });
     tab.addEventListener("click",()=>selectSection(tab));
     tab.addEventListener("keydown",event=>{
       const move=({ArrowLeft:-1,ArrowRight:1,Home:-index,End:tabs.length-index-1})[event.key];
-      if (move===undefined || !run.bag || view.drag || run.held) return;
+      if (move===undefined || !canNavigate()) return;
       event.preventDefault();
-      const target=tabs[(index+move+tabs.length)%tabs.length];
-      selectSection(target);
-      target.focus();
+      const next=tabs[(index+move+tabs.length)%tabs.length];
+      selectSection(next);
+      next.focus();
     });
   }
 
-  function lowFunds(image) {
-    stock.querySelector(".low-funds")?.remove();
-    const message=document.createElement("output");
-    message.className="low-funds";
-    message.textContent="Мало денег";
-    [message.style.left,message.style.top]=paintedCenter(image);
-    image.closest(".display").append(message);
-    setTimeout(()=>message.remove(),2000);
-  }
+  document.querySelector('[data-section="ludogen"]').addEventListener("click",()=>{
+    if (!canNavigate()) return;
+    sound.play("stone-press",0,.98+Math.random()*.04);
+    closed.hidden=false;
+    closed.textContent="Лудоген пока закрыт";
+    blockedPassage();
+  });
+
+  for (const item of [boat,dockBasket]) item.addEventListener("pointerenter",()=>{
+    if (canNavigate() && !item.disabled) sound.play("shop-hover",0,.96+Math.random()*.08);
+  });
+  boat.addEventListener("click",()=>{
+    if (canNavigate()) lowFunds(boat.querySelector("img"),"Мало минералов");
+  });
+  dockBasket.addEventListener("click",()=>{
+    if (!canNavigate() || repair.active || run.basket!=="wicker") return;
+    if (!run.upgradeBasket()) {
+      lowFunds(dockBasket.querySelector("img"),"Мало скатов");
+      return;
+    }
+    if (document.activeElement===dockBasket) tabs[1].focus({preventScroll:true});
+    clearNotice();
+    repair.play(sound);
+    view.refresh();
+  });
   const baits=Object.entries(IthacaTrade.baits).map(([kind,bait])=>({kind,...bait}));
   const offers=[IthacaTrade.harp, ...baits, argosCloak];
   const buttons=new Map();
@@ -942,6 +1023,15 @@ function openShop(port, setSceneActive) {
   }
   function updateMarket() {
     byId("shop").dataset.basket=run.basket;
+    const upgraded=run.basket==="leather";
+    const showLeather=upgraded && !repair.covering;
+    dockBasket.hidden=dockPrice.hidden=showLeather;
+    byId("dock-leather").hidden=!showLeather;
+    dockBasket.disabled=upgraded || !canNavigate();
+    bow.disabled=!canNavigate();
+    const short=run.basketPayment.length<basketTrade.price;
+    dockPrice.classList.toggle("expensive",!upgraded && short);
+    dockBasket.setAttribute("aria-label","Расширить корзину до 6×6 за двух скатов"+(short?" · Мало скатов":""));
     warning.hidden=true;
     if (!run.bag || run.coins!==view.balance.total) view.balance.reset(run.coins);
     for (const [product,{button,tag}] of buttons) {
@@ -974,7 +1064,14 @@ function openShop(port, setSceneActive) {
     view.sellHeld();
   });
 
-  const controls=[byId("bag"),stock,amphora.pot,byId("leave"),document.querySelector(".lintel")];
+  const controls=[camera,byId("leave"),document.querySelector(".lintel")];
+
+  function clearPurchases() {
+    clearNotice();
+    for (const canvas of document.querySelectorAll("#effects .purchase-light")) canvas.remove();
+    for (const plate of stock.querySelectorAll(".sold-tag .price"))
+      for (const movement of plate.getAnimations()) movement.cancel();
+  }
 
   function leave() {
     try { run.leave(); }
@@ -984,6 +1081,8 @@ function openShop(port, setSceneActive) {
       return null;
     }
     view.endDrag();
+    repair.stop();
+    clearPurchases();
     byId("bag").hidden=true;
     view.refresh();
     active=false;
@@ -1012,7 +1111,7 @@ function openShop(port, setSceneActive) {
     for (const el of controls) el.inert=false;
     byId("shop").dataset.basket=run.basket;
     view.version=undefined;
-    showSection(tabs[0]);
+    showSection("market",true);
     view.refresh();
     setSceneActive(true);
     if (standalone) tabs[0].focus({preventScroll:true});
@@ -1020,7 +1119,6 @@ function openShop(port, setSceneActive) {
 
   function restoreState(state) {
     IthacaTrade.restore(run,state);
-    if (run.items.some(item=>item.kind==="common-stingray")) run.basket="leather";
     view.endDrag();
     amphora.reset();
     sound.stop();
