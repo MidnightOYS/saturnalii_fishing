@@ -44,6 +44,19 @@ async function resume(page, checkpoint, overrides = {}) {
   assert.equal(await page.locator('#game-intro').isVisible(), false);
 }
 
+async function checkPlayerMap(page) {
+  const studio = process.env.VITE_STUDIO === '1';
+  assert.equal(await page.locator('#studio-dock').isVisible(), studio);
+  if (studio) return;
+  for (const id of ['vegetation-toggle', 'settings-toggle']) {
+    assert(await page.locator('#' + id).isDisabled());
+  }
+  await page.locator('#map').press('KeyO');
+  assert.equal(await page.locator('#settings').isVisible(), false);
+  assert.equal(await page.locator('#vegetation-editor').isVisible(), false);
+  assert(await page.locator('#harbor-menu').isVisible());
+}
+
 async function freshGame(page) {
   const releaseHarbor = await holdHarborRequest(page);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -67,6 +80,7 @@ async function freshGame(page) {
   await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0);
   await skip.press('Enter');
   await mapReady(page);
+  await checkPlayerMap(page);
   const startingSave = await readSave(page);
   assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }]);
   assert.equal(startingSave.coins, 0);
@@ -94,20 +108,27 @@ async function freshGame(page) {
     save.items.push({ id: 2, kind: 'red-mullet', x: 0, y: 0, turns: 0, count: 1 },
       { id: 3, kind: 'bait-fly', x: 1, y: 4, turns: 0, count: 5 });
     save.nextId = 3;
+    if (document.getElementById('studio-dock').hidden) {
+      save.activeBait = 'bait-fly';
+      save.checkpoint.time = 146;
+    }
     delete save.checkpoint.firstCasts;
     localStorage.setItem(key, JSON.stringify(save));
   }, saveKey);
   await mainMenu.locator('#continue').press('Enter');
   await mapReady(page);
-  const settings = page.locator('#settings-toggle');
-  await settings.click();
-  await page.locator('#s-tab-acoustic-fishing').click();
-  await page.locator('#acoustic-fishing-bait').selectOption('bait-fly');
+  await checkPlayerMap(page);
+  if (process.env.VITE_STUDIO === '1') {
+    const settings = page.locator('#settings-toggle');
+    await settings.click();
+    await page.locator('#s-tab-acoustic-fishing').click();
+    await page.locator('#acoustic-fishing-bait').selectOption('bait-fly');
+    await page.locator('#s-tab-day-cycle').click();
+    await page.locator('#day-cycle-timeline').fill('487');
+    await page.locator('#day-cycle-playback').click();
+    await settings.click();
+  }
   assert.equal((await readSave(page)).activeBait, 'bait-fly');
-  await page.locator('#s-tab-day-cycle').click();
-  await page.locator('#day-cycle-timeline').fill('487');
-  await page.locator('#day-cycle-playback').click();
-  await settings.click();
   await prompt.waitFor({ timeout });
   await page.locator('#map').press('Space');
   await clouds(page).waitFor({ state: 'visible' });
@@ -468,6 +489,7 @@ async function fishing(page, location, checkpoint) {
   const before = await readSave(page);
   assert.equal(await page.locator('#ithaca-shop-trigger').isVisible(), false);
   await page.locator('#fishing-cast').waitFor({ timeout });
+  await checkPlayerMap(page);
   assert.equal(await page.locator('#fishing-cast span').innerText(), 'НАЧАТЬ РЫБАЛКУ');
   if (process.env.GG_QA_SHOTS) await page.screenshot({path: process.env.GG_QA_SHOTS + '/spot-' + location + '.png'});
   if (location === 'trident') await page.locator('#fishing-cast').click();

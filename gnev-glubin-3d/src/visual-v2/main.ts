@@ -244,10 +244,12 @@ const foamColor = element<HTMLInputElement>('foam-color');
 settings.addEventListener('submit', event => event.preventDefault());
 const editorPanel = element<HTMLElement>('vegetation-editor');
 const editorToggle = element<HTMLButtonElement>('vegetation-toggle');
-settings.classList.add('studio-panel');
-settingsToggle.insertAdjacentHTML('afterbegin', studioIcon('sliders'));
-editorToggle.insertAdjacentHTML('afterbegin', studioIcon('leaf'));
+// Game builds still use the map models and saved compositions, but have no Studio controls.
+const studioEnabled = import.meta.env.VITE_STUDIO === '1';
+element('studio-dock').hidden = !studioEnabled;
+settingsToggle.disabled = !studioEnabled;
 editorToggle.disabled = true;
+settings.classList.add('studio-panel');
 function showSettings(show: boolean, focusTab = false) {
   if (show && !editorPanel.hidden) editorToggle.click();
   settings.hidden = !show;
@@ -257,18 +259,22 @@ function showSettings(show: boolean, focusTab = false) {
     settingsToggle.focus({ preventScroll: true });
   }
 }
-settings.addEventListener('click', event => { if ((event.target as Element).closest('[data-studio-close]')) showSettings(false); });
-editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
-settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
-window.addEventListener('keydown', event => {
-  if (sceneBlocked()) return;
-  if (event.code === 'Escape' && !settings.hidden) showSettings(false);
-  if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
-      !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement) &&
-      !(event.target instanceof HTMLTextAreaElement)) {
-    showSettings(settings.hidden, true);
-  }
-});
+if (studioEnabled) {
+  settingsToggle.insertAdjacentHTML('afterbegin', studioIcon('sliders'));
+  editorToggle.insertAdjacentHTML('afterbegin', studioIcon('leaf'));
+  settings.addEventListener('click', event => { if ((event.target as Element).closest('[data-studio-close]')) showSettings(false); });
+  editorToggle.addEventListener('click', () => { if (!settings.hidden) showSettings(false); });
+  settingsToggle.addEventListener('click', event => showSettings(settings.hidden, event.detail === 0));
+  window.addEventListener('keydown', event => {
+    if (sceneBlocked()) return;
+    if (event.code === 'Escape' && !settings.hidden) showSettings(false);
+    if (event.code === 'KeyO' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement) &&
+        !(event.target instanceof HTMLTextAreaElement)) {
+      showSettings(settings.hidden, true);
+    }
+  });
+}
 for (const input of settings.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
   if (input.closest('#day-cycle-settings, #storm-sprites-settings') || input.id.startsWith('camera-ease-')) continue;
   const output = element<HTMLOutputElement>(`${input.id}-value`);
@@ -616,7 +622,7 @@ async function start() {
     sprites: vegetationSprites,
   });
   spriteScene.add(vegetation.root, vegetationSprites.root);
-  const vegetationReady = mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = false; });
+  const vegetationReady = mountVegetationCompositions(vegetation).then(() => { editorToggle.disabled = !studioEnabled; });
 
   let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
   let gameTime: PhaseBlend = { from: 'day', to: 'day', mix: 0 };
