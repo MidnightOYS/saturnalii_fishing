@@ -17,6 +17,9 @@ class OilFlame {
     this.wick.height=240;
     this.ctx=this.wick.getContext("2d");
     this.fire=this.ctx.createImageData(196,240);
+    // All pixels in one scanline sample the same four vertical noise coordinates.
+    this.rows=Array.from({length:4},()=>({offset:0,mix:0}));
+    this.sampleRow={offset:0,mix:0};
     const noise=this.noise=new Float32Array(256*256);
     let seed=4447;
     for(let i=0;i<noise.length;i++){
@@ -25,15 +28,24 @@ class OilFlame {
     }
   }
   wind(x,y){
-    const u=Math.floor(x),v=Math.floor(y);
-    let a=x-u,b=y-v;
+    this.setRow(this.sampleRow,y);
+    return this.windX(x,this.sampleRow);
+  }
+  setRow(row,y){
+    const v=Math.floor(y),b=y-v;
+    row.offset=(v&255)<<8;
+    row.mix=b*(b*(3-2*b));
+  }
+  windX(x,row){
+    const u=Math.floor(x),i=row.offset,j=(i+256)&65535,b=row.mix;
+    let a=x-u;
     a*=a*(3-2*a);
-    b*=b*(3-2*b);
-    const grid=this.noise,l=u&255,r=(u+1)&255,i=(v&255)<<8,j=((v+1)&255)<<8;
+    const grid=this.noise,l=u&255,r=(u+1)&255;
     return (grid[i+l]*(1-a)+grid[i+r]*a)*(1-b)+(grid[j+l]*(1-a)+grid[j+r]*a)*b;
   }
   draw(t){
     const c=this.view,p=this.fire.data;
+    const [curl,detail,turn,skin]=this.rows;
     const draft=this.wind(t*.85,14), feed=this.wind(2.4*t,18);
     const height=72+12*feed+8*this.wind(5*t,2)+6*Math.sin(6.7*t);
     let flux=0,cx=0,cy=0;
@@ -46,24 +58,38 @@ class OilFlame {
       const fork=3+7*this.wind(5,ascent*.58);
       const left=spine*.5-10-fork*h,right=spine*.68+10+fork*h;
       const hl=.54+.23*this.wind(4*age,7),hr=.59+.28*this.wind(4*age,3);
-      for(let i=0,k=j*196*4;i<196;i++,k+=4){
+      // Beyond these three bands each heat term is below -.60. The surface
+      // noise adds at most .448 and alpha starts at -.112. Keep the wide root
+      // for y<8 and include the maximum displacement of sx from x.
+      // 1.37 core widths and 12 px bound the main flame and side lobes
+      // respectively, even at their maximum heat and width.
+      const bend=5+5.4*h;
+      const lo=y<8?-39:Math.min(spine-1.37*core,left-12,right-12)-bend;
+      const hi=y<8?39:Math.max(spine+1.37*core,left+12,right+12)+bend;
+      const foldFade=ease(h*4),topFade=ease((1.42-h)*5);
+      this.setRow(curl,ascent*.63);
+      this.setRow(detail,ascent*1.39);
+      this.setRow(turn,ascent*.94);
+      this.setRow(skin,ascent*2.7);
+      // The wick never paints outside |x| <= 39. These columns start transparent.
+      for(let i=20,k=(j*196+20)*4;i<177;i++,k+=4){
         const x=i*.5-49;
         // The near, curved bronze lip occludes the root of the flame.
-        if(Math.abs(x)>39 || y<.90-.002*x*x || h>1.42){p[k+3]=0;continue}
-        const swirl=this.wind(x*.071+age,ascent*.63);
-        const ripple=this.wind(x*.14+swirl,ascent*1.39);
+        if(x<lo || x>hi || y<.90-.002*x*x || h>1.42){p[k+3]=0;continue}
+        const swirl=this.windX(x*.071+age,curl);
+        const ripple=this.windX(x*.14+swirl,detail);
         const sx=x+(3.2+5.4*h)*swirl+1.8*ripple;
-        const twist=this.wind(1.7*age+.07*sx,ascent*.94);
+        const twist=this.windX(1.7*age+.07*sx,turn);
         const fold=Math.abs(sx-spine-5*twist-3*swirl);
-        const main=.96-.92*h-.84*((sx-spine)/core)**2-(.28+.09*swirl)*ease(h*4)/(1+fold*fold*.14);
+        const main=.96-.92*h-.84*((sx-spine)/core)**2-(.28+.09*swirl)*foldFade/(1+fold*fold*.14);
         const a=hl-h-.54*((sx-left)/(6.6-2*h))**2;
         const b=hr-h-.52*((sx-right)/(6.8-2*h))**2;
-        const surface=.13*swirl+.118*ripple+.16*twist+.04*this.wind(x*.29+swirl,ascent*2.7);
+        const surface=.13*swirl+.118*ripple+.16*twist+.04*this.windX(x*.29+swirl,skin);
         // Merge three burning sheets, with thinner, broken curls above them.
         const heat=Math.max(main,a,b)+.16*Math.max(0,Math.min(main,Math.max(a,b))+.28)+surface;
         const root=.53-y/11-Math.abs(x)*.022+.08*swirl;
         const e=Math.max(heat,root);
-        const alpha=ease((e+.112)/.32)*ease((1.42-h)*5)*ease((39-Math.abs(x))*.32);
+        const alpha=ease((e+.112)/.32)*topFade*ease((39-Math.abs(x))*.32);
         if(!alpha){p[k+3]=0;continue}
         p[k]=231+55*e;
         p[k+1]=52+192*ease((e+.062)/.64)+17*e;
