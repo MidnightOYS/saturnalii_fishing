@@ -224,7 +224,7 @@ export class VegetationEditor {
         const id = 'flora-' + compositionId + '-' + index;
         const assetId = 'flora-' + placement.species;
         if (restored) {
-          // Clear only the original plants at Zeus, keeping hand-moved or custom plants.
+          // Hide only the original placements, keeping hand-moved or custom plants.
           if (placement.hidden) {
             const saved = this.data.instances.find(item => item.id === id);
             if (saved && saved.assetId === assetId && saved.x === placement.x && saved.y === placement.y) saved.visible = false;
