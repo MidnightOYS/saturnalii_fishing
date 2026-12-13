@@ -33,6 +33,9 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
 
   let frame: HTMLIFrameElement | undefined;
   let port: MessagePort | undefined;
+  let ready = false;
+  let opening = false;
+  let artRequest: AbortController | undefined;
   let loadTimer: number | undefined;
   let closeTimer: number | undefined;
 
@@ -58,13 +61,62 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
   new ResizeObserver(syncViewport).observe(screen);
 
   function enterShop() {
+    if (!frame || opening) return;
     clearTimeout(loadTimer);
-    loading.hidden = true;
-    if (!frame) return;
-    frame.style.removeProperty('visibility');
-    frame.focus();
+    opening = true;
+    frame.style.visibility = 'hidden';
+    loading.hidden = false;
+    status.textContent = 'Открываем лавку…';
     syncViewport();
     send({ type: 'open', state: readIthacaSave() });
+    loadTimer = window.setTimeout(failLoad, 10_000);
+  }
+
+  function revealShop() {
+    if (!frame || !opening) return;
+    clearTimeout(loadTimer);
+    opening = false;
+    loading.hidden = true;
+    frame.style.removeProperty('visibility');
+    frame.focus();
+    send({ type: 'focus' });
+  }
+
+  function unloadShop() {
+    clearTimeout(loadTimer);
+    artRequest?.abort();
+    artRequest = undefined;
+    ready = false;
+    opening = false;
+    port?.close();
+    port = undefined;
+    frame?.remove();
+    frame = undefined;
+  }
+
+  function failLoad() {
+    unloadShop();
+    status.textContent = 'Лавка не загрузилась.';
+    retry.hidden = false;
+  }
+
+  function loadArt(names: unknown, channel: MessagePort) {
+    // Canvas and WebGL read pixel data inside the opaque iframe. Only serve
+    // WebP files from this shop's static asset directory over its private port.
+    if (artRequest || !Array.isArray(names) || names.length > 64
+      || names.some(name => typeof name !== 'string' || !/^[a-z0-9-]+\.webp$/.test(name))) return;
+    artRequest = new AbortController();
+    const { signal } = artRequest;
+    void Promise.all([...new Set<string>(names)].map(async name => {
+      let bytes: ArrayBuffer | undefined;
+      try {
+        const response = await fetch(new URL(`assets/${name}`, shopUrl), { signal, redirect: 'error' });
+        if (response.ok) bytes = await response.arrayBuffer();
+      } catch {
+        // Missing or unavailable artwork is handled by the scene's retry flow.
+      }
+      if (!signal.aborted) channel.postMessage({ type: 'art', name, bytes }, bytes ? [bytes] : []);
+    }));
   }
 
   function loadShop() {
@@ -80,12 +132,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     frame.style.visibility = 'hidden';
     frame.src = shopUrl.href;
     screen.prepend(frame);
-    loadTimer = window.setTimeout(() => {
-      frame?.remove();
-      frame = undefined;
-      status.textContent = 'Лавка не загрузилась.';
-      retry.hidden = false;
-    }, 20_000);
+    loadTimer = window.setTimeout(failLoad, 60_000);
   }
 
   function resetClose() {
@@ -96,12 +143,14 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
 
   function closeShop() {
     resetClose();
+    if (frame) frame.style.visibility = 'hidden';
     dialog.close();
     trigger.setAttribute('aria-expanded', 'false');
   }
 
   function requestClose() {
-    if (!port) {
+    if (!ready || opening) {
+      unloadShop();
       closeShop();
       return;
     }
@@ -115,9 +164,19 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     if (!frame || port || event.source !== frame.contentWindow || event.origin !== 'null'
       || event.data?.type !== 'gd:ithaca-shop:ready') return;
     const channel = new MessageChannel();
-    port = channel.port1;
-    port.onmessage = ({ data }) => {
+    const connection = channel.port1;
+    port = connection;
+    connection.onmessage = ({ data }) => {
       if (!dialog.open) return;
+      if (data?.type === 'load-art') { loadArt(data.names, connection); return; }
+      if (data?.type === 'load-error') { failLoad(); return; }
+      if (data?.type === 'loaded' && !ready) {
+        ready = true;
+        enterShop();
+        return;
+      }
+      if (data?.type === 'opened') { revealShop(); return; }
+      if (!ready || opening) return;
       switch (data?.type) {
         case 'state':
           save(data.state);
@@ -133,8 +192,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
       }
     };
     frame.contentWindow?.postMessage({ type: 'gd:ithaca-shop:connect' }, '*', [channel.port2]);
-    clearTimeout(loadTimer);
-    if (dialog.open) enterShop();
+    syncViewport();
   });
 
   trigger.addEventListener('click', () => {
@@ -143,7 +201,7 @@ export function mountIthacaShop(trigger: HTMLButtonElement, assetRoot: URL, onEn
     trigger.focus({ preventScroll: true });
     dialog.showModal();
     trigger.setAttribute('aria-expanded', 'true');
-    if (port) enterShop();
+    if (ready) enterShop();
     else loadShop();
   });
   exit.addEventListener('click', requestClose);

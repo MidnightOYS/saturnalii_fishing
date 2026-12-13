@@ -80,7 +80,7 @@ export function mountAcousticPrototype(assetRoot: URL) {
     frame = document.createElement('iframe');
     frame.title = 'Итака — акустическое вываживание';
     frame.sandbox.add('allow-scripts', 'allow-pointer-lock');
-    frame.allow = 'autoplay *; fullscreen *';
+    frame.allow = 'autoplay *; fullscreen *; focus-without-user-activation *';
     frame.referrerPolicy = 'no-referrer';
     frame.style.visibility = 'hidden';
     frame.src = url.href;
@@ -103,6 +103,12 @@ export function mountAcousticPrototype(assetRoot: URL) {
         const state = readShopState(data.state);
         if (state) options.onState?.(state);
       }
+      if (data?.type === 'state' && frame?.style.visibility === 'hidden') {
+        clearTimeout(loadTimer);
+        loader.hidden = true;
+        frame.style.removeProperty('visibility');
+        frame.focus();
+      }
       if (data?.type === 'closed') finish();
       if (data?.type === 'close-blocked') {
         clearTimeout(closeTimer);
@@ -115,11 +121,7 @@ export function mountAcousticPrototype(assetRoot: URL) {
       }
     };
     frame.contentWindow?.postMessage({ type: 'gd:acoustic-fishing:connect' }, '*', [channel.port2]);
-    clearTimeout(loadTimer);
-    loader.hidden = true;
-    frame.style.removeProperty('visibility');
     port.postMessage({ type: 'open', mode: options!.mode, state: options!.state, settings: options!.settings, chartId: options!.chartId, phase: options!.phase });
-    frame.focus();
   });
   retry.addEventListener('click', load);
   closeButton.addEventListener('click', close);

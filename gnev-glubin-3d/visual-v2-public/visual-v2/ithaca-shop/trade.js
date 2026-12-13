@@ -326,6 +326,20 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     return true;
   }
 
+  place(x,y,pointerCell) {
+    if (!super.place(x,y,pointerCell)) return false;
+    // The displaced piece under the pointer stays in hand. Settle the rest
+    // before showing the sale, so leaving during the animation keeps the coins.
+    const sold = this.fallen.splice(0);
+    if (sold.length) {
+      for (const item of sold)
+        this.coins += (baitResale[item.kind] ?? IthacaTrade.prices[item.kind]) * item.count;
+      if (sold.some(item => item.kind===this.activeBait)) this.activeBait=this.availableBait;
+      this.onFloorSale?.(sold);
+    }
+    return true;
+  }
+
   salePrice(item) {
     if (!this.bag || !item || !(this.items.includes(item) || this.fallen.includes(item) || this.pending === item)) return 0;
     return baitResale[item.kind] ?? IthacaTrade.prices[item.kind] ?? 0;

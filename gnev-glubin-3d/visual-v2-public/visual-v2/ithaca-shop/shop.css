@@ -112,48 +112,98 @@ button:enabled { cursor: var(--click-cursor); }
 [hidden] { display: none !important; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0c2628; }
 body, button, output { font-family: var(--game-type); }
-body { color: #ffe8ad; }
-button { color: inherit; }
-button:focus-visible { outline: 2px solid #fff4bf; outline-offset: 3px; }
-#shop-scroll {
-  position: fixed; inset: 0; min-width: 0;
-  overflow: auto; overscroll-behavior: contain; contain: size layout;
+body { color: var(--gd-fg-primary); }
+#shop-scroll { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
+#shop-start {
+  position: fixed; inset: 0; z-index: 20; background: #0c2628;
+  display: grid; align-content: center; justify-items: center; text-align: center;
+  font-size: clamp(22px,2.1vw,38px); padding: 2rem;
 }
+body[data-ready="true"] #shop-start { display: none; }
+button { color: inherit; }
+button:focus-visible { outline: 2px solid var(--gd-focus-outer); outline-offset: 3px; box-shadow: 0 0 0 3px var(--gd-focus-inner); }
 #shop {
   position: relative; width: 100%; height: 100%; overflow: hidden;
   isolation: isolate; container-type: size; touch-action: none; user-select: none;
   --ink-shadow: 0 2px #1c130e, 1px 0 #1c130e, -1px 0 #1c130e;
 }
-#scene-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#world { inset: 0; pointer-events: none; z-index: -1; }
+/* Three registered inlays on the original 3840 × 2160 frame, inside its day/night grade. */
+#drape-meander {
+  left: 2840px; top: 0; width: 1000px; height: 396px;
+  clip-path: path("M57 0 H122 C188 71 393 198 477 175 C554 154 646 22 768 37 L715 104 C599 152 571 286 431 270 C273 248 93 98 57 0 Z");
+}
+#column-volutes {
+  left: 3392px; top: 200px; width: 448px; height: 240px;
+  clip-path: path("M28 115 C36 74 78 46 136 52 Q230 62 325 53 C394 46 447 80 436 128 Q425 182 368 178 Q353 191 355 227 C314 200 157 204 117 228 Q117 193 97 178 C55 178 23 160 28 115 Z");
+}
+#column-palmettes {
+  left: 3392px; top: 326px; width: 448px; height: 320px;
+  clip-path: path("M117 131 C144 104 318 99 356 127 L355 232 C309 210 166 210 126 230 V160 Q126 148 117 141 Z");
+}
+/* Cover the wick and its reflection only. The insert shares the wall grade. */
+#unlit {
+  left: 3050px; top: 465px; width: 640px; height: 590px;
+  mask-image: radial-gradient(ellipse 52px 102px at 262px 270px, black 72%, transparent);
+}
+#promontory canvas { image-rendering: pixelated; }
+#shop #zeus { left: 77px; width: 306px; height: 382.5px; bottom: 145px; }
+#shop #isle,#ledge { height: calc(576px * 1135 / 1386); }
+#shop #shadow { left: 91px; top: 619px; width: 283px; height: 24px; }
+/* A lip of the same cliff passes in front of the plinth. The rest of the
+   headland, including the mountain silhouette, remains in the distance. */
+#ledge { left: -12px; top: 310px; width: 576px;
+  clip-path: polygon(55px 335px,89px 327px,107px 324px,125px 324px,148px 321px,
+    162px 319px,172px 320px,180px 319px,189px 322px,211px 325px,222px 324px,
+    228px 325px,258px 321px,263px 319px,282px 318px,296px 320px,301px 319px,
+    312px 322px,333px 323px,349px 321px,370px 322px,408px 328px,410px 342px,55px 342px); }
+#near-glints { top: 1300px; left: 0; }
+#rock-wash { left: -14px; top: 1287px; width: 576px; height: 60px; }
+/* The quay belongs to #masonry. Keep the lowest 34 source rows below its
+   lip through both heave and pitch, with 8px of spare hull at full rise. */
+#shop #bow { left: -27px; top: 1352px; width: 375px; height: 517px; overflow: hidden; }
+#prow { clip-path: polygon(0 0,322px 0,321px 39px,311px 57px,309px 105px,100% 105px,100% 100%,0 100%); }
+#mooring-eye { transform-origin: 0 0; transform: translate(565px,6px) scaleX(-1);
+  clip-path: path(evenodd, 'M311 58 Q316 38 331 38 C353 35 365 58 354 75 Q337 100 311 81 Z M326 63 C330 46 348 49 346 65 C342 80 325 78 326 63 Z'); }
 .lintel {
-  position: absolute; left: 21.3%; top: 1.55%; width: 52.15%; height: 5.45%;
+  position: absolute; left: 23%; top: 1.86%; width: 54%; height: 5.72%;
   display: grid; grid-template-columns: repeat(3,1fr); align-items: stretch;
 }
 .lintel button {
-  position: relative; border: 0; background: transparent; padding: 0 4%;
-  text-shadow: 0 1px 0 #fff0a5; color: #684023;
-  font-size: clamp(13px,min(2.1cqw,3.8cqh),42px); letter-spacing: .035em;
+  position:relative; border:0; background:none; padding:0 4%;
+  font-size:min(2.04cqw,3.58cqh); letter-spacing:.035em;
+  color:rgba(46,13,7,.30);
 }
-.lintel button + button { border-left: 1px solid #7651258c; box-shadow: inset 1px 0 #fff7b16e; }
-.lintel button[aria-current] { color: #4a190f; background: linear-gradient(90deg,transparent,#ffed9f44 50%,transparent); }
-.lintel button[aria-current]::after {
-  content: ""; position: absolute; bottom: 1%; left: 24%; right: 24%; height: 2px;
-  background: #762517; box-shadow: 0 1px #ffcd7b;
+.lintel button[aria-selected="true"] { color:rgba(46,13,7,.71); }
+.lintel button.etched { color:transparent; }
+.lintel canvas {
+  position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
 }
-.lintel button:disabled { opacity: .8; }
+/* A cut into the lintel catches the same sky as its surrounding marble. */
+.lintel canvas:first-of-type {
+  opacity:calc(.30 + .10 * var(--moon,0)); transition:opacity .15s; filter:var(--carve-shadow,none);
+}
+.lintel button:not([aria-selected="true"]):is(:hover,:focus-visible) canvas:first-of-type { opacity:calc(.45 + .24 * var(--moon,0)); }
+.lintel button[aria-selected="true"] canvas:first-of-type { opacity:calc(.71 + .22 * var(--moon,0)); }
+.lintel canvas:last-of-type { filter:var(--cut-light,none); }
 h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 .stone { position: absolute; z-index: -1; pointer-events: none; }
-/* Keep 24px between the painted rim and the plaque, excluding transparent linen margins. */
+/* The frieze ends at row 410 of the 2160px plate. The side gap follows the curved rim. */
 #wallet {
-  position: absolute; left: calc(99.8% + 24px); top: .26%;
+  --gap: 20px;
+  position: absolute; left: calc(100% + var(--gap)); width: max-content;
+  top: calc((410 / 2160 - .20) * 100cqh + var(--gap));
   display: flex; justify-content: center; align-items: center; gap: .22em;
-  min-width: 4.1em; height: 1.56em; padding: 0 .76em .06em;
-  color: #102f2f; font-size: min(1.95cqw,3.55cqh); line-height: 1;
-  text-shadow: 0 1px #f7ffde; filter: drop-shadow(0 .09em .05em #130b0ac9);
+  min-width: 4.1em; height: 1.43em; padding: 0 .76em .05em; isolation: isolate;
+  color: #0a2225; font-size: min(1.95cqw,3.55cqh); line-height: 1;
+  text-shadow: 0 .025em #f2f2d5a6; filter: drop-shadow(.018em .05em .04em #02151b91);
 }
-[data-basket="leather"] #wallet { left: calc(98.5% + 24px); top: 1.5%; }
-/* Fit the painted face inside the control, accounting for the transparent margins. */
-#wallet .stone { left: -2.5%; top: -20.8%; width: 105%; height: 141.6%; }
+/* The marble face occupies (80,111)–(1981,653) in the 2062 × 763 cutout. */
+#wallet .stone {
+  left: -4.21%; top: -20.44%; width: 108.42%; height: 140.52%;
+  clip-path: inset(14.2% 3.65% 13.9% 3.65%);
+  filter: var(--shop-light,brightness(1)) brightness(var(--marble-light,1));
+}
 #coins { overflow: hidden; white-space: nowrap; line-height: 1.08; }
 #coins span {
   display: inline-block; vertical-align: top; position: relative;
@@ -165,52 +215,88 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 .coin {
   position: relative; display: inline-block; flex: none; width: 1em; aspect-ratio: 1;
   overflow: hidden; border-radius: 50%; box-shadow: 0 1px 2px #28150691;
+  background-color: #050403;
 }
-/* The laurel coin occupies (1150,218)–(1622,690) in the 1882 × 836 artwork. */
-.coin img { position: absolute; top: -46.18%; left: -243.64%; width: 398.73%; height: auto; }
+/* Keep a continuous ink edge even on the smallest coin in flight. */
+.coin::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 clamp(1px, .075cqw, 2.8px) #050403;
+}
+.coin img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#shop { --large-rim: min(32.8cqw,66cqh); }
 #bag { position: absolute; inset: 0; pointer-events: none; }
+#board .cell, .fallen-fish { touch-action: none; }
 .basket-panel {
-  position: absolute; z-index: 2; left: 30.1%; top: 40%; translate: -50% -50%;
+  touch-action: none; position: absolute; z-index: 2; left: 30.1%; top: 20%; translate: -50% 0;
   width: min(29.3cqw,59cqh); aspect-ratio: 1.11; pointer-events: auto;
-  filter: drop-shadow(0 .55cqh .4cqh #03171dc7);
 }
-.basket-linen, #leather-lining { position: absolute; width: 100%; height: 100%; inset: 0; pointer-events: none; }
+.basket-linen, #leather-lining {
+  position: absolute; width: 100%; height: 100%; inset: 0; pointer-events: none;
+  filter: var(--inventory-light,brightness(1)) drop-shadow(0 .55cqh .4cqh #03171dc7);
+}
 #leather-lining { display: none; }
-#shop[data-basket="leather"] .basket-panel { width: min(32.8cqw,66cqh); aspect-ratio: 1056 / 945; }
+#shop[data-basket="leather"] .basket-panel { width: var(--large-rim); aspect-ratio: 1056 / 945; }
 #board { position: absolute; inset: 17.75% 13.72% 13.25%; border-radius: 6.4% / 7.8%; isolation: isolate; }
 #cells, #cargo-art { position: absolute; inset: 0; }
 #cells { display: grid; border-radius: inherit; overflow: hidden; }
 #cells .cell { position: relative; min-width: 0; min-height: 0; border: 0; padding: 0; background: transparent; }
 #cells .cell:focus-visible { outline-offset: -2px; }
-#cargo-art { pointer-events: none; }
-#fallen-catch { inset: auto auto 18% 18%; width: 26%; height: 15%; }
-#shop .fallen-fish { pointer-events: auto; }
-#shop .fallen-fish span { color: #ffdd8a; }
-#floor-creel { position: absolute; left: 18.1%; bottom: 6.8%; width: min(12cqw,24cqh); aspect-ratio: 1.93; pointer-events: none; filter: drop-shadow(0 3px 2px #221319ad); }
-#floor-creel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.leather-prop, [data-basket="leather"] .wicker-prop { display: none; }
-[data-basket="leather"] .leather-prop { display: block; }
-#floor-creel .leather-top { height: 54%; top: 13%; transform-origin: 54% 13%; transform: matrix(1,0,.62,-.91,0,0); }
-.actor { position: absolute; z-index: 3; object-fit: contain; object-position: center bottom; pointer-events: none; }
-#odysseus { left: 7.7%; top: 46.5%; width: 11.3%; height: 49.5%; }
-#merchant { left: 77.8%; top: 55%; width: 16.3%; height: 41%; }
+#cargo-art { pointer-events: none; filter: var(--inventory-light,none); }
+/* Place the leather lid 96% down the large panel, in front of its border.
+   Both props stand on the same row of paving even in a tall laptop viewport. */
+#floor-creel {
+  --lid-y: min(74.5cqh,20cqh + var(--large-rim) * 909 / 1056);
+  --chest-height: max(21.3cqh,88.8cqh - var(--lid-y));
+  position: absolute; left: 19%; top: var(--lid-y); height: var(--chest-height);
+  aspect-ratio: 1133 / 1084; z-index: 2; pointer-events: none;
+  filter: var(--inventory-light,brightness(1)) brightness(var(--creel-light,1));
+}
+/* Account for transparent padding on each square sprite. Keep the proportions of the art. */
+#floor-creel img, #floor-creel .creel-light { position: absolute; width: auto; }
+.incident-light { position: absolute; pointer-events: none; mix-blend-mode: screen; }
+.pot-light,.goods-light { inset: 0; width: 100%; height: 100%; }
+.in-hand .goods-light { visibility: hidden; }
+.merchant-light,.odysseus-light { translate: -50% 0; z-index: 3; }
+[data-basket="wicker"] .leather-prop + .creel-light,
+[data-basket="leather"] .wicker-prop + .creel-light { display: none; }
+.leather-prop, .leather-prop + .creel-light {
+  height: calc(100% * 1254 / 1084); left: calc(-100% * 55 / 1133); top: calc(-100% * 52 / 1084);
+}
+[data-basket="wicker"] #floor-creel {
+  top: calc(var(--lid-y) + var(--chest-height) * .066);
+  height: calc(var(--chest-height) * .934); aspect-ratio: 1148 / 1165;
+}
+.wicker-prop, .wicker-prop + .creel-light {
+  height: calc(100% * 1254 / 1165); left: calc(-100% * 50 / 1148); top: calc(-100% * 40 / 1165);
+}
+[data-basket="wicker"] .leather-prop, [data-basket="leather"] .wicker-prop { display: none; }
+.actor {
+  position: absolute; z-index: 3; translate: -50% 0; pointer-events: none;
+  filter: brightness(1.06) saturate(.95) contrast(.96) var(--shop-light,brightness(1)) var(--actor-grade,brightness(1));
+}
+#odysseus { --actor-grade: brightness(calc(1 - .16 * var(--moon,0))); }
+#odysseus,.odysseus-light { left: 13.35%; bottom: 3.35%; height: min(49.5cqh,30cqw); aspect-ratio: 887 / 1774; }
+#merchant,.merchant-light { left: 89.15%; bottom: 3.6%; height: min(46.5cqh,28.5cqw); aspect-ratio: 941 / 1672; }
+.actor img, #keeper-gesture { position: absolute; inset: 0; width: 100%; height: 100%; }
+#merchant.inspecting img { visibility: hidden; }
+#cup-steam { position: absolute; left: 26.4%; bottom: 79.4%; translate: -50% 0; width: 27%; height: 16.8%; }
 #bag #carried-fish { z-index: 8; }
 #bag #fallen-catch { z-index: 4; }
-/* Tops of the painted planks in stoa-shelves.png: y = 289, 413 and 544 of 941. */
+/* Top planes of the shelves in the 3840 × 2160 marble plate. */
 #stock { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.offer {
-  position: absolute; left: 56.15%; top: 43.89%; translate: -50% -100%;
+.offer, .sold-tag {
+  position: absolute; left: 56.15%; top: calc(100% * 939 / 2160); translate: -50% -100%;
   width: 14.55%; height: 10.8%; padding: 0; border: 0; background: none;
   pointer-events: auto; touch-action: none; color: #351709;
   --size: min(6.25cqw,10.6cqh); --foot: 3%;
 }
-.offer[data-kind="golden-harp"] {
-  left: 64.9%; top: 30.72%; height: 11.6%; --size: min(5.1cqw,8.35cqh); --foot: 0%;
+:is(.offer,.sold-tag)[data-kind="golden-harp"] {
+  left: 64.9%; top: calc(100% * 656 / 2160); height: 16%; --size: min(7.65cqw,12cqh); --foot: .25%;
 }
 .offer[data-kind="bait-worm"] { --size: min(6.2cqw,10cqh); }
 .offer[data-kind="bait-fly"] { left: 73.55%; --size: min(6.65cqw,10.8cqh); --foot: 5.7%; }
-.offer[data-kind="bait-lure"] { top: 57.81%; --foot: 2.1%; }
-.offer[data-kind="argos-cloak"] { left: 73.55%; top: 57.81%; --size: min(7.25cqw,11.15cqh); --foot: 10%; }
+.offer[data-kind="bait-lure"] { top: calc(100% * 1231 / 2160); --foot: 2.1%; }
+:is(.offer,.sold-tag)[data-kind="argos-cloak"] { left: 73.55%; top: calc(100% * 1231 / 2160); --size: min(7.25cqw,11.15cqh); --foot: 10%; }
 .offer[data-kind="argos-cloak"] .display { left: 73%; }
 #stock .offer[data-action="drag"] { cursor: var(--grab-cursor); }
 #stock .offer:is([data-action="buy"],[data-action="refill"]) { cursor: var(--click-cursor); }
@@ -222,19 +308,23 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
   position: absolute; bottom: 0; left: 76%; width: var(--size); height: auto;
   translate: -50% var(--foot); pointer-events: none;
 }
-.offer .goods {
-  display: block; width: 100%; height: auto; transform-origin: 50% 90%;
-  filter: drop-shadow(0 .3cqh .25cqh #090a0ed9); transition: transform .15s,filter .15s;
+.product-art {
+  position: relative; display: block; transform-origin: 50% 90%; transition: transform .15s;
 }
+.offer .goods {
+  display: block; width: 100%; height: auto;
+  filter: var(--shop-light,brightness(1)) drop-shadow(0 .3cqh .25cqh #090a0ed9); transition: filter .15s;
+}
+.offer:enabled:is(:hover,:focus-visible) .product-art { transform: translateY(-3%) scale(1.05); }
 .offer:enabled:is(:hover,:focus-visible) .goods {
-  transform: translateY(-3%) scale(1.05); filter: drop-shadow(0 .3cqh .3cqh #090a0e) drop-shadow(0 0 .45cqh #ffc45a91);
+  filter: drop-shadow(0 .3cqh .3cqh #090a0e) drop-shadow(0 0 .45cqh #ffc45a91);
 }
 .offer.in-hand .goods { opacity: .28; }
 .price {
   position: absolute; left: 6%; bottom: 0; width: 37.5%; aspect-ratio: 1.876;
   translate: 0 7.7%; display: flex; align-items: center; justify-content: center; gap: .24em;
   font-size: min(1.66cqw,3.05cqh); line-height: 1; text-shadow: 0 1px #fff0a5;
-  filter: drop-shadow(0 .18cqh .13cqh #1a080cda); pointer-events: none;
+  filter: brightness(var(--price-light,1)) drop-shadow(0 .18cqh .13cqh #1a080cda); pointer-events: none;
 }
 /* Mirror the blank part of the plaque, so the coin can move with the number. */
 .price-side {
@@ -245,56 +335,82 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 .price-side:last-child { left: auto; right: -4.2%; transform: scaleX(-1); }
 .price > span, .price .coin { position: relative; top: 4%; }
 .offer.expensive .price { color: #c00b18; }
+/* The foot of the sign stays on the shelf as the face falls away from the viewer. */
+.sold-tag { pointer-events: none; }
+.sold-tag .price {
+  transform-origin: 50% 92.3%; transform: perspective(22em) rotateX(84deg);
+  filter: brightness(var(--price-light,1));
+}
 #effects .refill {
   position: absolute; translate: -50% -50%; height: auto;
   filter: drop-shadow(0 0 .45cqh #ffcc6c); pointer-events: none;
 }
 .shop-note {
   position: absolute; left: 50%; translate: -50% 0; width: max-content; pointer-events: none;
-  padding: .38em .75em; border: 1px solid #bc9159; background: #101f21f7;
+  padding: .38em .75em; border: 1px solid var(--gd-border-control); background: var(--gd-bg-panel);
   box-shadow: 0 0 0 2px #0f1014, inset 0 0 0 2px #172f30, 0 .18em .3em #08091199;
-  color: #ffebc1; text-shadow: 0 1px #0d1010; font-size: min(.97cqw,1.78cqh);
+  color: var(--gd-fg-primary); text-shadow: 0 1px #0d1010; font-size: min(.97cqw,1.78cqh);
   line-height: 1.1; text-align: center;
 }
 #packing-warning { top: 4.5%; }
 #settlement .coin { margin-left: .24em; vertical-align: -.12em; }
 .offer .shop-note { bottom: calc(108% + .35em); display: none; }
 #shop:not(:has(#bag.carrying)) .offer:enabled:is(:hover,:focus-visible) { z-index: 1; }
-#shop:not(:has(#bag.carrying)) .offer:enabled:is(:hover,:focus-visible) .shop-note { display: block; }
+#shop:not(:has(#bag.carrying)) .offer:enabled:is(:hover,:focus-visible) .display:not(:has(.low-funds)) .shop-note { display: block; }
+.low-funds {
+  position: absolute; translate: -50% -50%;
+  white-space: nowrap; color: #fff; font-size: min(1.34cqw,2.4cqh); line-height: 1;
+  -webkit-text-stroke: .15em #000; paint-order: stroke fill; text-shadow: 0 .08em .04em #000;
+  pointer-events: none;
+}
 #amphora {
-  position: absolute; z-index: 2; left: 60%; bottom: 5.6%; width: min(13.6cqw,26cqh); aspect-ratio: .969;
+  position: absolute; z-index: 2; left: 60.2%; bottom: 5.6%; width: min(13.2cqw,24cqh); aspect-ratio: 960/1012;
   padding: 0; border: 0; background: transparent; isolation: isolate;
 }
-#pot { display: block; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 .65cqh .3cqh #1c100f99) drop-shadow(0 0 calc(var(--open,0)*12px) #ffdf71); }
+#pot { display: block; width: 100%; height: 100%; pointer-events: none; filter: var(--shop-light,brightness(1)) brightness(var(--ceramic-light,1)); }
+/* Lower the surface inside the fixed ellipse of the rim. The near lip hides its front edge. */
+#ichor {
+  --drop: clamp(4px,.3cqw,5px);
+  position: absolute; left: 23.8%; top: calc(1.91% + var(--drop)); width: 51.6%; height: 8.34%;
+  pointer-events: none; border-radius: 50%;
+  clip-path: ellipse(50% 50% at 50% calc(50% - var(--drop)));
+  opacity: clamp(0, calc(var(--open,0) * 100), 1);
+}
 .lid {
-  position: absolute; left: 20.8%; top: 0%; width: 60%; height: 19%; pointer-events: none;
-  object-fit: fill; transform-origin: 84% 21%;
-  transform: translateY(calc(-45% * var(--open,0))) rotate(calc(58deg * var(--open,0))) scaleY(calc(1 - .42*var(--open,0)));
+  filter: var(--shop-light,brightness(1)) brightness(var(--ceramic-light,1)) drop-shadow(0 .22cqh .13cqh #2b0d1466);
+}
+.lid,.lid-light {
+  position: absolute; left: 19.9%; top: -4%; width: 59.4%; height: auto; pointer-events: none;
+  transform-origin: 88% 65%;
+  transform: translate(calc(14% * var(--open,0)),calc(-22% * var(--open,0)))
+             rotate(calc(73deg * var(--open,0))) scaleY(calc(1 - .22*var(--open,0)));
 }
 #sale-price {
   visibility: hidden;
   position: absolute; top: 101%; left: 50%; translate: -50% 0; width: max-content;
-  font-size: clamp(10px,min(1.25cqw,2cqh),24px); text-shadow: var(--ink-shadow); color: #ffe6ae;
-}
-#amphora:is(:hover,:focus-visible,.quoting) #sale-price { visibility: visible; }
-#amphora:not(.quoting) #sale-price {
-  top: 38%; width: 85%; white-space: normal; line-height: 1.14; text-wrap: balance;
-  text-shadow: 0 1px 3px #160b0a,0 0 6px #160b0a; background: #261b17d9;
-  padding: .3em .16em; border-block: 1px solid #d59b55;
-}
-#amphora.quoting #sale-price {
-  display: flex; align-items: center; gap: .22em; color: #fff;
+  font-size: clamp(10px,min(1.25cqw,2cqh),24px); color: #fff;
   -webkit-text-stroke: .17em #050405; paint-order: stroke fill; text-shadow: 0 .085em .04em #000;
 }
-#amphora.ready #sale-price { color: #ffda2a; }
+#amphora:is(:hover,:focus-visible,.quoting) #sale-price { visibility: visible; }
+#amphora.consuming:not(.quoting) #sale-price,
+#amphora.collecting:not(.ready) #sale-price { visibility: hidden; }
+#amphora:not(.quoting) #sale-price {
+  top: 54%; translate: -50% -50%; width: 85%; text-align: center;
+  font-size: max(10px,min(1.25cqw,2cqh)); line-height: 1.16; white-space: normal; text-wrap: balance;
+  -webkit-text-stroke-color: #000;
+}
+#amphora.quoting #sale-price {
+  display: flex; align-items: center; gap: .22em;
+}
+#amphora.ready #sale-price { color: var(--gd-currency); }
 #sale-price .coin { width: 1.12em; }
-#tentacles,#effects { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
-#tentacles { z-index: 6; }
-#effects { z-index: 5; }
+#well,#tentacles { position: absolute; pointer-events: none; z-index: 4; }
+#tentacles { z-index: 8; }
+#effects { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 #effects .meal,#effects .spark { position: absolute; pointer-events: none; translate: -50% -50%; }
-#effects .meal { height: auto; }
-.spark { width: 7px; height: 7px; background: #ffe58d; box-shadow: 0 0 5px #f9b344; transform: rotate(45deg); }
-.spark.coin { width: clamp(11px,1.12cqw,22px); height: auto; background: none; }
+#effects .meal { height: auto; filter: var(--inventory-light,none); }
+.spark.coin { width: clamp(11px,1.12cqw,22px); height: auto; background: none; box-shadow: 0 0 5px #f9b344; }
+.purchase-light { position: absolute; pointer-events: none; }
 #leave {
   position: absolute; z-index: 3; left: 50%; bottom: 7.3%; translate: -50% 0;
   width: 10.15em; height: 2.7em; border: 0; padding: 0 0 .09em; background: transparent;
@@ -314,8 +430,7 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 .receipt p { margin: 1em 0; }
 #shop:has(#bag.carrying), #shop:has(#bag.carrying) * { cursor: var(--grip-cursor) !important; }
 #shop:has(#bag.fresh-in-hand), #shop:has(#bag.fresh-in-hand) * { cursor: none !important; }
-@media (prefers-reduced-motion: reduce) { .offer .goods { transition: none; } }
-
+@media (prefers-reduced-motion: reduce) { .offer .goods, .product-art { transition: none; } }
 
 /* A narrow viewport can pan across the original widescreen scene. */
 #shop-scroll[data-panning] #shop {
@@ -332,4 +447,26 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
     aspect-ratio: 16 / 9;
     touch-action: pan-x pan-y pinch-zoom;
   }
+}
+
+/* The embedded shop uses the same semantic roles as the Visual V2 HUD. */
+:root {
+  --gd-bg-panel: #191310;
+  --gd-fg-primary: #f5e8d7;
+  --gd-border-control: #967968;
+  --gd-currency: #f6d08c;
+  --gd-focus-outer: #fce5b6;
+  --gd-focus-inner: #100d0b;
+  --gd-disabled-bg: #332922;
+  --gd-disabled-fg: #af9885;
+}
+.empty-section {
+  position: absolute; z-index: 3; left: 66.5%; top: 36%; translate: -50% 0;
+  padding: .5em .8em; border: 1px solid var(--gd-border-control);
+  color: var(--gd-disabled-fg); background: var(--gd-disabled-bg);
+  font-size: clamp(14px,1.3cqw,26px); text-align: center;
+}
+.empty-section p { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .lintel canvas:first-of-type, .lid, .lid-light { transition: none; }
 }

@@ -4,41 +4,93 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#103633">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; font-src data:; base-uri 'none'; form-action 'none'">
   <title>Итака — Магазин</title>
   <link rel="icon" href="assets/cursor-arrow.png">
   <link rel="stylesheet" href="assets/caesar-dressing-cyrillic.css">
+  <link rel="stylesheet" href="world.css">
   <link rel="stylesheet" href="shop.css">
-  <script defer src="basket-masks.js"></script>
   <script defer src="trade.js"></script>
+  <script defer src="bay.js"></script>
+  <script defer src="actors.js"></script>
+  <script defer src="lighting.js"></script>
+  <script defer src="amphora.js"></script>
+  <script defer src="purchase-light.js"></script>
   <script defer src="shop.js"></script>
+  <script defer src="scene.js"></script>
 </head>
 <body>
+<main id="shop-start" role="status">Открываем лавку…</main>
 <div id="shop-scroll">
 <main id="shop" data-basket="wicker" aria-label="Лавка у причала">
-  <img id="scene-art" src="assets/stoa-shelves.webp" alt="" draggable="false">
-  <nav class="lintel" aria-label="Разделы лавки">
-    <button type="button" aria-current="page">Магазин</button>
-    <button type="button" disabled title="Раздел появится позже">Улучшения</button>
-    <button type="button" disabled title="Раздел появится позже">Лудоген</button>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute">
+    <filter id="sun-grade" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix id="matrix" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+    </filter>
+    <filter id="shop-grade" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix id="shop-matrix" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+    </filter>
+    <filter id="inventory-grade" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix id="inventory-matrix" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0"/>
+    </filter>
+  </svg>
+  <div id="world" aria-hidden="true">
+    <canvas id="heavens" width="576" height="1060"></canvas>
+    <canvas id="clouds" class="tone" width="576" height="1060"></canvas>
+    <canvas id="bay-water" width="576" height="565"></canvas>
+    <canvas id="near-glints" class="tone" width="576" height="565"></canvas>
+    <div id="promontory" class="tone">
+      <canvas id="isle"></canvas>
+      <div id="shadow"></div>
+      <canvas id="zeus"></canvas>
+      <canvas id="ledge"></canvas>
+    </div>
+    <canvas id="rock-wash" width="1152" height="120"></canvas>
+    <div id="bow" class="tone"><img id="prow" data-art="prow.webp" alt=""></div>
+    <div id="masonry" class="tone">
+      <img id="frame" data-art="stoa-frame.webp" alt="">
+      <img id="drape-meander" data-art="drape-meander.webp" alt="">
+      <img id="column-volutes" data-art="column-volutes.webp" alt="">
+      <img id="column-palmettes" data-art="column-palmettes.webp" alt="">
+      <img id="unlit" data-art="unlit.webp" alt="">
+      <canvas id="sunlight" width="2320" height="310"></canvas>
+    </div>
+    <div hidden>
+      <img id="isle-art" data-art="isle-art.webp" alt="">
+      <img id="zeus-art" data-art="zeus-art.webp" alt="">
+      <img id="bay-depth-art" data-art="bay-depth-art.webp" alt="">
+      <img id="bay-light-art" data-art="bay-light-art.webp" alt="">
+      <img id="bay-reflection" data-art="bay-reflection.webp" alt="">
+      <img id="cloud-shelf" data-art="cloud-shelf.webp" alt="">
+      <img id="cloud-tower" data-art="cloud-tower.webp" alt="">
+      <img id="cloud-east" data-art="cloud-east.webp" alt="">
+      <img id="cloud-west" data-art="cloud-west.webp" alt="">
+      <img id="overcast" data-art="overcast.webp" alt="">
+    </div>
+  </div>
+  <nav class="lintel" aria-label="Разделы лавки" role="tablist">
+    <button type="button" id="tab-market" data-section="market" role="tab" aria-controls="section-market" aria-selected="true" tabindex="0">Магазин</button>
+    <button type="button" id="tab-upgrades" data-section="upgrades" role="tab" aria-controls="section-upgrades" aria-selected="false" tabindex="-1">Улучшения</button>
+    <button type="button" id="tab-ludogen" data-section="ludogen" role="tab" aria-controls="section-ludogen" aria-selected="false" tabindex="-1">Лудоген</button>
   </nav>
 
-  <img id="odysseus" class="actor" src="assets/odysseus.webp" alt="Одиссей" draggable="false">
-  <img id="merchant" class="actor" src="assets/merchant.webp" alt="Торговец" draggable="false">
-  <div id="floor-creel" aria-hidden="true">
-    <img class="wicker-prop" src="assets/wicker-creel.webp" alt="">
-    <img class="leather-prop leather-base" src="assets/leather-creel.webp" alt="">
-    <img class="leather-prop leather-top" src="assets/leather-lid.webp" alt="">
+  <div id="odysseus" class="actor">
+    <img class="figure" data-art="odysseus.webp" alt="Одиссей" draggable="false">
+  </div>
+  <div id="merchant" class="actor">
+    <img class="figure" data-art="merchant.webp" alt="Торговка" draggable="false">
+    <canvas id="keeper-gesture" width="941" height="1672" aria-hidden="true" hidden></canvas>
+    <canvas id="cup-steam" width="160" height="212" aria-hidden="true"></canvas>
   </div>
 
   <section id="bag" aria-label="Рыбацкая корзина" tabindex="-1">
     <div class="basket-panel">
-      <img class="basket-linen" src="assets/basket-linen.webp" alt="">
-      <img id="leather-lining" src="assets/leather-lining.webp" alt="">
+      <img class="basket-linen" data-art="basket-linen.webp" alt="">
+      <img id="leather-lining" data-art="leather-lining.webp" alt="">
       <div id="board"><div id="cells" role="group" aria-label="Клетки корзины"></div><div id="cargo-art" aria-hidden="true"></div></div>
       <div id="wallet">
-        <img class="stone" src="assets/wallet-stone.webp" alt="" draggable="false">
-        <i class="coin" aria-hidden="true"><img src="assets/coin-plaque.webp" alt="" draggable="false"></i>
+        <img class="stone" data-art="wallet-stone.webp" alt="" draggable="false">
+        <i class="coin" aria-hidden="true"><img data-art="coin-plaque.webp" alt="" draggable="false"></i>
         <output id="coins" aria-label="Баланс в драхмах" aria-live="off">24</output>
       </div>
       <output id="packing-warning" class="shop-note" aria-live="polite" hidden></output>
@@ -48,16 +100,30 @@
     <p id="discard-cue" hidden></p>
   </section>
 
-  <section id="stock" aria-label="Товары на полках"></section>
-  <button type="button" id="amphora" aria-label="Амфора торговца — продать рыбу или одну единицу наживки">
-    <img id="pot" src="assets/amphora.webp" alt="">
-    <img class="lid" src="assets/amphora-lid.webp" alt="">
+  <div id="floor-creel" aria-hidden="true">
+    <img class="wicker-prop" data-art="wicker-creel.webp" alt="">
+    <img class="leather-prop" data-art="leather-creel.webp" alt="">
+  </div>
+  <section id="section-market" role="tabpanel" aria-labelledby="tab-market">
+    <div id="stock" aria-label="Товары на полках"></div>
+  </section>
+  <section id="section-upgrades" class="empty-section" role="tabpanel" aria-labelledby="tab-upgrades" hidden>
+    <p>Раздел появится позже</p>
+  </section>
+  <section id="section-ludogen" class="empty-section" role="tabpanel" aria-labelledby="tab-ludogen" hidden>
+    <p>Раздел появится позже</p>
+  </section>
+  <button type="button" id="amphora" aria-label="Амфора торговки — продать рыбу или одну единицу наживки">
+    <img id="pot" data-art="amphora.webp" alt="">
+    <canvas id="ichor" width="600" height="104" aria-hidden="true"></canvas>
+    <img class="lid" data-art="amphora-lid.webp" alt="">
     <span id="sale-price">Сбрасывайте сюда предметы для продажи</span>
   </button>
+  <canvas id="well" aria-hidden="true"></canvas>
   <canvas id="tentacles" aria-hidden="true"></canvas>
   <div id="effects" aria-hidden="true"></div>
   <button type="button" id="leave" data-leave-shop>
-    <img class="stone" src="assets/departure-stone.webp" alt="" draggable="false">
+    <img class="stone" data-art="departure-stone.webp" alt="" draggable="false">
     Покинуть лавку
   </button>
   <section id="departure" aria-labelledby="departure-title" hidden>
@@ -65,18 +131,35 @@
   </section>
 
   <div hidden>
-    <img id="catch-atlas" src="assets/catch-atlas.webp" alt="">
-    <img id="bait-worm" src="assets/bait-worm.webp" alt="">
-    <img id="bait-fly" src="assets/bait-fly.webp" alt="">
-    <img id="bait-lure" src="assets/bait-lure.webp" alt="">
-    <img id="golden-harp" src="assets/golden-harp.webp" alt="">
-    <img id="argos-cloak" src="assets/argos-cloak.webp" alt="">
+    <img id="keeper-loosen" data-art="keeper-loosen.webp" alt="">
+    <img id="keeper-release" data-art="keeper-release.webp" alt="">
+    <img id="keeper-low" data-art="keeper-low.webp" alt="">
+    <img id="keeper-cross" data-art="keeper-cross.webp" alt="">
+    <img id="keeper-mid" data-art="keeper-mid.webp" alt="">
+    <img id="keeper-brooch" data-art="keeper-brooch.webp" alt="">
+    <img id="keeper-turn" data-art="keeper-turn.webp" alt="">
+    <img id="keeper-rise" data-art="keeper-rise.webp" alt="">
+    <img id="keeper-inspect" data-art="keeper-inspect.webp" alt="">
+    <img id="keeper-extend" data-art="keeper-extend.webp" alt="">
+    <img id="keeper-pose" data-art="keeper-pose.webp" alt="">
+    <img id="keeper-bend" data-art="keeper-bend.webp" alt="">
+    <img id="keeper-curl" data-art="keeper-curl.webp" alt="">
+    <img id="arm-atlas" data-art="arm-atlas.webp" alt="">
+    <img id="catch-atlas" data-art="catch-atlas.webp" alt="">
+    <img id="bait-worm" data-art="bait-worm.webp" alt="">
+    <img id="bait-fly" data-art="bait-fly.webp" alt="">
+    <img id="bait-lure" data-art="bait-lure.webp" alt="">
+    <img id="price-plate" data-art="price-plate.webp" alt="">
+    <img id="golden-harp" data-art="golden-harp.webp" alt="">
+    <img id="argos-cloak" data-art="argos-cloak.webp" alt="">
     <audio id="sfx-fish-hover" src="assets/fish-hover.wav"></audio>
     <audio id="sfx-fish-take" src="assets/fish-take.wav"></audio>
     <audio id="sfx-fish-turn" src="assets/fish-turn.wav"></audio>
     <audio id="sfx-fish-place" src="assets/fish-place.wav"></audio>
     <audio id="sfx-fish-eject" src="assets/fish-eject.wav"></audio>
     <audio id="sfx-shop-hover" src="assets/shop-hover.wav" preload="auto"></audio>
+    <audio id="sfx-stone-brush" src="assets/stone-brush.wav" preload="auto"></audio>
+    <audio id="sfx-stone-press" src="assets/stone-press.wav" preload="auto"></audio>
     <audio id="sfx-shop-buy" src="assets/shop-buy.wav" preload="auto"></audio>
     <audio id="sfx-shop-sell" src="assets/shop-sell.wav" preload="auto"></audio>
     <audio id="sfx-shop-credit" src="assets/shop-credit.wav" preload="auto"></audio>

@@ -1,0 +1,12 @@
+#world{width:3840px;height:2160px;position:absolute;transform-origin:0 0;overflow:hidden;visibility:hidden}
+#world img,#world canvas,#world div{position:absolute;pointer-events:none}
+#heavens,#clouds{left:0;top:305px}
+.tone{filter:var(--light,none)}
+#bay-water,.bay-water-fallback{top:1300px;left:0;width:576px;height:565px}
+#promontory{left:0;top:560px;width:576px;height:790px}
+#isle{left:-12px;top:310px;width:576px}
+#shadow{left:58px;top:628px;width:450px;height:28px;background:radial-gradient(ellipse,#191018de 25%,#2c172da1 59%,transparent 73%);transform:skewX(47deg)}
+#zeus{left:30px;bottom:141px;width:459px;height:auto;transform-origin:50% 100%}
+#bow{left:-3px;top:1330px;transform-origin:-350px 515px;will-change:transform}
+#masonry,#frame{inset:0;width:3840px;height:2160px}
+#sunlight{left:0;top:1850px}

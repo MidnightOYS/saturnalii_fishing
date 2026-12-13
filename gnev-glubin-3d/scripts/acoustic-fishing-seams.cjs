@@ -140,4 +140,15 @@ module.exports = function patchScene(edit) {
 
   edit('byId("night-again").addEventListener("click", () => location.reload());',
     'byId("night-again").addEventListener("click", () => { if (window.GDFishingScene?.leave) window.GDFishingScene.leave(); else location.reload(); });');
+
+  edit('    if (bow.equipped) return;\n    const lane = rhythmKeys.indexOf(event.code);',
+    `    if (bow.equipped) return;
+    // The exported basket uses a click outside the rim. Offer the same
+    // empty-handed exit to keyboard players in the embedded scene.
+    if (acoustic && run.bag && event.code === "Escape") {
+      event.preventDefault();
+      if (!event.repeat && !run.held && !inventory.drag) toggleBasket();
+      return;
+    }
+    const lane = rhythmKeys.indexOf(event.code);`);
 };
