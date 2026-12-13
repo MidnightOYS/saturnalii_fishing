@@ -4,6 +4,21 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  // Run once before the first render, outside gameplay and its clocks.
+  edit('  if (set) controls.prepareNightView(bowView);',
+    `  if (set) controls.prepareNightView(bowView);
+  if (set) {
+    // Keep the coast composited as the view zooms in. Warm both source
+    // images on the existing foreground while the transition covers it.
+    camera.plates.style.willChange = "transform";
+    const pen = actors.overlay;
+    for (const sprite of [byId("cast-pole"), actors.assets["rod-hand"]]) {
+      if (!sprite?.naturalWidth) continue;
+      pen.drawImage(sprite, 0, 0, sprite.naturalWidth / 2, sprite.naturalHeight / 2);
+    }
+    pen.clearRect(0, 0, pen.canvas.width, pen.canvas.height);
+  }`);
+
   // A shop gift lasts until the next cast. The basket cannot discard it on the boat.
   edit('  discard() {\n    const item = this.held;\n    if (!this.bag || !item) return;\n    this.items = this.items.filter(other => other !== item);',
     `  discard() {

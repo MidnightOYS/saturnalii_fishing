@@ -1,4 +1,6 @@
 import { defineConfig } from 'vite';
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -8,7 +10,8 @@ const { copyScene, prepareBundledFishingScene } = createRequire(import.meta.url)
   prepareBundledFishingScene(destination: string): Promise<string>;
 };
 const acousticOverride = '.generated/acoustic-fishing.html';
-const bundledAcousticScene = '.generated/bundled-acoustic-fishing.html';
+// Each dev server owns its HTML. Windows can keep a previously streamed file locked.
+const bundledAcousticScene = `.generated/bundled-acoustic-fishing-${randomUUID()}.html`;
 const acousticEntry = 'visual-v2/acoustic-fishing/index.html';
 
 const waterEntries: Record<string, string> = {
@@ -36,6 +39,12 @@ export default defineConfig(({ mode }) => {
     plugins: visual ? [{
       name: 'acoustic-fishing-scene',
       configureServer(server) {
+        server.httpServer?.once('close', () => {
+          // A manual override is never assigned to preparingScene.
+          void preparingScene?.then(file => unlink(file)).catch(error => {
+            server.config.logger.warn(`Could not release the fishing preview: ${error}`);
+          });
+        });
         server.middlewares.use('/' + acousticEntry, (_request, response, next) => {
           void acousticScene().then(source => {
             response.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -46,10 +55,12 @@ export default defineConfig(({ mode }) => {
       },
       async writeBundle(output) {
         if (!output.dir) return;
-        const source = await acousticScene();
+        // A running dev server may still be streaming its cached HTML on
+        // Windows. Build the bundled scene directly in the output directory.
         const destination = resolve(output.dir, acousticEntry);
         mkdirSync(dirname(destination), { recursive: true });
-        copyScene(source, destination);
+        if (existsSync(acousticOverride)) copyScene(acousticOverride, destination);
+        else await prepareBundledFishingScene(destination);
       },
     }] : [],
     publicDir: visual ? 'visual-v2-public' : 'public',
