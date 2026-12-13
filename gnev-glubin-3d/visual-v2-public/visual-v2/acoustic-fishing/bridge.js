@@ -81,6 +81,25 @@
     };
   }
 
+  function bindOarExit() {
+    // Reuse the moving, clipped hit target and the scene's existing hover and press sounds.
+    const oar = document.getElementById('oar-target');
+    if (!oar) return;
+    oar.removeAttribute('aria-hidden');
+    oar.setAttribute('role', 'button');
+    oar.setAttribute('aria-label', 'Весло — вернуться на карту');
+    oar.tabIndex = 0;
+    oar.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.code !== 'Space') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) oar.click();
+    });
+    oar.addEventListener('click', event => {
+      if (isOpen && !oar.inert && event.button === 0 && !window.GDFishingScene.paused) handleClose();
+    });
+  }
+
   function handleOpen(data) {
     if (isOpen || hasDied) return;
     if (!ensureApi()) {
@@ -104,6 +123,7 @@
         return;
       }
       isOpen = true;
+      if (payload.intent === 'deck') bindOarExit();
       emitStatus(true);
     }).catch(error => send({ type: 'open-blocked', reason: error instanceof Error ? error.message : 'Не удалось открыть рыбалку.' }));
   }

@@ -152,6 +152,30 @@ async function freshGame(page) {
   console.log('PASS menu video, immediate clouds on a cold launch, prologue and logo, returning menu, pause controls, bait selection, sale, purchase and boat exit');
 }
 
+async function checkFishingHud(dialog) {
+  const scene = dialog.frameLocator('iframe');
+  assert.equal(await dialog.locator('.acoustic-prototype-close').isVisible(), false);
+  assert.equal(await scene.locator('#rhythm-test').count(), 0);
+  assert.equal(await scene.locator('#sky-controls').isVisible(), false);
+}
+
+async function leaveByOar(page, dialog, key) {
+  await checkFishingHud(dialog);
+  const scene = dialog.frameLocator('iframe');
+  const oar = scene.locator('#oar-target:not([inert])');
+  await oar.waitFor({ timeout });
+  assert.equal(await oar.getAttribute('aria-label'), 'Весло — вернуться на карту');
+  if (key) await oar.press(key);
+  else {
+    // The animated boat never settles. Aim at the blade in the actual frame.
+    const box = await oar.boundingBox();
+    await page.mouse.move(box.x + box.width * .84, box.y + box.height * .5);
+    assert(await oar.evaluate(el => el.matches(':hover') && getComputedStyle(el.nextElementSibling).filter !== 'none'));
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+}
+
 // Run the seven real casts without accelerating the float, then advance only the map clock.
 async function firstTrip(page) {
   await resume(page, { x: 1341, y: 758, time: 0, firstCasts: 0 }, {
@@ -172,6 +196,7 @@ async function firstTrip(page) {
     }
   }, name);
   async function board() {
+    await page.locator('#fishing-cast:enabled').waitFor({ timeout });
     await page.locator('#fishing-cast').press('Enter');
     await stage.waitFor({ timeout });
     await clouds(page).waitFor({ state: 'hidden', timeout });
@@ -186,14 +211,15 @@ async function firstTrip(page) {
       { key: saveKey, i }, { timeout: 5000 });
     const cast = await status();
     const planned = cast.waitSeconds + .75;
-    assert(i === 1 ? planned >= 2 && planned <= 3 : planned >= 8 && planned <= 10);
+    if (i === 1) assert.equal(planned, 4);
+    else assert(planned >= 9 && planned <= 11);
     assert.equal(cast.hookSeconds, i === 1 ? 3.5 : i === 2 ? 2.8 : 2.2);
     assert.equal((await readSave(page)).items[0]?.count ?? 0, 7 - i);
     await phase('bite');
     await phase('idle');
     console.log('PASS cast', i, 'bite', planned.toFixed(2), 'hook', cast.hookSeconds, 'worms', 7 - i);
     if (i === 1) {
-      await dialog.getByRole('button', { name: 'На карту' }).press('Enter');
+      await leaveByOar(page, dialog, 'Space');
       await dialog.waitFor({ state: 'hidden', timeout });
       await clouds(page).waitFor({ state: 'hidden', timeout });
       assert.equal((await readSave(page)).checkpoint.firstCasts, 1);
@@ -280,7 +306,7 @@ async function shopGift(page) {
   await scene.locator('#no-bait').waitFor({timeout});
   assert.match(await scene.locator('#no-bait').textContent(), /БЕСПЛАТНО/);
   assert.equal((await readSave(page)).freeWormId, undefined);
-  await dialog.getByRole('button',{name:'На карту'}).press('Enter');
+  await leaveByOar(page, dialog);
   await dialog.waitFor({state:'hidden', timeout});
   await clouds(page).waitFor({state:'hidden',timeout});
   assert.match(await page.locator('#fishing-cast-hint').textContent(), /бесплатно/);
@@ -316,6 +342,7 @@ async function fishing(page, location, checkpoint) {
   await stage.waitFor({ timeout });
   assert.equal(await scene.locator('#sea-plates').evaluate(el => el.classList.contains('wreck-bay')), location === 'shipwreck');
   assert.equal(await scene.locator('#bay-switch').isVisible(), false);
+  await checkFishingHud(dialog);
   if (location === 'shipwreck') {
     assert.equal(await stage.getAttribute('data-sky'), 'night');
     await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time > time,
@@ -344,7 +371,7 @@ async function fishing(page, location, checkpoint) {
     assert.equal(await stage.getAttribute('data-sky'), 'evening');
     await stage.press('Space');
     await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).items[0]?.count === 2, saveKey);
-    await dialog.getByRole('button', { name: 'На карту' }).press('Enter');
+    await leaveByOar(page, dialog);
     await dialog.waitFor({ state: 'hidden', timeout });
     await clouds(page).waitFor({ state: 'hidden' });
     assert.equal((await readSave(page)).items[0].count, 2);

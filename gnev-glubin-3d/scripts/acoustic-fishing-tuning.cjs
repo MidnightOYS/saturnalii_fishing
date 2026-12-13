@@ -55,7 +55,7 @@ class BoatRhythmFight {`);
           this.firstCasts++;
           if (stack.kind === "bait-worm") {
             // Measure to the bite from Space, including the cast animation.
-            const delay = this.firstCasts === 1 ? this.between(2, 3) : this.between(8, 10);
+            const delay = this.firstCasts === 1 ? 4 : this.between(9, 11);
             this.waitSeconds = Math.max(0, delay - this.castDuration);
             this.hookSeconds = this.firstCasts === 1 ? 3.5 : this.firstCasts === 2 ? 2.8 : 2.2;
           }

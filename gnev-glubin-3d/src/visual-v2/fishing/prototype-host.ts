@@ -119,7 +119,10 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     frame.allow = 'autoplay *; fullscreen *; focus-without-user-activation *';
     frame.referrerPolicy = 'no-referrer';
     frame.style.visibility = 'hidden';
-    frame.src = url.href;
+    // The scene skips creating its developer controls when rhythm-test is off.
+    const source = new URL(url);
+    if (options.mode === 'deck') source.searchParams.set('rhythm-test', '0');
+    frame.src = source.href;
     frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });
     screen.prepend(frame);
     loadTimer = window.setTimeout(() => fail('Рыбалка не загрузилась. Попробуй ещё раз.'), 60_000);
@@ -138,7 +141,8 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     void opening.then(() => {
       opening = undefined;
       if (exiting) return;
-      closeButton.hidden = false;
+      // Only previews and a failed load need the separate exit control.
+      closeButton.hidden = options?.mode === 'deck' && errorPanel.hidden;
       if (frame) frame.focus();
       else retry.focus({ preventScroll: true });
     }, error => {

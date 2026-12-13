@@ -44,6 +44,10 @@ button:focus-visible { outline: none; filter: brightness(1.16); }
   pointer-events: auto;
   cursor: pointer;
 }
+#oar-target:not([inert]):focus-visible + .painted-oar {
+  filter: drop-shadow(0 0 1px #fff4bf) drop-shadow(0 0 .30cqw #ffd88c);
+}
+[data-hosted-fishing] #sky-controls:not(:has(#rhythm-test)),
 [data-hosted-fishing] #bay-switch,
 [data-hosted-fishing] #sky-controls [data-sky] {
   display: none;
