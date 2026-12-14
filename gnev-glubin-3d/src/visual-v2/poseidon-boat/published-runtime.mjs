@@ -104,6 +104,86 @@ function We(s, t) {
     ((e.normalMap = s.normalMap), (e.normalMapType = s.normalMapType));
     e.normalScale.setScalar(0);
   }
+  // The two approved costume materials and two cut-timber materials share ink.
+  // Keep a separate shader key for the submerged hull's clip. The dog, water and HUD
+  // use the original game shader. The costume's topology, skin and paint are unchanged.
+  const hullPigment = s.name === "Ithaca skiff · Ionic ink";
+  const paddlePigment = s.name === "Ithaca paddle · Ionic ink";
+  const woodPigment = hullPigment || paddlePigment;
+  if (woodPigment || s.name === "Odysseus · Ionic ink" || s.name === "Harness · Ionic ink") {
+    const toon = e.onBeforeCompile;
+    e.defines = { ...e.defines, ITHACA_COSTUME_INK: 1 };
+    e.customProgramCacheKey = () => "ithaca-skiff-v4-" + (hullPigment ? "hull" : paddlePigment ? "paddle" : "costume");
+    if (woodPigment) {
+      if (e.map) e.map.anisotropy = 2;
+      e.userData.ithacaTint = { value: new Color(1, 1, 1) };
+    }
+    e.onBeforeCompile = (shader, renderer) => {
+      toon(shader, renderer);
+      if (woodPigment) {
+        // Native sun (direction, gradient and colour) stays untouched. The game's
+        // hemisphere intensity carries the phase luminance, so only its chroma
+        // comes from sceneTint. Never multiply the final image by a second grade.
+        shader.uniforms.ithacaTint = e.userData.ithacaTint;
+        shader.fragmentShader = "uniform vec3 ithacaTint;\n" +
+          shader.fragmentShader.replace("#include <lights_fragment_end>", `
+            const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
+            float daylight = dot(irradiance, kY);
+            vec3 reflectedSky = mix(irradiance, vec3(daylight), 0.78);
+            vec3 paintedSky = ithacaTint * ithacaTint;
+            paintedSky /= max(0.001, dot(paintedSky, kY));
+            // A diffuse white-board calibration for an illustrated (rather
+            // than photo-linear) albedo; neutral white light remains white.
+            irradiance = reflectedSky * min(2.44, PI / max(daylight, 0.001)) * paintedSky;
+            #include <lights_fragment_end>
+          `);
+      }
+      const shared = "varying vec4 vIonicInk; varying float vIonicUnit;\n";
+      shader.vertexShader = "attribute vec4 _ink;\n" + shared +
+        shader.vertexShader.replace("#include <begin_vertex>", `
+          vIonicInk = _ink;
+          vIonicUnit = length(modelViewMatrix[0].xyz);
+          #include <begin_vertex>
+        `);
+      shader.fragmentShader = shared +
+        shader.fragmentShader.replace("#include <opaque_fragment>", `
+          // A square of the view cosine approximates distance to a rounded
+          // silhouette. Bound its derivative near tubular or very thin details.
+          float unitPx = max(abs(dFdx(vViewPosition.x)), abs(dFdy(vViewPosition.y))) / max(0.0001, vIonicUnit);
+          float detail = 1.0 - smoothstep(.002, .014, unitPx);
+          float d = facing * facing;
+          float dw = length(vec2(dFdx(d), dFdy(d)));
+          float radius = .08 + vIonicInk.r * 3.35;
+          float density = smoothstep(.35, .84, vIonicInk.r);
+          float floorInk = (.056 + .136 * density) * clamp(2.3*vIonicInk.b, 0.0, 1.0);
+          floorInk *= mix(.37, 1.0, smoothstep(.008, .060, dw));
+          float limitD = vIonicInk.b*vIonicInk.b;
+          float rim = min(max(dw*radius + floorInk * .44, floorInk), limitD);
+          float aa = min(max(.73*dw,.046), rim*.55 + .03);
+          float edge = 1.0-smoothstep(max(0.0, rim-aa), rim+aa, d);
+          float stepG = length(vec2(dFdx(vIonicInk.g), dFdy(vIonicInk.g)));
+          float inner = clamp(.83*radius * stepG, .044, .62);
+          float softness = clamp(stepG*.54, .011, .24);
+          float keyLine = (1.0 - smoothstep(inner-softness, inner+softness, 1.0 - vIonicInk.g)) *
+                         (1.0-smoothstep(.78, 2.1, stepG));
+          float silhouette = edge * vIonicInk.a;
+          // At the map scale, favour the broader limb and shoulder contours.
+          float paint = max(silhouette * mix(.20+.26*density, 1.0, detail),
+                            keyLine * mix(.13,.96,detail));
+          // Coverage in perceptual space. The last interior pixel is warm
+          // charcoal; thin highlights and dark hair stay readable at map scale.
+          vec3 cocoa = vec3(.047, .020, .037);
+          vec3 baseTone = sqrt(max(outgoingLight, vec3(0.0)));
+          // Keep the coloured interior legible once the arm spans only 2–3 px.
+          // Native linear-light result only. applyTimeOfDay() drives both the sun
+          // and hemisphere; there is no time lookup, emission or unlit texture mix.
+          vec3 pigment = baseTone * mix(1.16,1.0,detail);
+          vec3 contour = mix(pigment, cocoa, paint);
+          outgoingLight = contour * contour;
+          #include <opaque_fragment>
+        `);
+    };
+  }
   return e;
 }
 var ig = {

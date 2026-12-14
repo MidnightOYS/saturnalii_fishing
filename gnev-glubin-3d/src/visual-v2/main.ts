@@ -600,6 +600,15 @@ async function start(initialTime: number) {
     night: { direct: .56, ambient: .83, tint: new Color(.37, .49, .68), sun: new Color(0x9cc7ff) },
   };
   const sceneTint = new Color();
+  // The wood's fill reads the same mutable phase colour as the map.
+  // Crew loading has already resolved; bind once, no new clock or per-frame traversal.
+  boat.crew.traverse(object => {
+    if (!(object instanceof Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material.userData.ithacaTint) material.userData.ithacaTint.value = sceneTint;
+    }
+  });
   const cloudTints = {
     day: new Vector3(1, 1, 1), evening: new Vector3(.74, .62, .62), night: new Vector3(.32, .42, .61),
   };
