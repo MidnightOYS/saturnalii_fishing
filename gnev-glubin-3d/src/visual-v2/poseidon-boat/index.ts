@@ -81,18 +81,22 @@ function maskEffect(material: Material, mask: WaterMask) {
   };
 }
 
+// The water and wake passes run before the crew. Cutting the liner at sea level
+// exposes those earlier passes through the floor, even on a perfectly still sea.
+// _HULL_INTERIOR is constant across each face: keep the liner and fittings solid,
+// and cut only the outside shell at the world plane after pitch, roll and heave.
 function clipSubmergedHull(material: Material) {
   const original = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     original.call(material, shader, renderer);
-    shader.vertexShader = 'varying float boatWorldY;\n' +
+    shader.vertexShader = 'attribute float _hull_interior;\nvarying float boatClipDistance;\n' +
       shader.vertexShader.replace('#include <project_vertex>', `
         #include <project_vertex>
-        boatWorldY = (modelMatrix * vec4(transformed, 1.0)).y;
+        boatClipDistance = _hull_interior > 0.5 ? 1.0 : (modelMatrix * vec4(transformed, 1.0)).y;
       `);
-    shader.fragmentShader = 'varying float boatWorldY;\n' +
+    shader.fragmentShader = 'varying float boatClipDistance;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>', `
-        if (boatWorldY < 0.0) discard;
+        if (boatClipDistance < 0.0) discard;
         #include <opaque_fragment>
       `);
   };
