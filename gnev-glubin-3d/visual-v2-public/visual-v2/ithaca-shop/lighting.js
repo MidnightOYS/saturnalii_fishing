@@ -360,9 +360,10 @@ const StoaLight=(()=>{
     return {x:(b.x-origin.x)*rx,y:(b.y-origin.y)*ry,w:b.width*rx,h:b.height*ry};
   };
   class Receiver{
-    constructor(node,kind,w,h){
+    constructor(node,kind,w,h,sprite){
       this.node=node;
       this.kind=kind;
+      this.sprite=sprite;
       this.actor=node.classList.contains("actor") || node.id==="dock-odysseus";
       this.base=buffer(w,h);
       this.edge=buffer(w,h);
@@ -381,6 +382,14 @@ const StoaLight=(()=>{
     }
     sample(){
       const g=this.base,{width:w,height:h}=g.canvas;
+      if(this.sprite){
+        if(this.sampledFrame!==this.sprite.frame){
+          g.clearRect(0,0,w,h);
+          g.drawImage(this.sprite.canvas,0,0,w,h);
+          this.sampledFrame=this.sprite.frame;
+        }
+        return;
+      }
       const inspect=this.kind==="merchant"&&this.node.classList.contains("inspecting");
       if(!this.actor&&this.sampled)return;
       if(!this.image.naturalWidth)return;
@@ -483,8 +492,8 @@ const StoaLight=(()=>{
   // soft penumbra under the volume narrows at the soles, rim and corners.
   const footprints={
     odysseus:[
-      [[.179,.984],[.218,.988],[.274,.988],[.315,.985],[.361,.972]],
-      [[.565,.973],[.637,.977],[.682,.985],[.755,.985],[.789,.982]]
+      [[.208,.984],[.257,.988],[.285,.988],[.327,.984],[.360,.972]],
+      [[.582,.971],[.631,.981],[.664,.986],[.715,.986],[.749,.983]]
     ],
     craftsman:[
       [[.248,.991],[.292,.995],[.362,.995],[.415,.988],[.491,.979]],
@@ -597,7 +606,7 @@ const StoaLight=(()=>{
   }
 
   class ShopLighting{
-    constructor(){
+    constructor(hero){
       const surface=plate();
       this.maps=[[1641,355],[1667,355],[1641,376],[1667,376]].map(
         ([x,y])=>incident(surface,x,y));
@@ -607,7 +616,7 @@ const StoaLight=(()=>{
       this.paving=layer("paving",0,912,1920,168);
       this.flame=new OilFlame(layer("oil-fire",1549.5,260,210,180,2));
       this.keeper=new Receiver(byId("merchant"),"merchant",448,796);
-      this.hero=new Receiver(byId("odysseus"),"odysseus",442,884);
+      this.hero=new Receiver(byId("odysseus"),"odysseus",442,884,hero);
       this.pot=new Receiver(byId("pot"),"pot",480,506);
       this.lid=new Receiver(document.querySelector("#amphora .lid"),"lid",300,74);
       this.creels=[...byId("floor-creel").children].map(node=>new Receiver(node,"creel",360,360));

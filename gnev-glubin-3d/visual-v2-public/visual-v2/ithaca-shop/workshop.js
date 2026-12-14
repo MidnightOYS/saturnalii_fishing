@@ -14,8 +14,8 @@ const WorkshopLighting=(()=>{
     return g;
   }
 
-  function receiver(node,kind,w,h){
-    const r=new Receiver(node,kind,w,h);
+  function receiver(node,kind,w,h,sprite){
+    const r=new Receiver(node,kind,w,h,sprite);
     // Keep daylight and lamp reflections separate at sunset.
     r.sun=buffer(w,h);
     const canvas=r.sun.canvas;
@@ -168,7 +168,7 @@ const WorkshopLighting=(()=>{
       this.flame=new OilFlame(layer("dock-fire",1549.5,260,210,180,false,2));
       this.tools=receiver(byId("dock-tools"),"rack",512,353);
       this.master=receiver(byId("dock-craftsman"),"craftsman",504,896);
-      this.hero=receiver(workshop.hero,"odysseus",442,884);
+      this.hero=receiver(workshop.hero,"odysseus",442,884,workshop.heroIdle);
       this.creels=[receiver(byId("dock-basket").querySelector("img"),"shutWicker",464,464),
         receiver(byId("dock-leather"),"shutLeather",512,512)];
     }
@@ -491,8 +491,8 @@ class ShopWorkshop {
     this.hero=byId("odysseus").cloneNode(true);
     this.hero.id="dock-odysseus";
     this.hero.className="workshop-actor";
-    this.hero.querySelector(".head").joint=harbor.actors.hero.joint;
     this.room.append(this.hero);
+    this.heroIdle=new OdysseusIdle(this.hero);
     this.lighting=new WorkshopLighting(this);
   }
 
@@ -632,7 +632,7 @@ class ShopWorkshop {
     const bob=1.04*Math.sin(t*1.17)+.25*Math.sin(t*2.31);
     const roll=.29*Math.sin(t*.97+.5)+.07*Math.sin(t*1.73);
     this.boat.style.transform="translateY("+bob+"%) rotate("+roll+"deg)";
-    this.hero.querySelector(".head").style.transform=this.harbor.actors.hero.style.transform;
+    this.heroIdle.draw(t,still);
     this.lighting.draw(t,light,still?0:flow);
     return !moving && !this.room.inert;
   }

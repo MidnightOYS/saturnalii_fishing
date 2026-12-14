@@ -449,7 +449,7 @@ class ShopHarbor {
   }
   start(){
     this.actors=new TavernActors();
-    this.lantern=new ShopLighting();
+    this.lantern=new ShopLighting(this.actors.hero);
     // Let one large formation fill the arch. Resample the bay paintings
     // only once, preserving the soft alpha edges against stars at night.
     this.clouds=[

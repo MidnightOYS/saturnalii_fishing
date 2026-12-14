@@ -306,7 +306,7 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 #odysseus, #dock-odysseus { --actor-grade: brightness(calc(1 - .16 * var(--moon,0))); }
 #odysseus,.odysseus-light, #dock-odysseus { left: 13.35%; bottom: 3.35%; height: min(49.5cqh,30cqw); aspect-ratio: 887 / 1774; }
 #merchant,.merchant-light { left: 89.15%; bottom: 3.6%; height: min(46.5cqh,28.5cqw); aspect-ratio: 941 / 1672; }
-.actor img, #keeper-gesture, .workshop-actor img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.actor img, #keeper-gesture, .workshop-actor img, .hero-idle { position: absolute; inset: 0; width: 100%; height: 100%; }
 #merchant.inspecting img { visibility: hidden; }
 #cup-steam { position: absolute; left: 26.4%; bottom: 79.4%; translate: -50% 0; width: 27%; height: 16.8%; }
 #bag #carried-fish { z-index: 8; }

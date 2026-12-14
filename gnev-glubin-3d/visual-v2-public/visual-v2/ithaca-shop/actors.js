@@ -585,14 +585,41 @@ class KeeperGesture {
   }
 }
 
+class OdysseusIdle {
+  constructor(actor){
+    this.sheet=byId("odysseus-art");
+    this.canvas=actor.querySelector(".hero-idle");
+    this.scale=this.sheet.naturalWidth/888;
+    this.canvas.width=this.sheet.naturalWidth;
+    this.canvas.height=this.canvas.width*2;
+    this.ctx=this.canvas.getContext("2d");
+    this.ctx.drawImage(this.sheet,0,0,this.canvas.width,this.canvas.height,
+      0,0,this.canvas.width,this.canvas.height);
+    this.frame=0;
+  }
+
+  draw(seconds,still){
+    const tick=Math.floor(seconds*8)%18;
+    const frame=still?0:Math.min(tick,18-tick);
+    if(frame===this.frame)return;
+    this.frame=frame;
+
+    // The reference pose fills the top of the atlas. Nine 264 × 360 patches
+    // below it animate the head and shoulders while the rest stays in place.
+    const x=312*this.scale,w=264*this.scale,h=360*this.scale;
+    const index=frame-1;
+    const sx=frame?(index%3)*w:x;
+    const sy=frame?this.canvas.height+Math.floor(index/3)*h:0;
+    this.ctx.clearRect(x,0,w,h);
+    this.ctx.drawImage(this.sheet,sx,sy,w,h,x,0,w,h);
+  }
+}
+
 class TavernActors {
   constructor(){
     // Trace the jaw, hair and collar in the original PNGs. The third value
     // keeps a few pixels of neck behind the moving head at the joint.
-    this.hero=this.joint("odysseus",[431,213],[
-      [0,90],[282,90],[304,164],[332,205],[342,238],[379,238,8],
-      [386,202,9],[396,195,9],[452,245,10],[483,235,10],[500,235,9],[560,215],[887,215]
-    ]);
+    this.hero=new OdysseusIdle(byId("odysseus"));
     this.keeper=this.joint("merchant",[453,216],[
       [0,260],[376,260],[399,258,5],[412,214,11],[425,210,10],
       [489,248,11],[507,219,9],[519,252],[941,252]
@@ -611,7 +638,7 @@ class TavernActors {
   joint(id,pivot,edge){
     const body=byId(id).querySelector(".figure"),head=body.cloneNode();
     // The animation and its projected light share the original portrait coordinates.
-    const [artWidth,artHeight]=id==="odysseus" ? [887,1774] : [941,1672];
+    const [artWidth,artHeight]=[941,1672];
     const point=(x,y)=>(100*x/artWidth)+"% "+(100*y/artHeight)+"%";
     const seam=overlap=>edge.map(([x,y,pad=0])=>point(x,y-pad*overlap)).join(",");
     body.style.clipPath="polygon(0 100%,"+seam(1)+",100% 100%)";
@@ -647,10 +674,9 @@ class TavernActors {
     this.tick=tick;
     const t=still?0:seconds;
     const nod=x=>((1+Math.cos(x))*.5)**14;
-    const a=.72*Math.sin(1.34*t)+.34*Math.sin(2.28*t)+1.4*nod(.71*t+1);
     const b=.95*Math.sin(1.06*t+1.6)+.42*Math.sin(1.84*t)-1.5*nod(.94*t-2.6);
     this.gesture.draw(still?-1:seconds,b);
-    this.hero.style.transform="rotate("+(still?0:a)+"deg)";
+    this.hero.draw(seconds,still);
     this.keeper.style.transform="rotate("+(still?0:b)+"deg)";
     const c=this.steam;
     c.clearRect(0,0,c.canvas.width,c.canvas.height);
