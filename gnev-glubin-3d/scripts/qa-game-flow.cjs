@@ -231,7 +231,13 @@ async function musicCycle(page) {
   assert(Math.abs(firstDay.offset-.2)<.01, 'Day starts at sample zero');
   assert(Math.abs(endHarbour-firstDay.at-2.1)<.01, 'Harbour fades out in 2.1 s');
   assert.equal(started.level,.5);
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).checkpoint.time > 0, saveKey);
+  // Check that the scheduled fade actually completed before measuring
+  // pause sync. During the overlap both sources intentionally keep playing.
+  await page.waitForFunction(key => {
+    const track = window.readMusic();
+    return track.part === 'day' && track.active.length === 1 && track.audible
+      && JSON.parse(localStorage.getItem(key)).checkpoint.time > 0;
+  }, saveKey, { timeout });
   await stage.press('KeyP');
   await page.locator('#pause-menu').waitFor();
   await page.waitForFunction(()=>!window.readMusic().running);
@@ -258,13 +264,14 @@ async function musicCycle(page) {
   await menu(page).locator('#continue').press('Enter');
   await mapReady(page);
   assert((await musicTime(page,'night')) >= 296);
-  // Four simulated seconds can take longer on software rendering.
-  // Keep the five-second audio window and the matching daylight assertion.
+  // SwiftShader can render fewer than 27 frames per minute in CI. With a
+  // 150 ms simulation cap per frame, the last four seconds need at least 27.
+  // Allow wall time for those frames without changing the audio window.
   await page.waitForFunction(() => {
     const track = window.readMusic();
     return track.part === 'day' && track.position < 5 && track.audible
       && document.querySelector('#day-cycle-phase').textContent === 'День';
-  }, undefined, { timeout });
+  }, undefined, { timeout: 120_000 });
   const played = (await score(page)).schedule;
   // A slow frame on restore can require a clock correction before the seam.
   const night = played.findLast(v=>v.part==='night' && v.index===7 && v.until>v.at);
