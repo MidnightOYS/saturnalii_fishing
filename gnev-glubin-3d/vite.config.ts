@@ -25,7 +25,8 @@ const waterEntries: Record<string, string> = {
 // in the build process. The player never hashes a large video on its main thread.
 async function openingFiles() {
   const files = ['ithaca-menu/tide-1080.mp4', 'ithaca-menu/tide-4k.mp4',
-    'visual-v2/intro/prologue.mp4', 'visual-v2/intro/prologue-720.mp4'];
+    'visual-v2/intro/prologue.mp4', 'visual-v2/intro/prologue-720.mp4',
+    'visual-v2/acoustic-fishing/signal-v3-1080.mp4', 'visual-v2/acoustic-fishing/signal-v3-720.mp4'];
   const manifest: Record<string, { bytes: number; version: string }> = {};
   for (const file of files) {
     const hash = createHash('sha256');

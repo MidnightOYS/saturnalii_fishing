@@ -132,6 +132,9 @@ module.exports = function patchScene(edit) {
         if (noBait.textContent !== hint) noBait.textContent = hint;
       }`);
 
+  edit('      house.start();', '      house.start(bow);');
+  edit('      // Show the released arrow while the first film frame is decoding.',
+    '      bay.house.drawFlight();');
   // Freeze both the simulation and the independent rhythm clock. Never charge
   // the elapsed time in the menu to the next frame.
   edit('  function tick(now) {\n    if (document.hidden) return;',
@@ -335,14 +338,15 @@ module.exports = function patchScene(edit) {
           state: snapshotForHost()
         };
       },
+      prepareShoreFilm(clip) { house?.prepare(clip); },
       setPaused(paused) {
         if (paused) {
           loseFocus();
           music.pause();
-          if (house?.playing) house.film.pause();
+          house?.suspend(true);
         } else {
           if (!document.hidden) music.resume();
-          if (house?.playing) void house.film.play().catch(() => {});
+          house?.suspend(false);
           if (!run.bag) stage.focus({preventScroll:true});
         }
       },

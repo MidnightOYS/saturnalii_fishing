@@ -844,7 +844,7 @@ async function start(initialTime: number) {
     fishing?.setControls(controls());
   }
   function canPause() {
-    return gameStarted && !menuVisible && !intro.active && !transition.active && !exitingToMenu
+    return gameStarted && !menuVisible && !intro.active && !transition.active && !exitingToMenu && !fishing?.screening
       && settings.hidden && editorPanel.hidden;
   }
   const pause = mountPauseMenu({
@@ -1075,7 +1075,8 @@ async function start(initialTime: number) {
     syncMapInput();
     const showPause = canPause();
     if (menuButton.hidden === showPause) menuButton.hidden = !showPause;
-    if (pause.paused) {
+    if (pause.paused || harborFishing.screening) {
+      if (harborFishing.screening) gameMusic.pause();
       requestAnimationFrame(frame);
       return;
     }

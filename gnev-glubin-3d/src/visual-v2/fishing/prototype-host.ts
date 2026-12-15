@@ -1,3 +1,4 @@
+import { prepareShoreFilm, forgetShoreFilm } from './shore-film';
 import { offerRetry } from '../load-retry';
 import { pageGraphics } from '../graphics';
 import type { MenuBridge, SceneControls } from '../pause-menu';
@@ -44,6 +45,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   let focusBefore: HTMLElement | null = null;
   let opening: Promise<void> | undefined;
   let exiting = false;
+  let screening = false;
   let entryFailed = false;
   let finishLeave: ((success: boolean) => void) | undefined;
   let completeLoad: (() => void) | undefined;
@@ -70,6 +72,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     completeLoad = undefined;
   }
   function cleanFrame() {
+    screening = false;
     onReeling(false);
     loaded();
     clearTimeout(closeTimer);
@@ -114,7 +117,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     })();
   }
   function close() {
-    if (!dialog.open || exiting) return;
+    if (!dialog.open || exiting || screening) return;
     if (!port) { finish(); return; }
     if (closeButton.disabled) return;
     notice.hidden = true;
@@ -203,8 +206,32 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     if (event.data?.type !== 'gd:acoustic-fishing:ready') return;
     const channel = new MessageChannel();
     port = channel.port1;
+    const shore = options.location === 'trident' && options.mode === 'deck';
+    let retried = false;
+    async function sendFilm(reload = false) {
+      const clip = await prepareShoreFilm(reload);
+      if (clip && !exiting && port === channel.port1) {
+        port.postMessage({ type: 'shore-clip', clip });
+      }
+    }
     port.onmessage = ({ data }) => {
       if (!dialog.open || !options || exiting || port !== channel.port1) return;
+      if (data?.type === 'shore-film' && shore) {
+        if (data.event === 'start') screening = true;
+        if (data.event === 'ended' && screening) {
+          screening = false;
+          forgetShoreFilm(true);
+        }
+        if (data.event === 'failed') {
+          screening = false;
+          forgetShoreFilm(false);
+          if (!retried) {
+            retried = true;
+            void sendFilm(true);
+          }
+        }
+        return;
+      }
       if (data?.type === 'pause-menu') { bridge.open(); return; }
       if (data?.type === 'died') {
         finish(true);
@@ -245,6 +272,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     lastTime = getTime();
     port.postMessage({ type: 'controls', value: bridge.controls() });
     port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
+    if (shore) void sendFilm();
     if (mode === 'deck' && state.ownsCloak && state.cloakEquipped) {
       // Share the cached blob with the sandbox so its canvas stays origin-clean.
       // The cosmetic can finish loading after the deck opens.
@@ -265,6 +293,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   return {
     get open() { return !!options || exiting; },
     get visible() { return dialog.open; },
+    get screening() { return screening; },
     get nightPending() { return frame?.dataset.nightPending === 'true'; },
     start(next: AcousticPrototypeOptions) {
       if (options || exiting || transition.active) return false;
@@ -285,7 +314,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       if (!value.paused) frame?.focus();
     },
     async leave() {
-      if (exiting || finishLeave || closeButton.disabled) return false;
+      if (screening || exiting || finishLeave || closeButton.disabled) return false;
       return new Promise<boolean>(resolve => { finishLeave = resolve; close(); });
     },
     close,

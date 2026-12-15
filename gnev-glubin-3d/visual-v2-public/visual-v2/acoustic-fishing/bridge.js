@@ -142,7 +142,7 @@
   }
 
   function handleClose() {
-    if (hasDied) return;
+    if (hasDied || window.GDFishingScene.screening) return;
     if (!ensureApi()) {
       send({ type: 'close-blocked', reason: 'Лодочная сцена ещё не готова.' });
       return;
@@ -174,6 +174,10 @@
 
   window.GDFishingScene = {
     leave: handleClose, died: emitDeath,
+    shoreFilm(event) {
+      this.screening = event === 'start';
+      send({ type: 'shore-film', event });
+    },
     publish() { if (isOpen) emitStatus(); },
   };
 
@@ -205,6 +209,10 @@
       handleClose();
       return;
     }
+    if (type === 'shore-clip' && data.clip instanceof Blob) {
+      api?.prepareShoreFilm?.(data.clip);
+      return;
+    }
     if (type === 'argos-cloak-art' && isOpen && data.art instanceof Blob) {
       void api.setArgosCloakArt?.(data.art).catch(error => console.warn('Не отрисовался плащ Аргоса.', error));
       return;
@@ -225,6 +233,7 @@
   });
 
   document.addEventListener('keydown', event => {
+    if (window.GDFishingScene.screening) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.code !== 'Escape' && event.code !== 'KeyP') return;
     const current = status();

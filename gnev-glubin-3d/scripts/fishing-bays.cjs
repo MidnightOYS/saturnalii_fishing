@@ -69,7 +69,7 @@ module.exports = function splitBays(source) {
   between('<img id="bay-reflection"', '</div>', slot('reflection'), trident, 'reflection');
   between('<video id="shore-house-film"', '<script>', slot('film'), trident, 'film');
   between('// From the distant ridge to the wrecks.', '\n</script>\n  <canvas id="swimmers"', slot('ships'), shipwreck, 'ships');
-  between('class IthacaShoreHouse {', '\n</script>', slot('home'), trident, 'home');
+  between('class IthacaShoreHouse extends (', '\n</script>', slot('home'), trident, 'home');
   between('  mountLocations() {', '  paintStars() {', '');
   between('    const source = byId("sea");', '    this.referenceWidth = camera.panoramaWidth', [
     '    this.coast = byId("bay-coast");',

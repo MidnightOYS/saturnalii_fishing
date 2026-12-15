@@ -1,3 +1,4 @@
+import { prepareShoreFilm } from './fishing/shore-film';
 import { pageGraphics } from './graphics';
 import { createMenuFrame } from './menu';
 import { openingFile, savedMovie, storeMovie, forgetMovie } from './opening-cache';
@@ -192,6 +193,7 @@ async function start() {
   }
   const compact = profile.slow || matchMedia('(max-width:760px), (max-height:500px)').matches;
   const film = movie('visual-v2/intro/' + (compact ? 'prologue-720.mp4' : 'prologue.mp4'));
+  void prepareShoreFilm();
   const tide = await background();
   const items = tide ? [tide, film] : [film];
   let frame: HTMLIFrameElement | undefined;

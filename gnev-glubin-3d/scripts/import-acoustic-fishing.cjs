@@ -47,6 +47,25 @@ function installFishingScene(source, output = defaultOutput) {
     tail = tail.replace(marker, () => replacement);
   }
 
+  // Preserve the artist's mask, lighting, and aim geometry. Replace the
+  // standalone preview player (no source, localStorage inside a sandbox).
+  const start = tail.indexOf('class IthacaShoreHouse {');
+  const end = tail.indexOf('\n</script>', start);
+  const house = tail.slice(start, end);
+  const mask = house.indexOf('    const mask = document.createElement("canvas");');
+  const events = house.indexOf('    this.film.addEventListener("ended"');
+  const place = house.indexOf('  place([left, shoreWidth');
+  const play = house.indexOf('  start() {');
+  const film = house.indexOf('    this.film = byId("shore-house-film");');
+  if (!(start > 0 && end > start && film > 0 && mask > film && events > mask && place > events && play > place))
+    throw Error('Unexpected shore house layout');
+  edit(house, 'class IthacaShoreHouse extends (' + require('./bays/shore-film.cjs') + ') {\n' +
+    '  constructor(landmark) {\n    super();\n' +
+    house.slice(house.indexOf('    this.landmark = landmark;'), film) +
+    house.slice(mask, events) + '  }\n' +
+    house.slice(place, play).replace('return !this.site.hidden && !this.spent',
+      'return this.ready && !this.site.hidden && !this.spent') + '}');
+
   const fishingAudioOverrides = require('./acoustic-fishing-tuning.cjs')(edit);
   require('./acoustic-fishing-seams.cjs')(edit);
   // The original embedded assignment contains the two samples being replaced.

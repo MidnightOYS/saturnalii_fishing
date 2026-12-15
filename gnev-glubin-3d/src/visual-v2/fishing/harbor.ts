@@ -124,6 +124,7 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
     get activeSpot() { return host.hidden ? undefined : atSpot; },
     get open() { return scene.open; },
     get visible() { return scene.visible; },
+    get screening() { return scene.screening; },
     get nightPending() { return scene.nightPending; },
     update(position: Point, mapPhase: Phase, inputBlocked: boolean) {
       // Approach distance is only a preload hint, never a gameplay trigger.
