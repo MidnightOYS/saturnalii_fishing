@@ -1,6 +1,24 @@
 /** One loop shared by the map, the fishing deck and the shop. */
 export function mountGameMusic(track: HTMLAudioElement) {
   let clock: number | null = null;
+  let volume = track.volume;
+  let reeling = false;
+  let duckGain = 1;
+  let fadeFrame = 0;
+
+  function fadeMusic(target: number, duration: number) {
+    cancelAnimationFrame(fadeFrame);
+    if (duckGain === target) return;
+    const from = duckGain;
+    const start = performance.now();
+    function step(now: number) {
+      const progress = Math.max(0, Math.min(1, (now - start) / duration));
+      duckGain = progress < 1 ? from + (target - from) * progress : target;
+      track.volume = volume * duckGain;
+      if (progress < 1) fadeFrame = requestAnimationFrame(step);
+    }
+    fadeFrame = requestAnimationFrame(step);
+  }
 
   function align() {
     if (clock === null) return;
@@ -47,8 +65,15 @@ export function mountGameMusic(track: HTMLAudioElement) {
       clock = null;
     },
     setVolume(level: number) {
-      track.volume = level / 100;
+      volume = level / 100;
+      track.volume = volume * duckGain;
       track.muted = level === 0;
+    },
+    setReeling(active: boolean) {
+      if (active === reeling) return;
+      reeling = active;
+      if (!active) fadeMusic(1, 320);
+      else if (Math.random() < 1 / 3) fadeMusic(.4, 220);
     },
   };
 }

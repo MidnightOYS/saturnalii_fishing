@@ -23,7 +23,7 @@ export interface AcousticPrototypeOptions {
 }
 
 /** Full-screen host for the original illustrated Ithaca prototype. */
-export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransition, bridge: MenuBridge) {
+export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransition, bridge: MenuBridge, onReeling: (active: boolean) => void) {
   const url = new URL('acoustic-fishing/index.html', assetRoot);
   const dialog = document.createElement('dialog');
   dialog.id = 'acoustic-prototype-dialog';
@@ -59,6 +59,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     completeLoad = undefined;
   }
   function cleanFrame() {
+    onReeling(false);
     loaded();
     clearTimeout(closeTimer);
     port?.close();
@@ -72,6 +73,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   function finish(fatal = false) {
     if (!options || exiting) return;
     exiting = true;
+    onReeling(false);
     const { onDeath, onClose } = options;
     const returnFocus = focusBefore;
     if (fatal) onDeath?.();
@@ -192,6 +194,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
         return;
       }
       if (data?.type === 'state' || data?.type === 'closed') {
+        onReeling(data.type === 'state' && data.phase === 'fight');
         const state = readShopState(data.state);
         if (state) options.onState?.(state, {
           firstCasts: readFirstCasts(data.firstCasts),

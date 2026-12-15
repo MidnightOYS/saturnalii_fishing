@@ -885,6 +885,7 @@ async function start(initialTime: number) {
     settings: acousticFishingSettings,
     transition,
     getTime: () => gameTime,
+    onReeling: gameMusic.setReeling,
     onState(state, progress) {
       const casts = progress.firstCasts;
       if (firstCasts !== undefined && casts !== undefined) firstCasts = Math.max(firstCasts, casts);

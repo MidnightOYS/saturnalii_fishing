@@ -29,6 +29,8 @@ const Balance = {`);
 class BoatRhythmFight {`);
   edit('    this.kind = kind;\n    this.chart = chart;\n    this.clock = clock;',
     '    gdReadFishingThresholds();\n    this.kind = kind;\n    this.chart = chart;\n    this.clock = clock;');
+  edit('    this.earlyWindow = boatRhythmEarly + this.assist;\n    this.lateWindow = boatRhythmLate + this.assist;',
+    '    this.earlyWindow = (boatRhythmEarly + this.assist) * 1.1;\n    this.lateWindow = (boatRhythmLate + this.assist) * 1.1;');
 
   const sourceValues = [
     ['get castDuration() { return .75; }', `get castDuration() { return ${num('castSeconds', '.75')}; }`],

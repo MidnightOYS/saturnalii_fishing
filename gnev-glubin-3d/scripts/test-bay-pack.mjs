@@ -20,6 +20,30 @@ test('only content-addressed paths are eligible for a long cache', () => {
   }
 });
 
+test('fishing reloads an outdated shared image before rejecting the scene', async () => {
+  const handlers = {}, requests = [];
+  const manifest = [['./visual-v2/ithaca-shop/catch-atlas.webp', 7, 'image/webp']];
+  const frame = {
+    src:'https://local.test/?bay=trident', contentWindow:{}, isConnected:true,
+    hasAttribute:()=>false, dispatchEvent(){},
+  };
+  const document = {baseURI:'https://local.test/', querySelector:()=>frame};
+  const window = {addEventListener(key,handler){handlers[key]=handler;}};
+  const fetch = async (file, { cache }) => {
+    requests.push([file, cache]);
+    return {ok:true, blob:async()=>new Blob([cache==='reload' ? 'current' : 'old'])};
+  };
+  runInNewContext('('+art.serveArt+')(manifest)', {window,document,manifest,URL,AbortController,Event,fetch,
+    MutationObserver:class {observe(){}},clearTimeout,setTimeout});
+  const response = await new Promise(resolve => {
+    handlers.message({origin:'null',source:frame.contentWindow,data:'ithaca:request-art',ports:[{
+      postMessage:resolve,close(){}
+    }]});
+  });
+  assert.deepEqual(requests, [[manifest[0][0], 'default'], [manifest[0][0], 'reload']]);
+  assert.equal(await response.blobs[0].text(), 'current');
+});
+
 test('changing course ignores a late A response and an early click shares the B transfer', async () => {
   const handlers = {}, requests = [], replies = [];
   let releaseA, releaseB;

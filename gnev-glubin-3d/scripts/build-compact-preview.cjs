@@ -140,10 +140,14 @@ async function packScene(index) {
   const commonBytes = sizeOf('');
   const dayBytes = commonBytes + sizeOf('trident');
   assert(dayBytes < 54000000, 'First daytime entry exceeded the artwork budget: '+dayBytes);
-  write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js"></script></html>');
-  write('visual-v2/acoustic-fishing/boot.js', '(' + openScene + ')(' + imageCount + ',' + assembleBay + ');');
-  write('fishing-art.js', '(' + serveArt + ')(' + JSON.stringify(manifest) + ');');
+  const boot = '(' + openScene + ')(' + assembleBay + ');';
+  const loader = '(' + serveArt + ')(' + JSON.stringify(manifest) + ');';
+  write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js?v=' +
+    sha(boot).slice(0,16) + '"></script></html>');
+  write('visual-v2/acoustic-fishing/boot.js', boot);
+  write('fishing-art.js', loader);
   return { refs:refs.length, unique:manifest.length, shared, dayBytes,
+    loaderVersion:sha(loader).slice(0,16),
     commonBytes, tridentBytes:sizeOf('trident'), shipwreckBytes:sizeOf('shipwreck'), nightBytes:sizeOf('night'),
     artBytes:manifest.reduce((n,[,s])=>n+s,0),
     optimized, saved };
@@ -203,7 +207,7 @@ async function build() {
     if (!/\.(?:otf|webp|png)$/.test(file)) continue;
     const bytes = read(file);
     const isTile = tiles.includes(file);
-    if (isTile || (/^(?:visual-v2\/(?:sprites|fauna)\/|assets\/roman-one-).*\.png$/.test(file) && bytes.length > 45000)) {
+    if (isTile || (/^visual-v2\/(?:sprites|fauna)\/.*\.png$/.test(file) && bytes.length > 45000)) {
       const converted = await convert(bytes, file);
       assert(!isTile || converted, 'Day tiles must stay in the same format as each other');
       if (converted) {
@@ -238,7 +242,7 @@ async function build() {
     let source = bytes.toString('utf8');
     if (file === 'index.html' || file === 'visual-v2.html') {
       assert(source.includes('</head>'));
-      source = source.replace('</head>', '<script defer src="./fishing-art.js"></script></head>');
+      source = source.replace('</head>', '<script defer src="./fishing-art.js?v=' + pack.loaderVersion + '"></script></head>');
     }
     if (/^assets\/visual-v2-.*\.js$/.test(file)) {
       source = source.replace(/(tiles\/\$\{\w+\}-\$\{\w+\})\.png/g, (_, stem) => {

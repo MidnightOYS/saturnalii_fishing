@@ -50,7 +50,7 @@
   position: relative; display: block; margin-inline: auto; font-size: 0;
   height: calc(var(--key-width) * 936 / 3840); isolation: isolate;
   width: var(--key-width);
-  background: url("./guide-space.webp") center / 100% 100% no-repeat;
+  background: url("./guide-space.webp?inline") center / 100% 100% no-repeat;
 }
 .space-guide span {
   /* Keep the original line box so only the caption moves up by 5px. */

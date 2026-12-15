@@ -8,6 +8,7 @@
   let readySent = false;
   let isOpen = false;
   let hasDied = false;
+  let deckOar = null;
   let lastSnapshot = '';
 
   function send(message) {
@@ -36,6 +37,7 @@
       emitDeath();
       return;
     }
+    deckOar?.classList.toggle('oar-return-hint', !!current.oarReturnHint);
     const message = {
       type: 'state',
       state: current.state ?? null,
@@ -86,10 +88,20 @@
     // Reuse the moving, clipped hit target and the scene's existing hover and press sounds.
     const oar = document.getElementById('oar-target');
     if (!oar) return;
+    deckOar = oar;
     oar.removeAttribute('aria-hidden');
     oar.setAttribute('role', 'button');
     oar.setAttribute('aria-label', 'Весло — вернуться на карту');
     oar.tabIndex = 0;
+    const painting = oar.nextElementSibling;
+    const wood = painting?.querySelector('img');
+    if (wood && !painting.querySelector('.oar-return-glint')) {
+      const glint = new Image();
+      glint.alt = '';
+      glint.className = 'oar-return-glint';
+      glint.src = wood.currentSrc || wood.src;
+      painting.append(glint);
+    }
     oar.addEventListener('keydown', event => {
       if (event.key !== 'Enter' && event.code !== 'Space') return;
       event.preventDefault();

@@ -23,7 +23,7 @@
 }
 .pause-mark > span {
   --side: -1;
-  --stroke: url("./roman-one.png");
+  --stroke: url("./roman-one.webp?inline");
   position: absolute;
   left: 50%;
   top: 50%;

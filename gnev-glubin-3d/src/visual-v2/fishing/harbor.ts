@@ -20,14 +20,15 @@ type Options = {
   transition: SceneTransition;
   getTime: () => PhaseBlend;
   onBegin: (playtest: boolean) => void;
+  onReeling: (active: boolean) => void;
   onState: NonNullable<AcousticPrototypeOptions['onState']>;
   onDeath: () => void;
 };
 
-export function mountHarborFishing({ preload, host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onState }: Options) {
+export function mountHarborFishing({ preload, host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onReeling, onState }: Options) {
   const button = host.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const hint = host.querySelector<HTMLParagraphElement>('#fishing-cast-hint')!;
-  const scene = mountAcousticPrototype(assetRoot, transition, bridge);
+  const scene = mountAcousticPrototype(assetRoot, transition, bridge, onReeling);
   const spots = harborFishingSpots(width, height);
   let inventory: FishingInventory | undefined;
   let loadFailed = false;
@@ -57,12 +58,6 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
     return moonAtNight && phase !== 'night' && FISHING_CATCH_CHARTS.find(chart => chart.id === track)?.fish === 'ocean-sunfish';
   }
 
-  function noBaitHint(basket: FishingInventory) {
-    const { items, coins } = basket.getState();
-    return !items.length && coins < basket.wormPrice
-      ? 'В лавке можно бесплатно взять одного червя.' : 'Нет наживки. Пополни запас в лавке.';
-  }
-
   function refresh() {
     viewDirty = false;
     button.setAttribute('aria-expanded', String(scene.open));
@@ -70,7 +65,6 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
     if (host.hidden) return;
     const message = loadFailed ? 'Не удалось загрузить корзину.'
       : !inventory ? 'Загружаем корзину…'
-      : !inventory.availableBait() ? noBaitHint(inventory)
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
@@ -84,7 +78,7 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
   function enter(mode: AcousticPrototypeMode, chartId?: string) {
     if (!inventory || scene.open) return false;
     const live = mode === 'deck';
-    if (live && (!atSpot || blocked || !settings.value.liveSpots || moonUnavailable() || !inventory.availableBait())) return false;
+    if (live && (!atSpot || blocked || !settings.value.liveSpots || moonUnavailable())) return false;
     const checkpoint = live ? readHarborCheckpoint() : undefined;
     const opened = scene.start({
       mode,

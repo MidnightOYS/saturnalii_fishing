@@ -47,6 +47,39 @@ button:focus-visible { outline: none; filter: brightness(1.16); }
 #oar-target:not([inert]):focus-visible + .painted-oar {
   filter: drop-shadow(0 0 1px #fff4bf) drop-shadow(0 0 .30cqw #ffd88c);
 }
+.painted-oar img.oar-return-glint {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: brightness(1.8) saturate(.75);
+  opacity: .68;
+  mask-image: linear-gradient(110deg, transparent 43%, #000 50%, transparent 57%);
+  mask-size: 300% 100%;
+  mask-repeat: no-repeat;
+}
+
+#oar-target.oar-return-hint:not([inert]) + .painted-oar .oar-return-glint {
+  display: block;
+  animation: oar-return-glint 3.2s ease-in-out infinite;
+}
+
+@keyframes oar-return-glint {
+  0%, 12% { mask-position: 100% 0; }
+  57%, 100% { mask-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #oar-target.oar-return-hint:not([inert]) + .painted-oar .oar-return-glint {
+    display: none;
+    animation: none;
+  }
+
+  #oar-target.oar-return-hint:not([inert]) + .painted-oar img {
+    filter: brightness(1.28);
+  }
+}
+
 [data-hosted-fishing] #sky-controls:not(:has(#rhythm-test)),
 [data-hosted-fishing] #bay-switch,
 [data-hosted-fishing] #sky-controls [data-sky] {

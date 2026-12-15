@@ -17,6 +17,31 @@ module.exports = function patchScene(edit) {
   edit('if (bay) bay.resize(box.width * devicePixelRatio / 1600);',
     'if (bay) bay.resize(box.width * density / 1600);');
 
+  // The water reuses its last frame while paused or still. Keep its pixels
+  // when the browser recomposites the zoomed scene.
+  edit('this.canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false})',
+    'this.canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false, preserveDrawingBuffer:true})');
+  edit('      this.uniforms = Object.fromEntries(["view","shore","light","flowTime"].map(k => [k,gl.getUniformLocation(program,k)]));',
+    `      if (gl.getError() !== gl.NO_ERROR) { this.useCanvas2D(); return; }
+      this.uniforms = Object.fromEntries(["view","shore","light","flowTime"].map(k => [k,gl.getUniformLocation(program,k)]));`);
+  edit('  useCanvas2D() {\n    this.gl = null;',
+    '  useCanvas2D() {\n    if (this.fallback) return;\n    this.gl = null;');
+  edit('  draw(view, shore, lighting, time) {',
+    '  draw(view, shore, lighting, time, casting = false) {');
+  edit('    this.water.draw([left,top,width,900/c.zoom],this.shore,lighting,this.elapsedFlow);',
+    '    this.water.draw([left,top,width,900/c.zoom],this.shore,lighting,this.elapsedFlow,c.run.phase === "cast");');
+  edit('    if (this.last && state.every((v,i) => v === this.last[i])) return;\n    this.last = state;',
+    `    if (this.last && state.every((v,i) => v === this.last[i])) return;
+    const viewChanged = !this.last || view.some((value, i) => value !== this.last[i]);
+    this.last = state;`);
+  edit('    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);',
+    `    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // Check during a cast even before the camera starts moving.
+    if (gl.isContextLost() || ((casting || viewChanged) && gl.getError() !== gl.NO_ERROR)) {
+      this.useCanvas2D();
+      this.draw(view, shore, lighting, time);
+    }`);
+
   // The host can provide the first daytime deck before the night illustrations.
   edit('if ([...stage.querySelectorAll("img")].some(img => !img.naturalWidth))',
     'if ([...stage.querySelectorAll("img:not([data-night-slot])")].some(img => !img.naturalWidth))');
@@ -64,7 +89,7 @@ module.exports = function patchScene(edit) {
       if (empty && !run.bag && !stop) window.GDFishingScene?.publish?.();
       if (!noBait.hidden) {
         const free = !run.items.length && run.coins < window.GDFishingScene?.settings?.wormPrice;
-        const hint = free ? "В ЛАВКЕ МОЖНО ВЗЯТЬ ЧЕРВЯ БЕСПЛАТНО" : "НЕТ НАЖИВКИ";
+        const hint = free ? "В ЛАВКЕ МОЖНО ВЗЯТЬ ЧЕРВЯ БЕСПЛАТНО" : "НЕТ НАЖИВКИ. ЗАГЛЯНИ В ЛАВКУ";
         if (noBait.textContent !== hint) noBait.textContent = hint;
       }`);
 
@@ -233,8 +258,10 @@ module.exports = function patchScene(edit) {
       },
       status() {
         const end = byId("night-end"), basketDialog = byId("bag");
+        const occupiedCells = run.items.reduce((cells, item) => cells + Items[item.kind].cells.length, 0);
         return {
           phase: run.phase,
+          oarReturnHint: run.outOfBait || occupiedCells >= .8 * run.gridWidth * run.gridHeight,
           firstCasts: run.firstCasts,
           nightSeen: !!bow.nightSeen,
           waveActive: bow.waveActive,
@@ -345,11 +372,11 @@ module.exports = function patchScene(edit) {
           return {ok:true, intent, state:snapshotForHost()};
         }
         if (intent !== "cast" && intent !== "deck") return {ok:false, reason:"Неизвестный режим рыбалки."};
-        if (run.outOfBait) return {ok:false, reason:"Нет наживки."};
         if (intent === "deck") {
           sync();
           return {ok:true, intent, state:snapshotForHost(), phase:run.phase};
         }
+        if (run.outOfBait) return {ok:false, reason:"Нет наживки."};
         act();
         return {ok:run.phase === "cast", intent, state:snapshotForHost(), phase:run.phase};
       },

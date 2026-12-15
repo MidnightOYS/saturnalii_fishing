@@ -4,11 +4,13 @@ function serveArt(manifest) {
   const cache = new Map();
   let idle;
   async function fetchArt([file,size,mime], signal, priority) {
-    const response = await fetch(file, {mode:'same-origin',signal,priority});
-    if (!response.ok) throw new Error(file);
-    const blob = await response.blob();
-    if (blob.size !== size) throw new Error(file);
-    return blob.slice(0,size,mime);
+    for (const cache of ['default', 'reload']) {
+      const response = await fetch(file, {mode:'same-origin',signal,priority,cache});
+      if (!response.ok) continue;
+      const blob = await response.blob();
+      if (blob.size === size) return blob.slice(0,size,mime);
+    }
+    throw new Error(file);
   }
 
   // Keys are immutable per build. A warm request and an active frame share one
@@ -149,7 +151,7 @@ function assembleBay(engine, fragments) {
   return engine.replace(/__ITHACA_BAY_([a-zA-Z0-9]+)__/g, (_, key)=>fragments[key]||'');
 }
 
-function openScene(count, assemble) {
+function openScene(assemble) {
   const channel = new MessageChannel();
   const port = channel.port1;
   async function installNight(blobs) {
@@ -166,11 +168,15 @@ function openScene(count, assemble) {
   }
   port.onmessage = async ({ data }) => {
     const blobs = data?.blobs;
-    if (!Array.isArray(blobs) || blobs.length !== count+3 || !blobs.every(b => b === null || b instanceof Blob)) {
+    if (!Array.isArray(blobs) || blobs.length < 3 || !blobs.every(b => b === null || b instanceof Blob)) {
       parent.postMessage({ type: 'open-blocked', reason: 'Не загрузились изображения рыбалки.' }, '*');
       port.close();
       return;
     }
+    // The host sends three layout entries after the art slots. Read their
+    // positions from the actual response so a cached loader cannot impose
+    // another release's artwork count on this scene.
+    const count = blobs.length - 3;
     if (data.night) {
       try { await installNight(blobs); port.postMessage('night-ready'); port.close(); }
       catch { port.postMessage('night-error'); }
