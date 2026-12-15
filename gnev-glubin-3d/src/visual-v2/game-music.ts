@@ -32,6 +32,8 @@ type Lane = {
 /** One transport across map, shop and fishing. The menu and films own their sound. */
 export function mountGameMusic() {
   let context: AudioContext | undefined;
+  let contextWanted = false;
+  let contextTransition: Promise<void> | undefined;
   let volume: GainNode;
   let duck: GainNode;
   let reeling = false;
@@ -42,8 +44,23 @@ export function mountGameMusic() {
   let fading: Lane | undefined;
   const clips = new Map<string, Clip>();
 
+  function syncContext() {
+    const ctx = context;
+    const wanted = contextWanted;
+    if (!ctx || contextTransition || ctx.state === 'closed' || ctx.state === (wanted ? 'running' : 'suspended')) return;
+    // Chrome can report a running context with a frozen sample clock when
+    // suspend overtakes resume. Keep the first resume on the gesture stack.
+    contextTransition = wanted ? ctx.resume() : ctx.suspend();
+    const settled = () => {
+      contextTransition = undefined;
+      if (contextWanted !== wanted) syncContext();
+    };
+    void contextTransition.then(settled, settled);
+  }
+
   function unlock() {
-    if (context && context.state !== 'running') void context.resume().catch(() => {});
+    contextWanted = true;
+    syncContext();
   }
 
   function listen(enabled: boolean) {
@@ -194,11 +211,14 @@ export function mountGameMusic() {
     playing = false;
     listen(false);
     // Freeze both the scheduled samples and any in-progress crossfade.
-    void context?.suspend().catch(() => {});
+    contextWanted = false;
+    syncContext();
   }
 
   function stop() {
     pause();
+    contextWanted = false;
+    syncContext();
     end(current);
     end(fading);
     current = fading = undefined;

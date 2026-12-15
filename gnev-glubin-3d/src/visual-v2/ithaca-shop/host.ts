@@ -294,6 +294,11 @@ export function mountIthacaShop(
       // A full prologue lasts longer than the ordinary one-minute revisit window.
       evictionTimer = window.setTimeout(() => { if (!dialog.open) resetFrame(); }, 180000);
     },
+    releasePreparedFrame() {
+      // Reusing the hidden rooms is useful at the dock. A fishing scene needs
+      // the GPU memory held by their water, workshop and lighting buffers.
+      if (!dialog.open && frame) resetFrame();
+    },
     get open() { return dialog.open; },
     setControls(value: SceneControls) {
       if (!dialog.open || !ready) return;

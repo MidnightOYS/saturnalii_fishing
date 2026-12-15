@@ -6,7 +6,7 @@ const slider = (initial: number, min: number, max: number, step = 1): Range => [
 export const settingsSpec = {
   downpour: { enabled: true, strength: slider(100, 0, 130), density: slider(100, 25, 180), speed: slider(100, 25, 180) },
   silver: { enabled: false, strength: slider(100, 0, 130), density: slider(100, 25, 180), speed: slider(100, 25, 180) },
-  waves: { enabled: true, strength: slider(100, 0, 150), speed: slider(100, 0, 180), foam: slider(100, 0, 160) },
+  waves: { enabled: true, strength: slider(100, 0, 150), speed: slider(100, 0, 180) },
   glass: {
     enabled: true, strength: slider(100, 0, 100), count: slider(15, 1, 36), flow: slider(60, 0, 100),
     smallSize: slider(100, 30, 180), largeSize: slider(100, 30, 180), largeShare: slider(25, 5, 65),

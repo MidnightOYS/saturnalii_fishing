@@ -136,7 +136,7 @@ function hullOutline(hull: Object3D, waterline: HullWaterline, scale: number) {
 export function createPoseidonBoat(options: BoatOptions) {
   const crewRoot = new Group();
   const waterRoot = new Group();
-  const { boat, character, updateDog, hullReady, ready: crewReady } = createCrew(crewRoot, clipSubmergedHull);
+  const { boat, character, updateDog, setDogCloak, hullReady, ready: crewReady } = createCrew(crewRoot, clipSubmergedHull);
   const unitScale = { value: 1 };
   let runtimeReady = false;
   let outline: readonly (readonly [number, number])[] = [];
@@ -231,6 +231,7 @@ export function createPoseidonBoat(options: BoatOptions) {
     water: waterRoot,
     motion,
     ready,
+    setDogCloak,
     update,
     stop,
     reset,

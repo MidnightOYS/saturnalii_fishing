@@ -11,6 +11,8 @@ export type ShopState = {
   freeWormId?: number;
   moonSecured: boolean;
   ownsCloak: boolean;
+  /** Older saves record the purchase only; an owned cloak starts equipped. */
+  cloakEquipped?: boolean;
   items: ShopItem[];
 };
 
@@ -38,7 +40,7 @@ function isInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): 
 
 export function readShopState(value: unknown): ShopState | undefined {
   if (!value || typeof value !== 'object') return;
-  const { version, basket, coins, instrument, activeBait, nextId, freeWormId, moonSecured, ownsCloak, items } =
+  const { version, basket, coins, instrument, activeBait, nextId, freeWormId, moonSecured, ownsCloak, cloakEquipped, items } =
     value as Partial<Record<keyof ShopState, unknown>>;
   if (version !== 1 || (basket !== 'wicker' && basket !== 'leather') || !isInteger(coins, 0)
     || (instrument !== 'wooden-harp' && instrument !== 'golden-harp')
@@ -65,5 +67,7 @@ export function readShopState(value: unknown): ShopState | undefined {
   return { version, basket, coins, instrument, activeBait, nextId, moonSecured: moonSecured === true,
     freeWormId: isInteger(freeWormId, 1, nextId) && inventory.some(item =>
       item.id === freeWormId && item.kind === 'bait-worm') ? freeWormId : undefined,
-    ownsCloak: ownsCloak === true, items: inventory };
+    ownsCloak: ownsCloak === true,
+    cloakEquipped: ownsCloak === true && (cloakEquipped === undefined || cloakEquipped === true),
+    items: inventory };
 }

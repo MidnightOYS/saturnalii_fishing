@@ -1824,12 +1824,39 @@ function createCrew(root, clipHullMaterial) {
     });
     dogPose = createDogPose(dog);
     hull.add(dog);
+    return dog;
   });
+
+  // Cosmetic only: no extra asset request or geometry on a bare dog. A player
+  // may take the cloak off again while its chunk is still in flight.
+  let cloak;
+  let cloakWanted = false;
+  let loadingCloak = false;
+  async function setDogCloak(equipped) {
+    cloakWanted = equipped;
+    if (cloak) {
+      cloak.visible = equipped;
+      return;
+    }
+    if (!equipped || loadingCloak) return;
+    loadingCloak = true;
+    try {
+      const [dog, { createArgosCloak }] = await Promise.all([dogReady, import("./argos-cloak.mjs")]);
+      if (cloakWanted) cloak = createArgosCloak(dog, We);
+    } catch (error) {
+      // The purchase is saved independently. A missing cosmetic must never
+      // block loading the harbor or reset the player's voyage.
+      console.warn("Не удалось надеть плащ Аргоса", error);
+    } finally {
+      loadingCloak = false;
+    }
+  }
 
   return {
     boat,
     character,
     hullReady,
+    setDogCloak,
     updateDog(dt, turnRate, speed, standing) {
       dogPose?.update(dt, turnRate, speed, standing);
     },

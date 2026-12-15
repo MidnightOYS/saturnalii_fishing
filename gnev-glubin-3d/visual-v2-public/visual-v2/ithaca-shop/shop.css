@@ -382,6 +382,9 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
 .price-side:last-child { left: auto; right: -4.2%; transform: scaleX(-1); }
 .price > span, .price .coin { position: relative; top: 4%; }
 .offer.expensive .price { color: var(--gd-price-unavailable); }
+/* After a single purchase the same brass plaque controls Argos' outfit. */
+.offer[aria-pressed] .price { font-size: min(1.36cqw,2.94cqh); }
+.offer[aria-pressed] .price .coin { display: none; }
 /* The foot of the sign stays on the shelf as the face falls away from the viewer. */
 .sold-tag { pointer-events: none; }
 .sold-tag .price {

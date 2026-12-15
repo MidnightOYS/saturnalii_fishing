@@ -112,7 +112,7 @@ const IthacaTrade = (() => {
     if (run.pending || run.fallen.length || run.held) throw Error("Сначала завершите укладку улова.");
     return {version:1, basket:run.basket, coins:run.coins, instrument:run.instrument,
       activeBait:run.availableBait ?? run.activeBait ?? "bait-worm", nextId:run.nextId, moonSecured:!!run.moonSecured, ownsCloak:run.ownsCloak,
-      freeWormId:run.freeWormId,
+      cloakEquipped:run.ownsCloak && run.cloakEquipped, freeWormId:run.freeWormId,
       items:run.items.map(({id,kind,x,y,turns,count}) => ({id,kind,x,y,turns,count}))};
   }
 
@@ -142,6 +142,7 @@ const IthacaTrade = (() => {
     if (!Number.isSafeInteger(nextId) || nextId < Math.max(0,...ids)) throw Error("Некорректный счётчик предметов.");
     Object.assign(run,{items,coins,instrument,activeBait,nextId,basket:state.basket,
       moonSecured:!!state.moonSecured,ownsCloak:state.ownsCloak ?? false,
+      cloakEquipped:state.ownsCloak === true && (state.cloakEquipped === undefined || state.cloakEquipped === true),
       freeWormId:items.find(item => item.kind==="bait-worm" && item.id===state.freeWormId)?.id,
       offer:null,pending:null,fallen:[]});
     run.select(null);
@@ -274,6 +275,7 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     this.coins = 24;
     this.bag = true;
     this.ownsCloak = false;
+    this.cloakEquipped = false;
     this.items.push(this.item("red-mullet",0,0), this.item("brown-meagre",2,0),
       this.item("long-snouted-seahorse",4,0), this.item("pilotfish",0,2), this.item("john-dory",3,2));
   }
@@ -344,9 +346,16 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
   }
 
   buyCloak() {
-    if (!this.bag || this.held || this.ownsCloak || this.coins < argosCloak.price) return false;
-    this.ownsCloak = true;
+    if (!this.bag || this.held || this.pending || this.fallen.length || this.ownsCloak || this.coins < argosCloak.price) return false;
+    this.ownsCloak = this.cloakEquipped = true;
     this.coins -= argosCloak.price;
+    this.inventoryVersion++;
+    return true;
+  }
+
+  toggleCloak() {
+    if (!this.bag || this.held || this.pending || this.fallen.length || !this.ownsCloak) return false;
+    this.cloakEquipped = !this.cloakEquipped;
     this.inventoryVersion++;
     return true;
   }

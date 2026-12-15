@@ -16,8 +16,6 @@ uniform sampler2D u_mask;
 uniform float u_waveTime;
 uniform float u_rainTime;
 uniform float u_surf;
-uniform bool u_openWater;
-uniform float u_foam;
 uniform vec2 u_rain;
 
 float hash21(vec2 p) {
@@ -62,22 +60,6 @@ vec2 rollingSwell(vec2 p, float time) {
   return vec2((crest * .85 + wake * .24) * rise * (.76 + ripple * .24), shoulder * rise);
 }
 
-vec3 rollingFoam(vec2 p, float shore, float time) {
-  float shelter = noise21(p * .0093 + vec2(1.7, 4.0));
-  float shape = noise21(p * .018 + vec2(time * .065, -time * .08));
-  float period = time * 1.55 + p.x * .009 + p.y * .014 + shelter * 3.8;
-  float push = .5 + .5 * sin(period);
-  float reach = (15.0 + 26.0 * push) * (.66 + shelter * .34);
-  float bend = (shape - .5) * 11.0;
-  float aa = clamp(fwidth(shore) * .72, .68, 5.2);
-  float front = band(shore - reach + bend, 1.45 + push * 1.15, aa + 3.8);
-  float exposed = smoothstep(.21, .66, shelter);
-  float sheet = (1.0 - smoothstep(reach * .32, reach + 6.5, shore + bend)) * smoothstep(.16, .91, shape);
-  float lastWash = band(shore - reach * .64 + bend * .62, 2.1, aa + 5.7);
-  float brightness = (.32 + .55 * push) * (.22 + exposed * .78) * (.62 + shape * .38);
-  return vec3(sheet * (.24 + push * .25), (front * .82 + lastWash * .20) * brightness, 0.0);
-}
-
 float rainRipples(vec2 p, float t, float scale) {
   vec2 box = floor(p / scale);
   float id = hash21(box + 19.13);
@@ -100,16 +82,11 @@ void main() {
   float waterMask = 1.0 - smoothstep(.025, .15, mask.b);
   vec4 result = vec4(0.0);
   if (u_surf > .001) {
-    if (u_openWater) {
-      vec2 waves = rollingSwell(p, u_waveTime);
-      float trough = waves.y * smoothstep(8.0, 72.0, shore);
-      result = over(result, vec3(.022, .052, .10), trough * .38 * u_surf);
-      result = over(result, vec3(.13, .39, .55), waves.y * .22 * u_surf);
-      result = over(result, vec3(.73, .90, .98), waves.x * .85 * u_surf);
-    }
-    vec3 foam = rollingFoam(p, shore, u_waveTime);
-    result = over(result, vec3(.28, .54, .69), foam.x * .58 * u_surf * u_foam);
-    result = over(result, vec3(.66, .84, .93), foam.y * .91 * u_surf * u_foam);
+    vec2 waves = rollingSwell(p, u_waveTime);
+    float trough = waves.y * smoothstep(8.0, 72.0, shore);
+    result = over(result, vec3(.022, .052, .10), trough * .38 * u_surf);
+    result = over(result, vec3(.13, .39, .55), waves.y * .22 * u_surf);
+    result = over(result, vec3(.73, .90, .98), waves.x * .85 * u_surf);
   }
   if (u_rain.x > .001) {
     float splash = rainRipples(p, u_rainTime, 25.0);
@@ -130,8 +107,6 @@ export function createWaterWeather(mask: Texture) {
     u_waveTime: { value: 0 },
     u_rainTime: { value: 0 },
     u_surf: { value: 0 },
-    u_openWater: { value: true },
-    u_foam: { value: 0 },
     u_rain: { value: new Vector2() },
   };
   const scene = new Scene();
@@ -145,7 +120,7 @@ export function createWaterWeather(mask: Texture) {
   scene.add(mesh);
 
   return (renderer: WebGLRenderer, view: Vector4, waveTime: number, rainTime: number, weight: number, settings: StormSettings, openWater: boolean) => {
-    const waves = amount(settings.waves);
+    const waves = openWater ? amount(settings.waves) : 0;
     const rain = amount(settings.downpour);
     const silver = amount(settings.silver);
     if (weight <= .001 || waves + rain + silver <= .001) return;
@@ -153,8 +128,6 @@ export function createWaterWeather(mask: Texture) {
     uniforms.u_waveTime.value = waveTime;
     uniforms.u_rainTime.value = rainTime;
     uniforms.u_surf.value = waves * weight;
-    uniforms.u_openWater.value = openWater;
-    uniforms.u_foam.value = settings.waves.foam / 100;
     uniforms.u_rain.value.set(rain * weight, silver * weight);
     renderer.render(scene, camera);
   };

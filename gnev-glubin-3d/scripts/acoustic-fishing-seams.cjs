@@ -4,6 +4,16 @@
 module.exports = function patchScene(edit) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
+  // Keep the camera inside the panorama as the player aims closer to the boat.
+  edit('  bowAimBounds() {', '  bowAimBounds(zoom = this.bowZoom) {');
+  edit('const halfW = this.frameWidth / (2 * this.bowZoom), halfH = 450 / this.bowZoom;',
+    'const halfW = this.frameWidth / (2 * zoom), halfH = 450 / zoom;');
+  edit('    this.zoom = ithacaMix(1, ithacaMix(1.13, this.bowZoom, weapon), k);\n    const aim = this.bowAimBounds();',
+    `    const bowZoom = ithacaMix(this.bowZoom, 1.5, Math.max(0, this.pitch));
+    this.zoom = ithacaMix(1, ithacaMix(1.13, bowZoom, weapon), k);
+    const aim = this.bowAimBounds(bowZoom);`);
+  edit('this.horizon + 230, top + h - halfH', 'this.horizon + 340, top + h - halfH');
+
   // Scale canvas backing stores only. Input, fishing positions and timers stay in design units.
   edit('const w = Math.max(2, Math.min(2560, Math.round(box.width * Math.min(devicePixelRatio, 2))));',
     `const budget = Number(new URLSearchParams(location.search).get("render-height"));
@@ -20,7 +30,7 @@ module.exports = function patchScene(edit) {
   // The water reuses its last frame while paused or still. Keep its pixels
   // when the browser recomposites the zoomed scene.
   edit('this.canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false})',
-    'this.canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false, preserveDrawingBuffer:true})');
+    'this.canvas.getContext("webgl", {alpha:true, antialias:false, depth:false, stencil:false, preserveDrawingBuffer:true})');
   edit('      this.uniforms = Object.fromEntries(["view","shore","light","flowTime"].map(k => [k,gl.getUniformLocation(program,k)]));',
     `      if (gl.getError() !== gl.NO_ERROR) { this.useCanvas2D(); return; }
       this.uniforms = Object.fromEntries(["view","shore","light","flowTime"].map(k => [k,gl.getUniformLocation(program,k)]));`);
@@ -61,6 +71,35 @@ module.exports = function patchScene(edit) {
       pendingScale = scale;
       if (bowArt.art?.naturalWidth) bowArt.prepareTextures(scale);
     }`);
+
+  // Composite the cloak once, then animate and light the dressed tile exactly
+  // like the original painting. The bare dog keeps its existing canvas.
+  edit('  function drawArgos(ctx, time) {\n    if (time === 0) { drawTile(ctx, dog); return; }',
+    `  let dressedDog;
+  async function setArgosCloakArt(blob) {
+    if (dressedDog) return;
+    const overlay = await createImageBitmap(blob);
+    try {
+      const {x, y, canvas: original} = dog;
+      if (overlay.width !== original.width || overlay.height !== original.height) {
+        throw new Error("Размер плаща не совпадает с рисунком Аргоса.");
+      }
+      const canvas = original.cloneNode();
+      const pen = canvas.getContext("2d");
+      pen.drawImage(original, 0, 0);
+      pen.translate(-x, -y);
+      pen.clip(rail);
+      pen.drawImage(overlay, x, y);
+      dressedDog = {canvas, x, y};
+    } finally { overlay.close(); }
+  }
+
+  function drawArgos(ctx, time) {
+    const tile = run.cloakEquipped && dressedDog ? dressedDog : dog;
+    if (time === 0) { drawTile(ctx, tile); return; }`);
+  edit('    drawPaintedBands(ctx, dog, 16,', '    drawPaintedBands(ctx, tile, 16,');
+  edit('  return {\n    nativeStageWidth: Math.round(1600 / scale),',
+    '  return {\n    setArgosCloakArt,\n    nativeStageWidth: Math.round(1600 / scale),');
 
   // Run once before the first render, outside gameplay and its clocks.
   edit('  if (set) controls.prepareNightView(bowView);',
@@ -151,10 +190,16 @@ module.exports = function patchScene(edit) {
   // A hosted deck has one fixed bay until the player returns to the map.
   edit('  mountLocations() {', '  mountLocations() {\n    if (new URL(location.href).searchParams.get("bay")==="trident") return;');
   edit('if (pen===this.sail.pen)', 'if (pen===this.sail?.pen)');
+  edit(`    // Keep the display surface GPU-backed after sampling the sail and foam.
+    // Switching to software mid-flight also resamples the stationary hull.
+    const pen = canvas.getContext("2d",{willReadFrequently:false});`,
+    `    // The light blend repaints the wreck before the sail and foam read it
+    // back. Keep that canvas in software to avoid synchronizing with the GPU.
+    const pen = canvas.getContext("2d",{willReadFrequently:canvas.id === "wreck-trireme"});`);
   edit('function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house) {',
-    'function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house, selectLocation) {');
+    'function mountBoatControls(run, painting, rhythmBoard, openWater = point => point[1] > painting.horizon, house, selectLocation, artwork) {');
   edit('const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house);',
-    'const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house, bay?.selectLocation);');
+    'const controls = mountBoatControls(run, camera, rhythmBoard, bay ? point => bay.openWater(point) : undefined, bay?.house, bay?.selectLocation, artwork);');
   edit(`    for (const button of buttons) button.addEventListener("click", () => {
       const bow = this.camera.bow;
       if (toolbar.hidden || bow.inputBlocked || this.house.playing) return;
@@ -222,12 +267,12 @@ module.exports = function patchScene(edit) {
   edit(
     '  if (acoustic) {\n    window.IthacaLocation = {',
     `  if (acoustic) {
-    let importedOwnsCloak = false;
     function snapshotForHost() {
       try {
         const state = IthacaTrade.snapshot(run);
         const activeBait = state.activeBait || run.activeBait || "bait-worm";
-        return {...state, activeBait, freeWormId: run.freeWormId, ownsCloak: importedOwnsCloak};
+        return {...state, activeBait, freeWormId: run.freeWormId,
+          ownsCloak: run.ownsCloak === true, cloakEquipped: run.cloakEquipped === true};
       } catch { return null; }
     }
     function setHostTime(time) {
@@ -252,9 +297,13 @@ module.exports = function patchScene(edit) {
 
   edit(
     '        sync();\n      }\n    };\n  }\n  for (const button of skyButtons)',
-    `        importedOwnsCloak = state?.ownsCloak === true;
+    `        run.ownsCloak = state?.ownsCloak === true;
+        run.cloakEquipped = run.ownsCloak && (state.cloakEquipped === undefined || state.cloakEquipped === true);
         run.freeWormId = state?.freeWormId;
         sync();
+      },
+      async setArgosCloakArt(blob) {
+        if (run.cloakEquipped) await artwork?.setArgosCloakArt?.(blob);
       },
       status() {
         const end = byId("night-end"), basketDialog = byId("bag");
@@ -310,7 +359,6 @@ module.exports = function patchScene(edit) {
         if (typeof IthacaAcoustic.configure === "function") IthacaAcoustic.configure(settings);
         if (payload.state) {
           try {
-            importedOwnsCloak = payload.state.ownsCloak === true;
             IthacaLocation.importState(payload.state);
           } catch (error) {
             return {ok:false, reason:error instanceof Error ? error.message : "Не удалось загрузить корзину."};

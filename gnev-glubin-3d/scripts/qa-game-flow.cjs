@@ -529,7 +529,7 @@ async function shopGift(page) {
   const offer = shop.locator('.offer[data-kind="bait-worm"]');
   const boat = shop.getByRole('button', { name: 'Лодка у причала — вернуться на карту' });
   async function visit() {
-    await page.locator('#ithaca-shop-trigger').press('Enter');
+    await page.locator('main:not([inert]) #ithaca-shop-trigger:visible').press('Enter');
     await boat.waitFor({timeout});
     await clouds(page).waitFor({state: 'hidden',timeout});
   }
@@ -568,12 +568,16 @@ async function shopGift(page) {
   assert.deepEqual((await readSave(page)).items, once.items);
   assert.equal((await readSave(page)).coins, 0);
   await move({x:1341, y:758});
-  await page.locator('#fishing-cast').press('Enter');
+  const cachedShop = page.locator('#ithaca-shop-dialog iframe');
+  const cast = page.locator('main:not([inert]) #fishing-cast:enabled:visible');
+  assert.equal(await cachedShop.count(), 1);
+  await cast.press('Enter');
   const dialog = page.locator('#acoustic-prototype-dialog');
   const scene = dialog.frameLocator('iframe');
   const stage = scene.locator('#inlet');
   await stage.waitFor({timeout});
   await clouds(page).waitFor({state:'hidden',timeout});
+  assert.equal(await cachedShop.count(), 0, 'Fishing must release the hidden shop and its rendering resources');
   assert.equal(await stage.evaluate(() => window.IthacaLocation.status().state.freeWormId), once.freeWormId);
   await stage.press('Space');
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).items.length===0, saveKey);
@@ -584,7 +588,7 @@ async function shopGift(page) {
   await dialog.waitFor({state:'hidden', timeout});
   await clouds(page).waitFor({state:'hidden',timeout});
   assert.equal(await page.locator('#fishing-cast-hint').isVisible(), false);
-  await page.locator('#fishing-cast:enabled').press('Enter');
+  await cast.press('Enter');
   await scene.locator('#no-bait').waitFor({timeout});
   assert.match(await scene.locator('#no-bait').textContent(), /БЕСПЛАТНО/);
   await clouds(page).waitFor({state:'hidden',timeout});

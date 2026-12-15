@@ -14,10 +14,7 @@ function gdFishingVolume(channel = "sound") {
 const Balance = {`);
 
   const rhythmConstants = [
-    ['boatRhythmEarly', '.100', 'earlyWindowSeconds'],
-    ['boatRhythmLate', '.140', 'lateWindowSeconds'],
     ['boatRhythmPerfect', '.045', 'perfectWindowSeconds'],
-    ['boatRhythmAssist', '.050', 'assistWindowSeconds'],
     ['boatRhythmPassingRate', '.65', 'passingRate'],
   ];
   for (const [name, fallback, key] of rhythmConstants) {
@@ -26,11 +23,46 @@ const Balance = {`);
   edit('class BoatRhythmFight {', `function gdReadFishingThresholds() {
   ${rhythmConstants.map(([name, fallback, key]) => `${name} = ${num(key, fallback)};`).join('\n  ')}
 }
+function gdNoteLeadSeconds(chart) {
+  return [${num('noteLeadEasySeconds', '2.35')}, ${num('noteLeadMediumSeconds', '1.9')}, ${num('noteLeadHardSeconds', '1.55')}][chart.difficulty - 1] || 1.9;
+}
 class BoatRhythmFight {`);
+  edit('  constructor(kind, chart, clock, onJudgment, missLimit = null) {',
+    '  constructor(kind, chart, clock, onJudgment, missLimit = null, voice = "clay") {');
   edit('    this.kind = kind;\n    this.chart = chart;\n    this.clock = clock;',
     '    gdReadFishingThresholds();\n    this.kind = kind;\n    this.chart = chart;\n    this.clock = clock;');
-  edit('    this.earlyWindow = boatRhythmEarly + this.assist;\n    this.lateWindow = boatRhythmLate + this.assist;',
-    '    this.earlyWindow = (boatRhythmEarly + this.assist) * 1.1;\n    this.lateWindow = (boatRhythmLate + this.assist) * 1.1;');
+  edit('const boatRhythmEarly = .100;\nconst boatRhythmLate = .140;\n', '');
+  edit('const boatRhythmAssist = .050;\n', '');
+  edit(`    this.assist = globalThis.ITHACA_ACOUSTIC_BUILD === true ? boatRhythmAssist : 0;
+    this.earlyWindow = boatRhythmEarly + this.assist;
+    this.lateWindow = boatRhythmLate + this.assist;`,
+    '    this.noteLead = gdNoteLeadSeconds(chart);\n    this.setHitWindow(voice);');
+  // The painted rim excludes its drop shadow. Values use the original panel coordinates.
+  edit('farY:52, strikeY:669, rx:83, ry:86,', 'farY:52, strikeY:669, rx:83, ry:86, hitRim:[582,752],');
+  edit('farY:51, strikeY:678, rx:86, ry:88,', 'farY:51, strikeY:678, rx:86, ry:88, hitRim:[589,765],');
+  edit('  recordFeedback(feedback) {', `  setHitWindow(voice) {
+    const { farY, strikeY, hitRim: [top, bottom] } = acousticPanelArt[voice] ?? acousticPanelArt.clay;
+    const secondsPerPixel = this.noteLead / (strikeY - farY);
+    this.earlyWindow = (strikeY - top) * secondsPerPixel;
+    this.lateWindow = (bottom - strikeY) * secondsPerPixel;
+  }
+
+  recordFeedback(feedback) {`);
+  edit(`    const assisted = delta < -boatRhythmEarly - 1e-8 || delta > boatRhythmLate + 1e-8;
+    this.recordFeedback({lane, at, success: true, grade, reason: "press", delta, note, assisted});`,
+    '    this.recordFeedback({lane, at, success: true, grade, reason: "press", delta, note});');
+  edit('(fight, feedback) => this.onRhythmJudgment?.(fight, feedback), this.rhythmMissLimit);',
+    '(fight, feedback) => this.onRhythmJudgment?.(fight, feedback), this.rhythmMissLimit, this.rhythmVoice);');
+  edit('    fight.setMissLimit(this.rhythmMissLimit);',
+    '    fight.setHitWindow(id);\n    fight.setMissLimit(this.rhythmMissLimit);');
+  edit(`  prepareChart(chart) {
+    if (this.chart === chart) return;
+    this.chart = chart;
+    this.preview = [2.35,1.9,1.55][chart.difficulty-1] || 1.9;`, `  prepareChart(chart, preview) {
+    if (this.chart === chart && this.preview === preview) return;
+    this.chart = chart;
+    this.preview = preview;`);
+  edit('    this.prepareChart(fight.chart);', '    this.prepareChart(fight.chart, fight.noteLead);');
 
   const sourceValues = [
     ['get castDuration() { return .75; }', `get castDuration() { return ${num('castSeconds', '.75')}; }`],
@@ -47,7 +79,6 @@ class BoatRhythmFight {`);
     ['-this.side * (.35 + .5 * this.reeling), 1 - Math.exp(-7 * elapsed)', `-this.side * (${num('rodLean', '.35')} + ${num('rodReelLean', '.5')} * this.reeling), 1 - Math.exp(-${num('rodResponse', '7')} * elapsed)`],
     ['1 - .96 * approach, 1 - Math.exp(-6 * elapsed)', `1 - ${num('distanceGain', '.96')} * approach, 1 - Math.exp(-${num('distanceResponse', '6')} * elapsed)`],
     ['this.songTime - .032', `this.songTime - ${num('inputGraceSeconds', '.032')}`],
-    ['[2.35,1.9,1.55][chart.difficulty-1] || 1.9', `[${num('noteLeadEasySeconds', '2.35')}, ${num('noteLeadMediumSeconds', '1.9')}, ${num('noteLeadHardSeconds', '1.55')}][chart.difficulty-1] || 1.9`],
     ['{swing: .52, splash: .92}', `{get swing() { return Math.max(.001, ${num('castSwingFraction', '.52')}); }, get splash() { return Math.max(.641, ${num('castSplashFraction', '.92')}); }}`],
     ['this.waitSeconds *= IthacaTrade.baits[stack.kind].wait;', `const key = {"bait-worm":"wormWait","bait-fly":"flyWait","bait-lure":"lureWait"}[stack.kind];
         this.waitSeconds *= gdFishingNumber(key, IthacaTrade.baits[stack.kind].wait, "harbor");
@@ -96,7 +127,8 @@ class BoatRhythmFight {`);
     ['if (!ctx || ctx.state === "closed" || !WaveRecordings[name]) return;', 'if (!gdFishingVolume() || !ctx || ctx.state === "closed" || !WaveRecordings[name]) return;'],
     ['gain.gain.value = .87 * ithacaClamp(strength) * level;', `const castCue = name === "rod-swish" || name === "float-plop" || name === "bite-click";
     gain.gain.value = gdFishingVolume() * (castCue ? ${num('cueGain', '.435')} : name === "fish-escape" ? ${num('escapeCueGain', '.87')} : .87 * ithacaClamp(strength) * level);`],
-    ['this.rhythmMissLimit = IthacaAcoustic.missLimits[id];', `this.rhythmMissLimit = window.GDFishingScene?.settings?.balance?.heartsEnabled === false
+    ['this.rhythmMissLimit = IthacaAcoustic.missLimits[id];', `this.rhythmVoice = id;
+    this.rhythmMissLimit = window.GDFishingScene?.settings?.balance?.heartsEnabled === false
       ? null : id === "harp" ? ${num('harpMissLimit', '5')} : ${num('clayMissLimit', '3')};`],
   ];
   for (const [before, after] of sourceValues) edit(before, after);

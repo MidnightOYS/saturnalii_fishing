@@ -184,6 +184,7 @@ export function mountAcousticFishingSettings(host: HTMLElement, actions: Setting
     range(water, key, spec, () => state.harbor[key], value => update({ harbor: { ...state.harbor, [key]: value } }));
   }
   const rhythm = section('Ритм и сложность', true);
+  rhythm.append(make('p', 'ss-help', 'Границы попадания совпадают с верхним и нижним краем оправы гнезда.'));
   const feedback = section('Движение лески и рыбы', true);
   const acoustics = section('Акустические сигналы', true);
   for (const key of Object.keys(FISHING_BALANCE_DESCRIPTORS) as (keyof typeof FISHING_BALANCE_DESCRIPTORS)[]) {

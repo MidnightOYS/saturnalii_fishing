@@ -36,7 +36,7 @@ import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
-import { damagedSave, loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, writeIthacaSave } from './fishing/inventory-state';
+import { damagedSave, loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, watchArgosCloak, writeIthacaSave } from './fishing/inventory-state';
 import { mountMapPrompts } from './map-prompts';
 import { mountPauseMenu, type AudioChannel, type SceneControls } from './pause-menu';
 import { mountGameMenu } from './menu';
@@ -914,6 +914,7 @@ async function start(initialTime: number) {
       deathNotice = window.setTimeout(() => { status.hidden = true; }, 7000);
     },
     onBegin(practice) {
+      shopHost?.releasePreparedFrame();
       firstOuting = !practice && firstCasts === 0;
       if (practice && !settings.hidden) showSettings(false);
       clearSceneInput();
@@ -958,6 +959,8 @@ async function start(initialTime: number) {
     if (gameStarted) saveHarborCheckpoint(checkpoint());
   }
   window.addEventListener('pagehide', persistProgress);
+  // Start watching after choosing a voyage so menu preloading does not fetch an old outfit.
+  let stopWatchingCloak: (() => void) | undefined;
   let deathNotice = 0;
   function resetRun(afterDeath: boolean) {
     clearTimeout(deathNotice);
@@ -980,6 +983,7 @@ async function start(initialTime: number) {
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
     inventory.startRun(checkpoint(), afterDeath);
+    stopWatchingCloak ??= watchArgosCloak(boat.setDogCloak);
     firstFramePending = !afterDeath;
     acousticFishingSettings.syncEquipment();
   }
@@ -992,6 +996,7 @@ async function start(initialTime: number) {
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
     persistProgress();
+    stopWatchingCloak ??= watchArgosCloak(boat.setDogCloak);
     acousticFishingSettings.syncEquipment();
   }
   async function exitToMenu() {
@@ -1004,6 +1009,9 @@ async function start(initialTime: number) {
       clearSceneInput();
       persistProgress();
       gameMusic.stop();
+      stopWatchingCloak?.();
+      stopWatchingCloak = undefined;
+      void boat.setDogCloak(false);
       menuVisible = true;
       preload.approach();
       syncMapInput();
@@ -1030,6 +1038,9 @@ async function start(initialTime: number) {
   let waterTime = 0;
   let previousView = '';
   let wasBoatBlocked = true;
+  const warmShop = () => {
+    if (!harborFishing.open) shopHost?.prepare();
+  };
   document.addEventListener('visibilitychange', () => {
     lastTime = performance.now();
     if (document.hidden) {
@@ -1157,10 +1168,10 @@ async function start(initialTime: number) {
     const faunaView: [number, number, number, number] = [left, top, width, height];
     if (fauna) {
       const weather = stormPanel.values;
+      const waveLayer = stormSprites && stormSpriteSettings.values.enabled ? stormSpriteSettings.values : weather.waves;
       const activeWeather = stormWeight(blend) > .001 && (
-        [weather.downpour, weather.silver, weather.waves, weather.glass].some(v => v.enabled && v.strength > 0) ||
-        [weather.bolt, weather.distant].some(v => v.enabled && v.brightness > 0) ||
-        !!stormSprites && stormSpriteSettings.values.enabled && stormSpriteSettings.values.strength > 0);
+        [weather.downpour, weather.silver, waveLayer, weather.glass].some(v => v.enabled && v.strength > 0) ||
+        [weather.bolt, weather.distant].some(v => v.enabled && v.brightness > 0));
       const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches, activeWeather);
       water.setFauna(visible ? fauna.texture : null, fauna.refraction, fauna.waterTint);
     }
@@ -1207,14 +1218,14 @@ async function start(initialTime: number) {
     if (firstFramePending && !document.hidden && !renderer.getContext().isContextLost()) {
       firstFramePending = false;
       intro.loaded();
-      idle(() => shopHost?.prepare());
+      idle(warmShop);
     }
     requestAnimationFrame(frame);
   }
   frame(performance.now());
   await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady,
     Promise.allSettled(programs)]);
-  return { resetRun, restoreRun, syncMapInput, prepareClock, warmShop: shopHost.prepare };
+  return { resetRun, restoreRun, syncMapInput, prepareClock, warmShop };
 }
 
 const stormPanel = mountStormPanel(settings);

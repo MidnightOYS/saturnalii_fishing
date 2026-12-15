@@ -3,12 +3,12 @@ import { registerSettingsSection } from '../settings-export';
 import './panel.css';
 
 const names: Record<Layer, string> = {
-  downpour: 'Сплошной ливень', silver: 'Серебряная стена', waves: 'Накат и откат',
+  downpour: 'Сплошной ливень', silver: 'Серебряная стена', waves: 'Волны на открытой воде',
   glass: 'Ручейки на объективе', bolt: 'Разряд в кадре', distant: 'Вспышка за скалами',
 };
 
 const labels: Record<string, string> = {
-  strength: 'Интенсивность', density: 'Плотность', speed: 'Скорость', foam: 'Яркость пены',
+  strength: 'Интенсивность', density: 'Плотность', speed: 'Скорость',
   count: 'Количество резких капель', flow: 'Доля стекающих капель',
   smallSize: 'Размер мелких капель', largeSize: 'Размер крупных капель', largeShare: 'Доля крупных капель',
   hold: 'Задержка перед стеканием', distance: 'Длина пути капли', bend: 'Изгиб траектории',
@@ -56,7 +56,7 @@ export function mountStormPanel(form: HTMLFormElement) {
     fields.className = 'ss-detail-inner';
     details.append(summary, fields);
     section.append(label);
-    if (layer === 'waves') section.append(help('Настраивает прибой и пену. Когда спрайтовые волны отключены в разделе «Вода», добавляет волны и на открытой воде.'));
+    if (layer === 'waves') section.append(help('Волны этого слоя видны, когда спрайтовые волны отключены или недоступны.'));
     if (layer === 'glass') section.append(help('Капли и их следы на объективе. Этот слой не меняет поверхность воды.'));
     section.append(details);
     host.append(section);

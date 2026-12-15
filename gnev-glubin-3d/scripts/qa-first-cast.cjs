@@ -6,14 +6,14 @@ const { continueGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:4174/';
 assert.equal(new URL(url).hostname, '127.0.0.1');
 
-async function run(width, height) {
+async function run(width, height, reducedMotion = 'no-preference', instrument = 'wooden-harp') {
   // Start a new browser for each measurement to include first-use rendering costs.
   const browser = await chromium.launch({
     executablePath: process.env.PW_CHROMIUM_PATH,
     args: process.env.GG_QA_ANGLE ? ['--use-angle=' + process.env.GG_QA_ANGLE] : [],
   });
   try {
-    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'no-preference' });
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion });
     const errors = [];
     // In the release build, hold one real night sprite until the daytime
     // hook succeeds. This must not block opening, casting or starting a fight.
@@ -32,15 +32,15 @@ async function run(width, height) {
     }
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
-    await page.addInitScript(() => {
+    await page.addInitScript(instrument => {
       if (window !== window.top) return;
       localStorage.setItem('gd.visual-v2.ithaca-shop.v1', JSON.stringify({
-        version: 1, basket: 'wicker', coins: 0, instrument: 'wooden-harp', activeBait: 'bait-worm',
+        version: 1, basket: 'wicker', coins: 0, instrument, activeBait: 'bait-worm',
         nextId: 1, moonSecured: false, ownsCloak: false,
         items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }],
         checkpoint: { x: 1341, y: 758, time: 0, firstCasts: 0 },
       }));
-    });
+    }, instrument);
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await continueGame(page);
     const start = performance.now();
@@ -82,6 +82,33 @@ async function run(width, height) {
     await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'bite', null, { timeout: 6000 });
     await page.keyboard.press('Space');
     await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'fight', null, { timeout: 5000 });
+    const voice = instrument === 'golden-harp' ? 'harp' : 'clay';
+    await frame.locator('#rhythm-board[data-preset="' + voice + '"]').waitFor();
+    const windows = await frame.evaluate(() => {
+      const board = new AcousticRhythmBoard(document.createElement('canvas'));
+      const rimByVoice = { clay: [582, 752], harp: [589, 765] };
+      return Object.entries(rimByVoice).flatMap(([voice, rim]) => {
+        board.setVoice(voice);
+        return [1, 2, 3].map(difficulty => {
+          const chart = { difficulty, notes: [{ lane: 0, time: 1 }], duration: 2 };
+          const makeFight = () => new BoatRhythmFight('gilthead', chart, () => 0, () => {}, null, voice);
+          const { earlyWindow, lateWindow, noteLead } = makeFight();
+          board.prepareChart(chart, noteLead);
+          const offsets = [-earlyWindow - .001, -earlyWindow, .03, lateWindow, lateWindow + .001];
+          const judgments = offsets.map(offset => {
+            const fight = makeFight();
+            fight.hit(0, 1 + offset);
+            return fight.lastFeedback.grade;
+          });
+          const yAt = offset => board.lane(0, 1 + offset / board.preview).y;
+          return { voice, difficulty, judgments, edges: [yAt(-earlyWindow), yAt(lateWindow)], rim: rim.map(panelY) };
+        });
+      });
+    });
+    for (const { voice, difficulty, judgments, edges, rim } of windows) {
+      assert.deepEqual(judgments, ['miss', 'good', 'perfect', 'good', 'miss']);
+      assert(edges.every((edge, i) => Math.abs(edge - rim[i]) < 1e-8), voice + ' difficulty ' + difficulty);
+    }
     if (releaseNight) {
       assert(requested, 'Expected a separate request for night art');
       const selector = '#acoustic-prototype-dialog iframe[data-night-pending]';
@@ -97,5 +124,7 @@ async function run(width, height) {
 }
 
 (async () => {
-  for (const [width, height] of [[1920, 1080], [1440, 900]]) await run(width, height);
+  await run(1920, 1080);
+  await run(1440, 900, 'no-preference', 'golden-harp');
+  await run(600, 900, 'reduce');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -145,8 +145,7 @@ export async function createStormSprites(assetRoot: URL, waterMask: Texture, max
   };
   return {
     // A selected sprite style owns open water even at zero strength.
-    // Shore break and rain ripples are independent passes; disabling the
-    // style (or failure to load its atlases) restores the procedural fallback.
+    // Disabling the style or failing to load its atlases restores procedural waves.
     replacesOpenWater: false,
     render(renderer: WebGLRenderer, view: Vector4, dt: number, phase: PhaseBlend,
       settings: StormSpriteSettings, reducedMotion: boolean) {

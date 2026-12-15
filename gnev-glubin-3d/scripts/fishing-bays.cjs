@@ -97,8 +97,8 @@ module.exports = function splitBays(source) {
   replace('!bay?.house.playing', '!bay?.house?.playing');
   replace('selectLocation?.(payload.location === "shipwreck" ? "2" : "1");',
     'if (payload.location && payload.location !== mountBay.location) throw Error("Unexpected fishing location");');
-  replace('house, selectLocation) {', 'house) {');
-  replace('bay?.house, bay?.selectLocation);', 'bay?.house);');
+  replace('house, selectLocation, artwork) {', 'house, artwork) {');
+  replace('bay?.house, bay?.selectLocation, artwork);', 'bay?.house, artwork);');
   trident.module = require('./bays/trident.cjs').toString() + '\nmountBay.location="trident";';
   shipwreck.module = require('./bays/shipwreck.cjs').toString() + '\nmountBay.location="shipwreck";';
   const slots = text => new Set([...text.matchAll(/__ITHACA_ART_(\d+)__/g)].map(m=>Number(m[1])));

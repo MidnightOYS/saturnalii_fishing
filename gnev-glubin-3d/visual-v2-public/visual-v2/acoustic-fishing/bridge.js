@@ -205,6 +205,10 @@
       handleClose();
       return;
     }
+    if (type === 'argos-cloak-art' && isOpen && data.art instanceof Blob) {
+      void api.setArgosCloakArt?.(data.art).catch(error => console.warn('Не отрисовался плащ Аргоса.', error));
+      return;
+    }
     if (type === 'time' && isOpen) api.setTime?.(data.time);
   }
 

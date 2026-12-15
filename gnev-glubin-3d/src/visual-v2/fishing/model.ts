@@ -34,9 +34,6 @@ export interface FishingBalance {
   noteLeadEasySeconds: number;
   noteLeadMediumSeconds: number;
   noteLeadHardSeconds: number;
-  earlyWindowSeconds: number;
-  lateWindowSeconds: number;
-  assistWindowSeconds: number;
   perfectWindowSeconds: number;
   inputGraceSeconds: number;
   passingRate: number;
@@ -90,9 +87,6 @@ const balanceDefaults: FishingBalance = {
   noteLeadEasySeconds: 2.35,
   noteLeadMediumSeconds: 1.9,
   noteLeadHardSeconds: 1.55,
-  earlyWindowSeconds: .100,
-  lateWindowSeconds: .140,
-  assistWindowSeconds: .050,
   perfectWindowSeconds: .045,
   inputGraceSeconds: .032,
   passingRate: .65,
@@ -136,9 +130,6 @@ export const FISHING_BALANCE_DESCRIPTORS: Record<FishingBalanceKey, FishingSetti
   noteLeadEasySeconds: { label: 'Видимость нот · лёгкий', min: .5, max: 4, step: .05, unit: 'с' },
   noteLeadMediumSeconds: { label: 'Видимость нот · средний', min: .5, max: 4, step: .05, unit: 'с' },
   noteLeadHardSeconds: { label: 'Видимость нот · сложный', min: .5, max: 4, step: .05, unit: 'с' },
-  earlyWindowSeconds: { label: 'Окно раннего нажатия', min: .01, max: .3, step: .005, unit: 'с' },
-  lateWindowSeconds: { label: 'Окно позднего нажатия', min: .01, max: .4, step: .005, unit: 'с' },
-  assistWindowSeconds: { label: 'Допуск подсказки', min: 0, max: .2, step: .005, unit: 'с' },
   perfectWindowSeconds: { label: 'Точное попадание', min: .005, max: .15, step: .005, unit: 'с' },
   inputGraceSeconds: { label: 'Запас доставки ввода', min: 0, max: .1, step: .001, unit: 'с' },
   passingRate: { label: 'Доля верных попаданий', min: .25, max: 1, step: .01, unit: '%' },

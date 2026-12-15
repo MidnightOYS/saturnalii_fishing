@@ -55,3 +55,31 @@ test('Five common fish pay for the harp and one more worm', () => {
   assert.equal(run.items[0].count, 1);
   assert.equal(run.salePrice(run.items[0]), 1);
 });
+
+test('Argos: purchase once, then change the outfit for free across visits and old saves', () => {
+  const run = giftRun(35, worm);
+  assert.equal(run.buyCloak(), false);
+  assert.equal(run.toggleCloak(), false);
+  assert.equal(run.coins, 35);
+  run.coins = 36;
+  assert(run.buyCloak());
+  assert.equal(run.coins, 0);
+  assert(run.ownsCloak && run.cloakEquipped);
+  assert(run.toggleCloak());
+  const saved = JSON.parse(JSON.stringify(trade.snapshot(run)));
+  assert.equal(saved.cloakEquipped, false);
+  const visit = giftRun();
+  trade.restore(visit, saved);
+  assert(visit.ownsCloak && !visit.cloakEquipped);
+  assert(visit.toggleCloak());
+  assert(visit.cloakEquipped);
+  assert.equal(visit.coins, 0);
+  visit.coins = 72;
+  assert.equal(visit.buyCloak(), false);
+  assert.equal(visit.coins, 72);
+  delete saved.cloakEquipped;
+  trade.restore(visit, saved);
+  assert(visit.cloakEquipped);
+  trade.restore(visit, { ...saved, ownsCloak:false, cloakEquipped:true });
+  assert.equal(visit.cloakEquipped, false);
+});

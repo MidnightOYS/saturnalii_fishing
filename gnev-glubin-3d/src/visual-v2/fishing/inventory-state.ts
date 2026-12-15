@@ -85,18 +85,38 @@ function readSave() {
   return memorySave;
 }
 
+const cloakListeners = new Set<(state?: ShopState) => void>();
+
+/** One initial update and real equipment changes only; no storage reads in the render loop. */
+export function watchArgosCloak(apply: (equipped: boolean) => void) {
+  let previous: boolean | undefined;
+  function sync(state?: ShopState) {
+    const equipped = state?.ownsCloak === true && state.cloakEquipped === true;
+    if (equipped === previous) return;
+    previous = equipped;
+    apply(equipped);
+  }
+  function onStorage(event: StorageEvent) {
+    if (event.key === ITHACA_SAVE_KEY || event.key === null) sync(readIthacaSave());
+  }
+  sync(readIthacaSave());
+  cloakListeners.add(sync);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    cloakListeners.delete(sync);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 function writeSave(state: ShopState, checkpoint?: HarborCheckpoint) {
   memorySave = { ...state, checkpoint };
   damaged = false;
-  if (!storageAvailable) return 'memory';
-  try {
-    localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(memorySave));
-    storageAvailable = true;
-    return 'saved';
-  } catch {
-    storageAvailable = false;
-    return 'memory';
+  if (storageAvailable) {
+    try { localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(memorySave)); }
+    catch { storageAvailable = false; }
   }
+  for (const sync of cloakListeners) sync(state);
+  return storageAvailable ? 'saved' : 'memory';
 }
 
 export function readIthacaSave(): ShopState | undefined {

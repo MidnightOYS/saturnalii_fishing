@@ -539,7 +539,7 @@ const shopHints = {
   "bait-worm":"Старая добрая наживка",
   "bait-fly":"С ней поклёвки ждать недолго",
   "bait-lure":"Её блеск манит ценную рыбу",
-  "argos-cloak":"Плащ на зависть Церберу"
+  "argos-cloak":"Купить и надеть на Аргоса"
 };
 
 const artworkCenters = new WeakMap();
@@ -1008,7 +1008,7 @@ function openShop(port, setSceneActive) {
     art.append(img); display.append(art,note);
     button.append(price,display); stock.append(button);
     let tag;
-    if (!bait) {
+    if (!bait && kind!==argosCloak.kind) {
       tag=document.createElement("span");
       tag.className="sold-tag"; tag.dataset.kind=kind;
       tag.setAttribute("aria-hidden","true");
@@ -1026,8 +1026,18 @@ function openShop(port, setSceneActive) {
       if (run.coins<product.price) { lowFunds(img); return; }
       view.liftOffer(kind,e,button);
     });
+    if (kind===argosCloak.kind) button.addEventListener("keydown",event=>{
+      if (event.repeat && event.key==="Enter") event.preventDefault();
+    });
     button.addEventListener("click",event=>{
       if (!run.bag || run.held || view.drag) return;
+      if (kind===argosCloak.kind && run.ownsCloak) {
+        // A double-click on the purchase must not immediately take the cloak off.
+        if ((event.pointerType==="mouse" && event.detail===2) || !run.toggleCloak()) return;
+        sound.play("stone-press");
+        view.refresh();
+        return;
+      }
       if (kind==="bait-worm" && run.canTakeFreeWorm) {
         const worm=run.takeFreeWorm();
         sound.play("shop-buy");
@@ -1062,7 +1072,7 @@ function openShop(port, setSceneActive) {
       sound.play("shop-buy");
       view.refresh();
       if (stack) view.flyToStack(img,stack);
-      if (!bait) foldPrice(tag.firstElementChild);
+      if (tag) foldPrice(tag.firstElementChild);
     });
   }
   function updateMarket() {
@@ -1081,7 +1091,20 @@ function openShop(port, setSceneActive) {
     if (!run.bag || run.coins!==view.balance.total) view.balance.reset(run.coins);
     for (const [product,{button,tag,value,note}] of buttons) {
       const {kind}=product;
-      const owned=kind===argosCloak.kind ? run.ownsCloak : run.instrument===kind;
+      if (kind===argosCloak.kind) {
+        if (run.ownsCloak) {
+          const equipped=run.cloakEquipped;
+          value.textContent=equipped ? "Снять" : "Надеть";
+          note.textContent=equipped ? "Плащ на Аргосе" : "Аргос без плаща";
+          button.dataset.action=equipped ? "unequip" : "equip";
+          button.classList.remove("expensive");
+          button.setAttribute("aria-label",product.name+" · "+value.textContent);
+          button.setAttribute("aria-pressed",String(equipped));
+          continue;
+        }
+        button.removeAttribute("aria-pressed");
+      }
+      const owned=run.instrument===kind;
       let action=owned ? "owned" : "buy";
       if (IthacaTrade.baits[kind]) action=run.baitStack(kind) ? "refill" : "drag";
       const free=kind==="bait-worm" && run.canTakeFreeWorm;

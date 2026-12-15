@@ -85,3 +85,8 @@ button:focus-visible { outline: none; filter: brightness(1.16); }
 [data-hosted-fishing] #sky-controls [data-sky] {
   display: none;
 }
+
+/* A cleared WebGL buffer exposes water color until its next painted frame. */
+#bay-water { background-color: #074950; }
+#inlet[data-sky="evening"] #bay-water { background-color: #31404b; }
+#inlet[data-sky="night"] #bay-water { background-color: #071d2b; }

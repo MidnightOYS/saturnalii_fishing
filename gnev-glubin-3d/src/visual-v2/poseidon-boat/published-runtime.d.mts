@@ -29,6 +29,7 @@ export function createCrew(root: Group, clipHullMaterial: MaterialHook): {
   };
   hullReady: Promise<Object3D>;
   ready: Promise<unknown>;
+  setDogCloak(equipped: boolean): Promise<void>;
   updateDog(dt: number, turnRate: number, speed: number, standing: boolean): void;
 };
 

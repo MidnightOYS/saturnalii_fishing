@@ -6,6 +6,7 @@ import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
 import { waitUnderClouds, type SceneTransition } from '../scene-transition';
 import { readFirstCasts } from './inventory-state';
+import argosCloakUrl from '../../../assets/acoustic-fishing/argos-cloak.webp?url&no-inline';
 import './prototype-host.css';
 
 export type AcousticPrototypeMode = 'deck' | 'practice' | 'preview';
@@ -49,6 +50,19 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   let lastTime: PhaseBlend | undefined;
   let loadTimer = 0, closeTimer = 0;
   let nightRetry: HTMLElement | undefined;
+  let cloakArt: Promise<Blob | undefined> | undefined;
+
+  function loadCloakArt() {
+    cloakArt ??= fetch(argosCloakUrl).then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.blob();
+    }).catch(error => {
+      cloakArt = undefined;
+      console.warn('Не загрузился рисунок плаща Аргоса.', error);
+      return undefined;
+    });
+    return cloakArt;
+  }
 
   function loaded() {
     clearTimeout(loadTimer);
@@ -231,6 +245,15 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     lastTime = getTime();
     port.postMessage({ type: 'controls', value: bridge.controls() });
     port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
+    if (mode === 'deck' && state.ownsCloak && state.cloakEquipped) {
+      // Share the cached blob with the sandbox so its canvas stays origin-clean.
+      // The cosmetic can finish loading after the deck opens.
+      void loadCloakArt().then(art => {
+        if (art && !exiting && port === channel.port1) {
+          port.postMessage({ type: 'argos-cloak-art', art });
+        }
+      });
+    }
   });
   closeButton.addEventListener('click', close);
   dialog.addEventListener('keydown', event => {
@@ -246,6 +269,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     start(next: AcousticPrototypeOptions) {
       if (options || exiting || transition.active) return false;
       options = next;
+      if (next.mode === 'deck' && next.state.ownsCloak && next.state.cloakEquipped) void loadCloakArt();
       focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       openUnderCover();
       return true;
