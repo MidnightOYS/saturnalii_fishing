@@ -1,5 +1,5 @@
 import type { ScenePreload } from '../scene-preload';
-import { pageGraphics } from '../graphics';
+import { currentNetwork, pageGraphics } from '../graphics';
 import adaptive from './adaptive.json';
 import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
 import type { MenuBridge, SceneControls } from '../pause-menu';
@@ -285,7 +285,7 @@ export function mountIthacaShop(
     syncViewport();
     // On a slow connection the frame is only created on explicit entry.
     // Once there, prepare both rooms unless the player is saving data.
-    send({ type: 'prepare', background: !pageGraphics().posterOnly && import.meta.env.VITE_STUDIO !== '1' });
+    send({ type: 'prepare', background: !currentNetwork().posterOnly && import.meta.env.VITE_STUDIO !== '1' });
     send({ type: 'throttle', wait: preload.waiting });
   });
 
@@ -297,7 +297,7 @@ export function mountIthacaShop(
 
   return {
     prepare() {
-      if (!preload.enabled || frame || dialog.open) return;
+      if (!preload.shopEnabled || frame || dialog.open) return;
       loadShop();
       // A full prologue lasts longer than the ordinary one-minute revisit window.
       evictionTimer = window.setTimeout(() => { if (!dialog.open) resetFrame(); }, 180000);

@@ -1,5 +1,5 @@
 import type { FishingLocation } from './fishing-spots/locations';
-import { pageGraphics } from './graphics';
+import { currentNetwork } from './graphics';
 
 export function idle(callback: () => void) {
   if ('requestIdleCallback' in window) window.requestIdleCallback(callback, { timeout: 500 });
@@ -9,7 +9,9 @@ export function idle(callback: () => void) {
 // One queue for the lifetime of the map. Only ports belonging to live frames
 // may consume the results. Foreground navigation never waits for this queue.
 export function scenePreload() {
-  const enabled = import.meta.env.VITE_STUDIO !== '1' && !pageGraphics().slow;
+  // Resolution stays fixed. Re-read the bandwidth estimate after map loading.
+  const player = import.meta.env.VITE_STUDIO !== '1';
+  const enabled = () => player && !currentNetwork().slow;
   let nearby: FishingLocation | undefined;
   let shopActive = false;
   let common = false;
@@ -25,7 +27,7 @@ export function scenePreload() {
     scheduled = false;
     queue = queue.filter(job => !job.signal.aborted);
     if (!queue.length || shouldWait()) return;
-    if (running >= (shopActive ? 6 : 2)) return;
+    if (running >= (shopActive ? 6 : currentNetwork().shopSlots)) return;
     const job = queue.shift()!;
     running++;
     void job.run().finally(() => { running--; resume(); });
@@ -39,7 +41,7 @@ export function scenePreload() {
   }
   function sync() {
     onThrottle?.(shouldWait());
-    const next = enabled && !shopActive && !interrupted && !document.hidden
+    const next = enabled() && !shopActive && !interrupted && !document.hidden
       ? nearby ?? (common ? 'common' : null) : null;
     if (next !== sent) {
       sent = next;
@@ -49,7 +51,8 @@ export function scenePreload() {
   }
   document.addEventListener('visibilitychange', sync);
   return {
-    enabled,
+    get enabled() { return enabled(); },
+    get shopEnabled() { return player && currentNetwork().shopSlots > 0; },
     get waiting() { return shouldWait(); },
     throttleShop(callback: (wait: boolean) => void) { onThrottle = callback; },
     add(run: () => Promise<void>, signal: AbortSignal, rank: number) {
