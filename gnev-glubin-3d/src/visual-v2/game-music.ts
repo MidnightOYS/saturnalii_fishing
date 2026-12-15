@@ -39,9 +39,12 @@ export function mountGameMusic(track: HTMLAudioElement) {
     },
     stop() {
       if (clock === null) return;
-      clock = null;
       cancelRetry();
       track.pause();
+      // The decoder can run ahead while a long frame delays the pause key.
+      // Freeze on the same game time that the checkpoint will restore.
+      align();
+      clock = null;
     },
     setVolume(level: number) {
       track.volume = level / 100;

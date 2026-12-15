@@ -56,6 +56,43 @@ async function checkMap(browser,phase,time,asset) {
   console.log('PASS',phase,asset,'retry and clock');
 }
 
+async function checkWorkshopInFlight(browser) {
+  const page=await browser.newPage(options);
+  let release, requests=0;
+  const gate=new Promise(resolve=>{ release=resolve; });
+  try {
+    await seedSaveOnFirstLoad(page);
+    await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{downlink:10}}));
+    await page.route('**/workshop-art.webp',async route=>{
+      requests++;
+      await gate;
+      await route.continue();
+    });
+    const first=page.waitForRequest('**/workshop-art.webp',{timeout:60000});
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await continueGame(page);
+    await first;
+    await page.locator('#ithaca-shop-trigger').press('Enter');
+    const shop=page.frameLocator('#ithaca-shop-dialog iframe');
+    const market=shop.locator('#tab-market');
+    const upgrades=shop.locator('#tab-upgrades');
+    await shop.locator('#bow-target:enabled').waitFor({timeout:60000});
+    await page.locator('#scene-transition').waitFor({state:'hidden',timeout:60000});
+    await upgrades.press('Enter');
+    await shop.locator('#section-status').filter({hasText:'Загружаем'}).waitFor();
+    await market.press('Enter');
+    release();
+    await page.waitForFunction(()=>performance.getEntriesByName('ithaca:shop-workshop').length,null,{timeout:60000});
+    assert.equal(await shop.locator('#shop').getAttribute('data-room'),'market');
+    assert(await shop.locator('#section-status').isHidden());
+    await upgrades.press('Enter');
+    await shop.locator('#shop[data-room=upgrades]').waitFor();
+    assert.equal(requests,1);
+    assert.equal(await shop.locator('#dock-odysseus').count(),1);
+    console.log('PASS market usable during workshop download, single request, no late switch');
+  } finally { release(); await page.close(); }
+}
+
 async function checkShop(browser) {
   const page=await browser.newPage({...options,viewport:{width:1920,height:1080}});
   // Explicit on-demand path. The background + early visit is covered separately.
@@ -92,5 +129,6 @@ async function checkShop(browser) {
     await checkMap(browser,'night',187,'/night/(tiles/)?0-1[.]webp');
     await checkMap(browser,'night',187,'/night/sprites/dock[.]webp');
     await checkShop(browser);
+    await checkWorkshopInFlight(browser);
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

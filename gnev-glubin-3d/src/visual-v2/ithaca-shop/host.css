@@ -14,6 +14,15 @@
   border: 0;
 }
 
+/* The closed dialog normally removes its iframe from layout. Keep the two
+   rooms at their real size for lighting and canvas preparation, with no
+   visible surface, pointer target or focusable frame until .show(). */
+#ithaca-shop-dialog:not([open]) {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .ithaca-shop-save-status {
   position: absolute;
   z-index: 1;

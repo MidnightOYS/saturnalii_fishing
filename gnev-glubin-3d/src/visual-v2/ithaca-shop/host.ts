@@ -62,7 +62,7 @@ export function mountIthacaShop(
   preload.throttleShop(wait => send({ type: 'throttle', wait }));
 
   function syncViewport() {
-    if (!dialog.open) return;
+    if (!port) return;
     // Mobile WebKit can widen the framed document to fit its contents.
     const { width, height } = screen.getBoundingClientRect();
     if (width > 0 && height > 0) send({ type: 'viewport', width, height });
@@ -192,10 +192,7 @@ export function mountIthacaShop(
         settleOpen = resolve;
         progress();
         if (ready) enterShop();
-        else {
-          syncViewport();
-          send({ type: 'activate' });
-        }
+        else syncViewport();
       });
       // A late download must never hold the clouds indefinitely. Keep a
       // working way back while the real inventory and offers become ready.
@@ -258,12 +255,13 @@ export function mountIthacaShop(
         return;
       }
       if (data?.type === 'load-error') { failLoad(); return; }
-      if (!dialog.open) return;
+      // A prepared frame has no inventory until the actual visit.
       if (data?.type === 'loaded' && !ready) {
         ready = true;
-        enterShop();
+        if (settleOpen && dialog.open) enterShop();
         return;
       }
+      if (!dialog.open) return;
       if (data?.type === 'opened') {
         opening.hidden = true;
         frame?.style.removeProperty('visibility');
@@ -285,10 +283,10 @@ export function mountIthacaShop(
     };
     frame.contentWindow?.postMessage({ type: 'gd:ithaca-shop:connect' }, '*', [channel.port2]);
     syncViewport();
-    if (!dialog.open) send({ type: 'viewport', width: innerWidth, height: innerHeight });
-    send({ type: 'prepare', background: preload.enabled });
+    // On a slow connection the frame is only created on explicit entry.
+    // Once there, prepare both rooms unless the player is saving data.
+    send({ type: 'prepare', background: !pageGraphics().posterOnly && import.meta.env.VITE_STUDIO !== '1' });
     send({ type: 'throttle', wait: preload.waiting });
-    if (dialog.open) send({ type: 'activate' });
   });
 
   cancel.addEventListener('click', () => { void closeShop(); });

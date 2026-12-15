@@ -548,7 +548,7 @@ function paintedCenter(image) {
   if (!image.naturalWidth) return ["50%","50%"];
   const canvas=document.createElement("canvas");
   const w=canvas.width=256,h=canvas.height=Math.round(w*image.naturalHeight/image.naturalWidth);
-  const c=canvas.getContext("2d");
+  const c=canvas.getContext("2d",{willReadFrequently:true});
   c.drawImage(image,0,0,w,h);
   const {data}=c.getImageData(0,0,w,h);
   let left=w,right=0,top=h,bottom=0;
@@ -572,7 +572,7 @@ function watchWalletPosition() {
     const canvas=document.createElement("canvas");
     const width=canvas.width=Math.ceil(box.width*scale*.25);
     const height=canvas.height=Math.ceil(box.height*scale);
-    const ctx=canvas.getContext("2d");
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});
     const x=right ? width-rect.width*scale : (rect.left-box.left)*scale;
     ctx.drawImage(image,x,(rect.top-box.top)*scale,rect.width*scale,rect.height*scale);
     const {data}=ctx.getImageData(0,0,width,height);
@@ -915,13 +915,22 @@ function openShop(port, setSceneActive) {
     sound.play("stone-press",0,.98+Math.random()*.04);
     const request=++sectionRequest;
     if (tab.dataset.section==="upgrades" && !harbor.workshop) {
-      closed.hidden=false;
-      closed.textContent="Загружаем мастерскую…";
+      closed.hidden=true;
+      const notice=setTimeout(()=>{
+        if (request!==sectionRequest || !active) return;
+        closed.textContent="Загружаем мастерскую…";
+        closed.hidden=false;
+      },160);
       try {
         await prepareWorkshop(port);
       } catch {
-        if (request===sectionRequest) closed.textContent="Мастерская не загрузилась. Снова нажми «Улучшения».";
+        if (request===sectionRequest && active) {
+          closed.textContent="Мастерская не загрузилась. Снова нажми «Улучшения».";
+          closed.hidden=false;
+        }
         return;
+      } finally {
+        clearTimeout(notice);
       }
       if (request!==sectionRequest || !active) return;
       closed.hidden=true;
@@ -1188,6 +1197,7 @@ function openShop(port, setSceneActive) {
       enter();
       port.postMessage({type:"opened"});
       active=true;
+      warmGesture(port);
       publishState();
     };
   }

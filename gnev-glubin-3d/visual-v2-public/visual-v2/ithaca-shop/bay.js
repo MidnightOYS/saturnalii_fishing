@@ -82,9 +82,9 @@ function bayWaterProgram(gl) {
 }
 
 class BayWater {
-  constructor(canvas) {
+  constructor(canvas, reflection = "bay-reflection") {
     this.canvas = canvas;
-    this.images = ["bay-depth-art", "bay-light-art", "bay-reflection"].map(byId);
+    this.images = ["bay-depth-art", "bay-light-art", reflection].map(byId);
     this.open();
     canvas.addEventListener("webglcontextlost", event => { event.preventDefault(); this.useCanvas2D(); });
     canvas.addEventListener("webglcontextrestored", () => this.open());
@@ -107,7 +107,6 @@ class BayWater {
       ["bed","brush","reflection"].forEach((name, i) => {
         const mipmaps = i < 2;
         const texture = gl.createTexture();
-        if (name==="reflection") this.reflection = texture;
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.images[i]);
@@ -131,16 +130,6 @@ class BayWater {
       console.warn("Режим Canvas 2D для воды Итаки.", error);
       this.useCanvas2D();
     }
-  }
-  setReflection(image) {
-    if (this.images[2]===image) return;
-    this.images[2] = image;
-    this.last = null;
-    const gl = this.gl;
-    if (!gl) return;
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.reflection);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
   }
   useCanvas2D() {
     this.gl = null;

@@ -15,7 +15,8 @@ const WorkshopLighting=(()=>{
   }
 
   function receiver(node,kind,w,h,sprite){
-    const r=new Receiver(node,kind,w,h,sprite);
+    // Static materials are read back once to calculate the highlight mask.
+    const r=new Receiver(node,kind,w,h,sprite,!sprite);
     // Keep daylight and lamp reflections separate at sunset.
     r.sun=buffer(w,h);
     const canvas=r.sun.canvas;
@@ -160,7 +161,6 @@ const WorkshopLighting=(()=>{
       this.rim=layer("dock-reveal",482,204,956,728,true);
       this.sun=layer("dock-day",0,912,1920,168,true);
       this.amber=layer("dock-evening",0,912,1920,168,true);
-      flagstones(this.sun,this.amber);
       this.waterlight=layer("dock-waterlight",456,912,1008,168,true);
       this.interference=buffer(252,84);
       this.wave=this.interference.createImageData(252,84);
@@ -176,6 +176,20 @@ const WorkshopLighting=(()=>{
         receiver(byId("dock-leather"),"shutLeather",512,512)];
     }
 
+    async prepare() {
+      await yieldLighting();
+      flagstones(this.sun,this.amber);
+      await yieldLighting();
+      archRim(this.rim);
+      this.crown=this.scene.crown;
+      // Either basket may be selected by the save at the moment of entry.
+      for(const r of [this.master,this.tools,...this.creels]){
+        await yieldLighting();
+        r.sample();
+        polish(r);
+      }
+    }
+
     layout(bag){
       const size=[sceneBounds().width,sceneBounds().height,bag.kind].join("/");
       if(this.lastFloor===size)return;
@@ -187,7 +201,6 @@ const WorkshopLighting=(()=>{
         r.rect=box(r.node,this.scene.room);
         if(!r.rect.h || !r.rect.w)return;
         r.sample();
-        if(r!==this.hero && !r.ridges)polish(r);
       }
       for(const r of this.creels)r.sun.canvas.hidden=r.paint.canvas.hidden=r!==bag;
       const g=this.contact;
@@ -311,7 +324,7 @@ const WorkshopLighting=(()=>{
 // the bobbing hull and the marble reveal. All dimensions are native 4K pixels.
 class HarborBeacon {
   layer(id,x,y,w,h,mode=""){
-    const g=StoaLight.buffer(w,h),c=g.canvas;
+    const g=StoaLight.buffer(w,h,id==="beacon-coast"),c=g.canvas;
     c.id=id;
     Object.assign(c.style,{left:x/16+"%",top:y/14.7+"%",width:w/16+"%",height:h/14.7+"%"});
     if(mode==="stone")c.className="work-tone";
@@ -348,7 +361,6 @@ class HarborBeacon {
       inset:0,scale:263/724,offset:-546*263/724
     });
     this.spill=this.layer("beacon-light",744,420,512,400,"light");
-    this.faces=this.lightMaps();
     // The lip is at (625,461) on the 1254² artwork. Keep the centre
     // opening clear, right through the bronze stand and both arcades.
     this.flame=new OilFlame(this.layer("beacon-flame",790,293,420,360));
@@ -357,17 +369,18 @@ class HarborBeacon {
   // Bake the response to light at four extremes of the flame's motion.
   // Read the ungraded artwork once. Alpha cuts the warm light out of the
   // gaps, while the painted flutes and bronze ornament modulate the relief.
-  lightMaps(){
+  async prepare(){
     const {width:w,height:h}=this.spill.canvas;
+    this.faces=[];
     let art;
     try{art=this.coast.getImageData(224,60,w,h).data}
     catch(e){
       if(e.name!=="SecurityError")throw e;
       // Only a loose file:// preview may block readback of local PNGs.
-      return [];
+      return;
     }
-    const maps=[];
     for(const sy of [-58,-18])for(const sx of [-18,18]){
+      await yieldLighting();
       const g=StoaLight.buffer(w,h),frame=g.createImageData(w,h),out=frame.data;
       for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++,k+=4){
         if(!art[k+3])continue;
@@ -408,9 +421,8 @@ class HarborBeacon {
         out[k+3]=art[k+3];
       }
       g.putImageData(frame,0,0);
-      maps.push(g.canvas);
+      this.faces.push(g.canvas);
     }
-    return maps;
   }
 
   illuminate(x,y,energy){
@@ -479,20 +491,20 @@ class ShopWorkshop {
   }
   async prepare() {
     this.masonry();
-    this.maps=await WorkshopLighting.prepare();
-    return this;
-  }
-  activate() {
+    const maps=await WorkshopLighting.prepare();
+    await yieldLighting();
     this.camera=byId("panorama");
     this.sky=byId("dock-sky").getContext("2d",{alpha:false});
     this.clouds=byId("dock-clouds").getContext("2d");
-    this.water=new BayWater(byId("dock-water"));
+    this.water=new BayWater(byId("dock-water"),"dock-bank");
     this.water.resize(1600,710);
-    this.water.setReflection(byId("dock-bank"));
+    await yieldLighting();
     this.ripples=byId("dock-ripples").getContext("2d");
     this.boat=byId("dock-boat");
     this.masonry();
     this.beacon=new HarborBeacon();
+    await this.beacon.prepare();
+    await yieldLighting();
     // Back the joint with the actual velvet and floor. Fractional CSS pans
     // can round the edges of the two composited rooms in opposite directions.
     const wall=byId("workshop-art");
@@ -503,7 +515,12 @@ class ShopWorkshop {
     this.hero.className="workshop-actor";
     this.room.append(this.hero);
     this.heroIdle=new OdysseusIdle(this.hero);
-    this.lighting=new WorkshopLighting(this,this.maps);
+    this.lighting=new WorkshopLighting(this,maps);
+    await this.lighting.prepare();
+    await yieldLighting();
+    this.masonry();
+    // Prime the adjacent view once, without starting an off-screen loop.
+    if(this.harbor.clouds) this.paint(this.harbor.clock().light,flow,reduced.matches);
     return this;
   }
 
@@ -542,11 +559,12 @@ class ShopWorkshop {
   masonry() {
     const paper=byId("dock-map").getBoundingClientRect();
     const room=this.room.getBoundingClientRect();
+    if(!room.height)return;
     const top=Math.round((paper.top-room.top)*2160/room.height);
     if(this.crown===top)return;
     this.crown=top;
     const rise=586-top, spring=1246-rise;
-    const wall=byId("workshop-art"),g=byId("workshop-frame").getContext("2d");
+    const wall=byId("workshop-art"),g=byId("workshop-frame").getContext("2d",{willReadFrequently:true});
     g.clearRect(0,0,3840,2160);
     const sx=wall.naturalWidth/3840,sy=wall.naturalHeight/2160;
     g.drawImage(wall,0,0,3840,2160);
@@ -635,6 +653,11 @@ class ShopWorkshop {
     const moving=this.camera.inert && this.camera.getAnimations().length>0;
     if(!moving && this.camera.inert)this.camera.inert=false;
     if(!moving && this.room.inert)return false;
+    this.paint(light,flow,still);
+    return !moving && !this.room.inert;
+  }
+
+  paint(light,flow,still) {
     const t=still?0:this.harbor.seconds;
     this.skyAt(t,light);
     this.water.draw([280,0,1040,460],[280,1040,52,0],light,flow);
@@ -645,7 +668,6 @@ class ShopWorkshop {
     this.boat.style.transform="translateY("+bob+"%) rotate("+roll+"deg)";
     this.heroIdle.draw(t,still);
     this.lighting.draw(t,light,still?0:flow);
-    return !moving && !this.room.inert;
   }
 }
 

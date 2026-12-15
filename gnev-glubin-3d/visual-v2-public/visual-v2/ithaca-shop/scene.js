@@ -287,20 +287,13 @@ async function yieldLighting() {
   if (lightingPaused) await lightingPaused;
 }
 
-// No second set of images or second sandbox on a foreground visit.
-let workshopArt, preparingWorkshop, dust, gestureArt;
-function warmWorkshop(port) {
-  return workshopArt ??= loadArt(port,workshopImages,1).then(async ()=>{
-    await yieldLighting();
-    return new ShopWorkshop(harbor).prepare();
-  }).catch(error=>{
-    workshopArt=undefined;
-    throw error;
-  });
-}
+// A visit and a speculative load share the entire room, including its
+// lighting and water. Publish only a fully assembled room to the frame loop.
+let preparingWorkshop, dust, gestureArt;
 function prepareWorkshop(port) {
-  return preparingWorkshop ??= warmWorkshop(port).then(room=>{
-    harbor.workshop=room.activate();
+  return preparingWorkshop ??= loadArt(port,workshopImages,1).then(async ()=>{
+    await yieldLighting();
+    harbor.workshop=await new ShopWorkshop(harbor).prepare();
   }).catch(error=>{
     preparingWorkshop=undefined;
     throw error;
@@ -325,39 +318,38 @@ async function start() {
       if (data.wait) lightingPaused??=new Promise(resolve=>{ resumeLighting=resolve; });
       else { resumeLighting?.(); lightingPaused=resumeLighting=undefined; }
     });
-    const visible=new Promise(resolve=>{
-      if (!port) return resolve();
-      port.onmessage=({data})=>{
-        if (data?.type==="viewport") setShopViewport(data);
-        if (data?.type==="prepare") background=data.background;
-        if (data?.type==="activate") resolve();
-      };
-    });
+    if (port) port.onmessage=({data})=>{
+      if (data?.type==="viewport") setShopViewport(data);
+      if (data?.type==="prepare") background=data.background;
+    };
     await Promise.all([document.fonts.ready,loadArt(port,marketImages)]);
-    await yieldLighting();
-    const maps=await StoaLight.lightMaps();
-    port?.postMessage({type:"warm",section:"market"});
     if (background) {
-      // The second room needs its visible art, not its upgrade animation.
-      void warmWorkshop(port).then(()=>{
+      // Start fetching the adjacent room while the market lighting bakes.
+      // Entering the market never waits for the workshop.
+      void prepareWorkshop(port).then(()=>{
         port.postMessage({type:"warm",section:"workshop"});
       },()=>port.postMessage({type:"warm",section:"unavailable"}));
     }
-    // No hidden WebGL contexts, render loops, sound or inventory writes.
-    await visible;
+    await yieldLighting();
+    const maps=await StoaLight.lightMaps();
+    await yieldLighting();
     water=new BayWater(byId("bay-water"));
     water.resize(576,565);
+    await yieldLighting();
     size();
     harbor.start(maps);
+    await yieldLighting();
     openShop(port,setSceneActive);
     new ResizeObserver(size).observe(byId("shop"));
-    size();
+    await yieldLighting();
+    // Prepare one still frame. Only the host's open command starts the
+    // animation clock, applies a save, or enables publishing purchases.
     render(0,true);
+    port?.postMessage({type:"warm",section:"market"});
     world.style.visibility="visible";
     document.body.dataset.ready="true";
     if (port) port.postMessage({type:"loaded"});
-    else setSceneActive(true);
-    warmGesture(port);
+    else { setSceneActive(true); warmGesture(port); }
   } catch (error) {
     if (!port) console.error(error);
     byId("shop-start").textContent="Лавка не загрузилась. Обнови страницу или открой её снова.";

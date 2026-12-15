@@ -367,12 +367,12 @@ const StoaLight=(()=>{
     return {x:(b.x-origin.x)*rx,y:(b.y-origin.y)*ry,w:b.width*rx,h:b.height*ry};
   };
   class Receiver{
-    constructor(node,kind,w,h,sprite){
+    constructor(node,kind,w,h,sprite,read=false){
       this.node=node;
       this.kind=kind;
       this.sprite=sprite;
       this.actor=node.classList.contains("actor") || node.id==="dock-odysseus";
-      this.base=buffer(w,h);
+      this.base=buffer(w,h,read);
       this.edge=buffer(w,h);
       this.paint=buffer(w,h);
       const canvas=this.paint.canvas;

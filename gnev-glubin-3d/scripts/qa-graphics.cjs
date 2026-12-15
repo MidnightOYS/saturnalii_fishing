@@ -31,6 +31,26 @@ async function check(browser, height, density, connection) {
     assert.equal(tiles().length, 16, 'First morning should only request day tiles');
     assert(!requests.some(path => path.includes('/dark-wreck.')));
     assert(tiles().every(path => path.includes(prefix)), tiles().join(', '));
+    // One profile waits on the map. The other opens at once, before the
+    // preparation has necessarily finished. Save-Data never warms the room.
+    const warmed = height === 1440;
+    if (warmed) {
+      await page.waitForFunction(() => ['market','workshop'].every(section =>
+        performance.getEntriesByName('ithaca:shop-' + section).length), null, {timeout: 60000});
+      assert.equal(await page.locator('#ithaca-shop-dialog').isVisible(), false);
+      const hidden = page.frameLocator('#ithaca-shop-dialog iframe');
+      assert.deepEqual(await hidden.locator('#workshop').evaluate(room =>
+        [room.clientWidth,room.clientHeight]),[1920,1080]);
+      // A zero-size closed dialog would bake an empty wall and leave the
+      // expensive masonry and lighting pass for the first click.
+      assert(await hidden.locator('#dock-reveal').evaluate(canvas => {
+        const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+        for(let i=3;i<pixels.length;i+=4) if(pixels[i])return true;
+        return false;
+      }));
+      assert.equal(await hidden.locator('#beacon-coast').count(), 1);
+      assert.equal(await hidden.locator('#dock-odysseus').count(), 1);
+    }
     await page.keyboard.press('Escape');
     await page.locator('#pause-resume.etched').waitFor();
     const stone = await page.locator('.pause-stone').evaluate(s => s.naturalWidth);
@@ -48,7 +68,17 @@ async function check(browser, height, density, connection) {
     const workshop = () => requests.filter(path => path.endsWith('/workshop-art.webp'));
     if (connection.saveData) assert.equal(workshop().length, 0, 'Respect Save-Data');
     else assert(workshop().length <= 1, 'Only one workshop request during warm-up');
-    await shop.locator('#tab-upgrades').press('Enter');
+    const upgrades = shop.locator('#tab-upgrades');
+    if (warmed) await upgrades.evaluate(tab => {
+      // This listener runs after the actual game handler, on the same click.
+      tab.addEventListener('click', () => {
+        if (document.querySelector('#shop').dataset.room === 'upgrades' &&
+            document.querySelector('#section-status').hidden) performance.mark('qa:immediate-upgrades');
+      }, {once:true});
+    });
+    await upgrades.press('Enter');
+    if (warmed) assert.equal(await upgrades.evaluate(() =>
+      performance.getEntriesByName('qa:immediate-upgrades').length), 1);
     await shop.locator('#shop[data-room=upgrades]').waitFor({timeout: 60000});
     assert.equal(workshop().length, 1);
     const variants = require('../src/visual-v2/ithaca-shop/adaptive.json');
