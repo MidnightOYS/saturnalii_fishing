@@ -93,10 +93,6 @@ float facetNoise(vec2 p) {
   return mix(lower, upper, step(1.0, f.x + f.y));
 }
 
-float narrowBand(float position, float width, float feather) {
-  return 1.0 - smoothstep(width, width + feather, abs(position));
-}
-
 vec3 paintWater(vec2 uv, float shore, float t, float variant) {
   // Perspective compression towards the far shore. Direction changes gently
   // across the bay, unlike a single texture rotated over the whole plane.
@@ -143,36 +139,6 @@ vec3 paintWater(vec2 uv, float shore, float t, float variant) {
   return color;
 }
 
-vec3 washAtShore(vec3 color, vec2 uv, float shore, float t, float variant) {
-  // Each contour samples the same distance field as the land. Varying the
-  // widths and gaps breaks the silhouette up like foam against jagged rock.
-  shore /= u_foamWidth;
-  vec2 px = uv * vec2(1536.0, 856.0);
-  float longBreak = noise21(px * .044 + vec2(.10 * t, -.12 * t));
-  float smallBreak = noise21(px * .102 + vec2(14.0, 9.0 - .13 * t));
-  float shimmer = .40 + .60 * longBreak;
-  float wiggle = (longBreak - .5) * 4.8 + (smallBreak - .5) * 1.7;
-  float advancing = sin(t * .75 + longBreak * 6.283) * (.78 + variant * .52);
-  float aa = max(.30, .64 * fwidth(shore));
-  float contact = narrowBand(shore - .94, .65, aa + .35) * (.42 + .37 * shimmer);
-  float wash = narrowBand(shore - 1.7 - wiggle * .12, .36, aa + .7) * (.20 + .16 * smallBreak);
-  float edge = narrowBand(shore - 2.05 - wiggle * .37 - advancing,
-                          .32 + .34 * shimmer + .24 * variant, aa);
-  edge *= smoothstep(.27, .63, .74 * longBreak + .26 * smallBreak);
-  float wake = narrowBand(shore - 6.50 - wiggle - advancing * 1.4,
-                          .48 + 1.42 * variant, aa + .45);
-  wake *= smoothstep(.48 - .07 * variant, .72, .57 * longBreak + .43 * smallBreak);
-  float echo = narrowBand(shore - 12.4 - wiggle * 1.15 - advancing * 2.0,
-                          .50 + .62 * variant, 1.12) * smoothstep(.57, .78, longBreak);
-  float halo = (1.0 - smoothstep(0.0, 22.0 + 11.0 * variant, shore)) *
-               (.047 + .098 * shimmer) * u_foam;
-  vec3 foamTeal = u_foamColor * u_timeFoam * (vec3(16.0, 157.0, 142.0) / vec3(144.0, 238.0, 185.0));
-  vec3 foamCore = u_foamColor * u_timeFoam;
-  color = mix(color, foamTeal, clamp(halo + u_foam * (.17 * contact + .34 * wake + .26 * echo), 0.0, 1.0));
-  float core = max(contact * .74 + wash, edge * (.74 + variant * .08)) + wake * (.20 + .12 * variant);
-  return mix(color, foamCore, clamp(core * u_foam * (.86 + .17 * variant), 0.0, .96));
-}
-
 ${phaseArtShader}
 
 vec2 toTextureUv(vec2 mapUv) {
@@ -182,7 +148,8 @@ vec2 toTextureUv(vec2 mapUv) {
 // G marks painted objects seen *through* the water (not opaque obstacles).
 // Bend the art sampling coordinates, not just its tint. Shorter crossing waves on
 // those objects make ribs, oars and facial details flex rather than slide as one.
-vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float variant, float submerged) {
+vec3 compositeArt(vec3 water, vec3 stillArt, vec2 uv, vec3 mask, float shore, float t, float variant) {
+  float submerged = mask.g;
   vec2 wavePoint = uv * vec2(38.0, 58.0) / u_waveScale;
   float primary = wavePoint.x * .69 + wavePoint.y * 1.17 - t * 1.65;
   float crosswave = wavePoint.x * 1.27 - wavePoint.y * .67 + t * 1.21;
@@ -195,22 +162,26 @@ vec3 compositeArt(vec3 water, vec2 uv, float dry, float shore, float t, float va
   float b = dot(p, vec2(-.063, .038)) + t * 1.12;
   vec2 detailShift = vec2(sin(a + .48 * sin(b)) + .35 * sin(b),
                           .55 * cos(b + .29 * sin(a))) * (2.15 + 1.25 * variant) / mapSize;
-  float mobility = smoothstep(0.5, 13.0, shore) * (1.0 - dry);
+  float mobility = smoothstep(0.5, 13.0, shore) * (1.0 - smoothstep(.015, .30, mask.b));
   vec2 shift = mix(surfaceShift, detailShift, submerged) * mobility * u_distortion;
   vec2 bent = clamp(uv + shift, 0.0, 1.0);
-  // Only solid silhouettes reject a displaced sample. Checking G here used
-  // to pin both the wreck and face to their original, undistorted UVs.
+  // Keep the refraction on one side of the silhouette, including across narrow posts.
+  float sweptDry = texture2D(u_coast, toTextureUv(mix(uv, bent, .5))).b;
   float displacedDry = texture2D(u_coast, toTextureUv(bent)).b;
-  bent = mix(bent, uv, smoothstep(.015, .24, displacedDry));
+  bent = mix(bent, uv, smoothstep(.012, .16, max(sweptDry, displacedDry)));
   vec3 painted = phaseArt(toTextureUv(bent)).rgb;
 
-  // Baked shoreline highlights fade with the same control as the live wash.
-  // The bronze, warm artificial light and deep teal brushwork retain their color.
-  float mint = smoothstep(.32, .50, painted.g) * smoothstep(.09, .30, painted.g - painted.r)
-      * smoothstep(.05, .20, painted.b - painted.r);
-  float bakedFoam = mint * (1.0 - smoothstep(5.0, 28.0 * max(1.0, u_foamWidth), shore)) * (1.0 - dry);
-  float removeFoam = bakedFoam * (.20 + .78 * (1.0 - min(u_foam, 1.0)));
-  painted = mix(painted, water, removeFoam);
+  // Animate the painted surf in place. The contact distance limits its reach,
+  // while the undistorted artwork gives it the existing broken brush shapes.
+  float mint = smoothstep(.23, .48, stillArt.g) * smoothstep(.065, .24, stillArt.g - stillArt.r)
+      * smoothstep(.035, .14, stillArt.b - stillArt.r);
+  float nearContact = 1.0 - smoothstep(3.0, 25.0, shore / u_foamWidth);
+  float bakedFoam = mint * nearContact * (1.0 - smoothstep(.015, .30, mask.b));
+  float glimmer = smoothstep(.23, .79, noise21(uv * vec2(108.0, 83.0) + vec2(.15, -.17) * t));
+  vec3 foam = u_foamColor * u_timeFoam;
+  painted = mix(painted, stillArt, bakedFoam * .82);
+  painted = mix(painted, water, bakedFoam * .77 * (1.0 - min(u_foam, 1.0)));
+  painted = mix(painted, foam, min(.68, bakedFoam * glimmer * u_foam * (.43 + variant * .13)));
 
   float loosePaint = (.075 + .15 * variant) * mix(1.0, .55, submerged);
   vec3 layered = mix(painted, water, loosePaint * (1.0 - bakedFoam * .52));
@@ -225,11 +196,12 @@ ${fishingSpotComposite}
 
 void main() {
   vec2 uv = v_mapUv;
-  // R stores square-root encoded shore distance. G identifies submerged artwork.
+  // R stores square-root encoded distance to visible surf. G identifies submerged artwork.
   // B preserves painted surfaces above the water.
   vec3 mask = texture2D(u_coast, toTextureUv(uv)).rgb;
   float dry = smoothstep(.025, .79, mask.b);
-  vec3 painted = phaseArt(toTextureUv(uv)).rgb;
+  vec3 stillArt = phaseArt(toTextureUv(uv)).rgb;
+  vec3 painted = stillArt;
   vec4 fauna = vec4(0.0);
   if (u_hasFauna && dry < .999) {
     vec2 shift = vec2(sin(uv.y * 102.0 + u_time * 2.2), cos(uv.x * 79.0 + u_time * 1.6));
@@ -248,9 +220,8 @@ void main() {
   float variant = clamp(u_variant, 0.0, 1.0);
   float t = u_time * (.71 + variant * .34);
   vec3 color = paintWater(uv, shore, t, variant) * u_timeWater;
-  color = compositeArt(color, uv, dry, shore, t, variant, mask.g);
+  color = compositeArt(color, stillArt, uv, mask, shore, t, variant);
   color = mix(color, fauna.rgb, fauna.a);
-  color = washAtShore(color, uv, shore, t, variant);
   color = mix(painted, color, u_strength * (1.0 - dry));
   gl_FragColor = vec4(applyFishingSpots(paintHarborStream(color, uv), uv, mask), 1.0);
 }

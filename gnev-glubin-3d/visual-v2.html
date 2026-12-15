@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#100d0b">
-  <link rel="icon" href="data:,">
-  <title>Гнев глубин · Гавань затонувшего лика</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="/bitaka-favicon.png">
+  <title>Bitaka</title>
   <link rel="stylesheet" href="/visual-v2/ithaca-shop/assets/caesar-dressing-cyrillic.css">
   <script defer src="/visual-v2/ithaca-shop/trade.js"></script>
   <script defer src="/visual-v2/ithaca-shop/stone.js"></script>
@@ -29,8 +29,9 @@
             <span>НАЧАТЬ РЫБАЛКУ</span>
             <kbd>ПРОБЕЛ<canvas width="639" height="228" aria-hidden="true"></canvas></kbd>
           </button>
-          <p id="fishing-cast-hint" role="status" hidden></p>
+          <p id="fishing-cast-hint" class="map-prompt-note" role="status" hidden></p>
         </div>
+        <p id="harbor-passage-hint" class="map-prompt-note" role="status" hidden>Нужно улучшить лодку</p>
       </div>
       <p id="status" role="status" tabindex="-1" hidden></p>
     </div>
@@ -247,7 +248,6 @@
         </span>
       </button>
     </div>
-    <p id="intro-status" role="status" tabindex="-1"></p>
     <div class="intro__controls">
       <button id="intro-play" type="button" hidden>Воспроизвести</button>
       <button id="intro-reload" type="button" hidden>Обновить страницу</button>

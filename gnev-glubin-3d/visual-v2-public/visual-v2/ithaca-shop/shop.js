@@ -889,6 +889,8 @@ function openShop(port, setSceneActive) {
       layer.animate(recoil,{id:"closed-passage",duration:450});
     camera.inert=true;
   }
+  const viewport=byId("shop-scroll");
+  let marketScroll;
   function showSection(section, immediate=false) {
     for (const tab of tabs) {
       const selected=tab.dataset.section===section;
@@ -902,6 +904,12 @@ function openShop(port, setSceneActive) {
     if (right) clearPurchases();
     const shop=byId("shop");
     shop.toggleAttribute("data-instant",immediate);
+    if (viewport.hasAttribute("data-panning") && shop.dataset.room!==section) {
+      if (right) {
+        marketScroll=viewport.scrollLeft;
+        viewport.scrollLeft=0;
+      } else if (marketScroll!==undefined) viewport.scrollLeft=marketScroll;
+    }
     shop.dataset.room=section;
     market.inert=right;
     workshop.inert=!right;
@@ -951,7 +959,7 @@ function openShop(port, setSceneActive) {
       event.preventDefault();
       const next=tabs[(index+move+tabs.length)%tabs.length];
       selectSection(next);
-      next.focus();
+      next.focus({preventScroll:true});
     });
   }
 

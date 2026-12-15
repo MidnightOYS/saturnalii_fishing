@@ -30,47 +30,85 @@ def repair_landmark_shoreline(outlines, output=OUT):
 
     mask = np.array(Image.open(output / "water-mask.png").convert("RGB"))
     size = (mask.shape[1], mask.shape[0])
-    dry = mask[..., 2] >= 128
     stone = selection(landmarks["lighthouse_stone"], size)
     splash = selection(landmarks["cascade_water"], size)
     smooth_stone = cv2.GaussianBlur(stone.astype("uint8") * 255, (5, 5), .7)
     smooth_water = cv2.GaussianBlur(splash.astype("uint8") * 255, (5, 5), .7)
     mask[..., 2] = np.minimum(np.maximum(mask[..., 2], smooth_stone), 255 - smooth_water)
 
-    # Protect the elevated stone from refraction without moving the foam line up the steps.
-    shoreline = dry & (mask[..., 2] >= 128)
-    for outline in outlines["water_below_overhangs"]:
-        below = selection(outline, size)
-        dry[below] = False
-        shoreline[below] = False
-    for prop in outlines["props"]:
-        if prop.get("collision") and prop.get("foam", True):
-            footprint = selection(prop["collision"], size)
-            dry |= footprint
-            shoreline |= footprint
-
-    changed = dry != shoreline
-    if changed.any():
-        def distance(wet):
-            return cv2.distanceTransform(wet.astype("uint8"), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-
-        old_dist = distance(~dry)
-        new_dist = distance(~shoreline)
-        reach = distance(~changed)
-        units_per_texel = 1672 / size[0]
-        # Blend into the existing distance field where a corrected silhouette
-        # stops being the nearest shore. Preserve the authored field elsewhere.
-        blend_width = 24
-        weight = np.minimum(
-            np.clip(1 - (reach - np.maximum(old_dist, new_dist)) / blend_width, 0, 1),
-            np.clip(1 - (reach - 128 / units_per_texel) / blend_width, 0, 1),
-        )
-        weight = weight * weight * (3 - 2 * weight)
-        shore_distance = cv2.GaussianBlur(new_dist, (0, 0), .92) * units_per_texel
-        original_distance = np.square(mask[..., 0].astype("float32") / 255) * 128
-        blended_distance = original_distance + (shore_distance - original_distance) * weight
-        mask[..., 0] = np.rint(np.sqrt(np.clip(blended_distance / 128, 0, 1)) * 255).astype("uint8")
     Image.fromarray(mask).save(output / "water-mask.png", compress_level=6)
+
+
+def apply_sprite_silhouettes(dry, sprites, output):
+    """Match the refraction exclusion to the overlays rendered on the map."""
+    scale = dry.shape[1] / 2048
+    for sprite in sprites:
+        if sprite.get("submerged", False):
+            continue
+        x, y = sprite["x"] * scale, sprite["y"] * scale
+        width, height = sprite["width"] * scale, sprite["height"] * scale
+        left, top = int(x), int(y)
+        right, bottom = int(np.ceil(x + width)), int(np.ceil(y + height))
+        with Image.open(output / sprite["file"]) as art:
+            alpha = np.asarray(art.getchannel("A"))
+        # Sample at the mask's texel centers, accounting for fractional sprite bounds.
+        step_x, step_y = width / alpha.shape[1], height / alpha.shape[0]
+        matrix = np.array([[step_x, 0, x - left + .5 * (step_x - 1)],
+                           [0, step_y, y - top + .5 * (step_y - 1)]])
+        coverage = cv2.warpAffine(alpha, matrix, (right - left, bottom - top), flags=cv2.INTER_LINEAR)
+        target = dry[top:bottom, left:right]
+        np.maximum(target, coverage, out=target)
+
+
+def rebuild_visual_water(outlines, output=OUT):
+    """R is distance to visible surf, G is submerged art, B is above-water art."""
+    mask_path = output / "water-mask.png"
+    with Image.open(mask_path) as source:
+        mask = np.array(source.convert("RGB"))
+    dry = mask[..., 2].copy()
+    size = (dry.shape[1], dry.shape[0])
+    visual = outlines["visual_water"]
+
+    # Apply art corrections independently of coast.png and navigation footprints.
+    for trace in visual.get("solid_art", {}).values():
+        solid = (selection(trace, size) * 255).astype("uint8")
+        dry = np.maximum(dry, cv2.GaussianBlur(solid, (5, 5), .7))
+    sprites = json.loads((output / "sprites.json").read_text())
+    apply_sprite_silhouettes(dry, sprites, output)
+    mask[..., 2] = dry
+
+    # Locate shallow surf in the day painting; all three times of day use
+    # the same geometry. Strongly teal brushwork guides which dry edges
+    # are in contact with the water seen by the player.
+    art = Image.new("RGB", size)
+    tile_width, tile_height = size[0] // 4, size[1] // 4
+    for row in range(4):
+        for column in range(4):
+            with Image.open(output / "tiles" / f"{row}-{column}.png") as tile:
+                art.paste(tile.resize((tile_width, tile_height), Image.Resampling.LANCZOS),
+                          (column * tile_width, row * tile_height))
+    red, green, blue = np.moveaxis(np.asarray(art).astype("int16"), -1, 0)
+    solid = dry >= 128
+    painted_water = (green >= 55) & (green - red >= 23) & (blue - red >= 11) & (green >= blue - 10)
+
+    def distance_from(area):
+        return cv2.distanceTransform((~area).astype("uint8"), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+
+    scale = size[0] / 2048
+    edge = (~solid) & (distance_from(solid) <= 2.5 * scale)
+    visible_wash = painted_water & (~solid)
+    contact = edge & (distance_from(visible_wash) <= 7.5 * scale)
+    occluded = np.zeros_like(solid)
+    for trace in visual.get("occluded_contact", {}).values():
+        occluded |= selection(trace, size)
+    contact &= ~occluded
+
+    distance = cv2.GaussianBlur(distance_from(contact), (0, 0), .92) * (1672 / size[0])
+    # Fade the influence of nearby exposed contacts beside large foreground props.
+    outside = distance_from(occluded) / (6.0 * scale)
+    distance = np.maximum(distance, 128 * (1 - np.clip(outside, 0, 1)))
+    mask[..., 0] = np.rint(np.sqrt(np.clip(distance / 128, 0, 1)) * 255).astype("uint8")
+    Image.fromarray(mask).save(mask_path, compress_level=6)
 
 
 def repair(outlines, output=OUT):
@@ -88,29 +126,8 @@ def repair(outlines, output=OUT):
 
     mask = np.array(Image.open(output / "water-mask.png").convert("RGB"))
     size = (mask.shape[1], mask.shape[0])
-    rock = selection(edits["rock_water"], size)
     reflection = selection(edits["dock_reflection_water"], size)
     mask[..., 2][reflection] = 0  # warm lamp reflected IN water; not a dry island
-    # From the visible bank subtract overhangs before computing shore distance.
-    # B stays dry on the tall ruin, preventing paint displacement across its silhouette.
-    dry = mask[..., 2] >= 128
-    for polygon in outlines["water_below_overhangs"]:
-        dry[selection(polygon, size)] = False
-    dry[rock] = False
-    feet = np.zeros_like(dry)
-    for prop in props:
-        if prop.get("collision") and prop.get("foam", True):
-            feet |= selection(prop["collision"], size)
-    wet = ~(dry | feet)
-    dist = cv2.distanceTransform(wet.astype("uint8"), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    # Only recalculate texels whose nearest solid could be one of the corrections.
-    # This retains the release's hand-authored shore and exclusions everywhere else.
-    influenced = rock | reflection | selection(dock, size)
-    reach = cv2.distanceTransform((~influenced).astype("uint8"), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    region = reach <= dist + 4
-    distance = cv2.GaussianBlur(dist, (0, 0), .92) * (1672 / size[0])
-    encoded = np.rint(np.sqrt(np.clip(distance / 128, 0, 1)) * 255).astype("uint8")
-    mask[..., 0][region] = encoded[region]
     Image.fromarray(mask).save(output / "water-mask.png", compress_level=6)
 
     # Reuse the exact painted tile from each time of day. The ruin's cap must
@@ -135,14 +152,19 @@ def repair(outlines, output=OUT):
     sprites = [s for s in sprites if s["id"] != ident] + [sprite]
     doc.write_text(json.dumps(sprites, indent=2) + "\n")
     repair_landmark_shoreline(outlines, output)
+    rebuild_visual_water(outlines, output)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--landmarks-only", action="store_true", help="Update only the lighthouse and cascade masks.")
+    parser.add_argument("--visual-only", action="store_true", help="Update the visual water mask from the release art.")
     args = parser.parse_args()
     outlines = json.loads((APP / "art/visual-v2/harbor-outlines.json").read_text())
-    if args.landmarks_only:
+    if args.visual_only:
+        rebuild_visual_water(outlines)
+    elif args.landmarks_only:
         repair_landmark_shoreline(outlines)
+        rebuild_visual_water(outlines)
     else:
         repair(outlines)

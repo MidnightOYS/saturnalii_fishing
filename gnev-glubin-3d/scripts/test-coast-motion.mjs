@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { BoatNavigation } from '../src/visual-v2/navigation.ts';
+import { harborObstacles, inletHintAt } from '../src/visual-v2/harbor-navigation.ts';
 import { stepCoastMotion } from '../src/visual-v2/poseidon-boat/coast-motion.ts';
 
 const require = createRequire(import.meta.url);
@@ -27,13 +29,19 @@ const directions = [[0,1],[1,1],[-1,1],[1,0],[-1,0],[0,-1],[1,-1],[-1,-1]];
 const point = (x,z) => ({x: x * scale, y: z * scale * projection});
 const heading = a => Math.atan2(Math.sin(a) * projection, Math.cos(a));
 
+async function loadHarbor() {
+  const coastPath = fileURLToPath(new URL('../visual-v2-public/visual-v2/coast.png', import.meta.url));
+  const { data, info } = await sharp(coastPath).ensureAlpha()
+    .raw().toBuffer({ resolveWithObject: true });
+  const spriteObstacles = require('../visual-v2-public/visual-v2/sprites.json')
+    .filter(sprite => sprite.collision.length >= 3).map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
+  const coast = { data, width: info.width, height: info.height };
+  const obstacles = [...harborObstacles, ...spriteObstacles];
+  return new BoatNavigation({ width: 2048, height: 1152, coast, obstacles }, { x: 1035, y: 272 }, 1, projection, hull);
+}
+
 test('bridge contacts have a keyboard exit and saved positions remain navigable', async () => {
-  const {data, info} = await sharp('visual-v2-public/visual-v2/coast.png').ensureAlpha()
-    .raw().toBuffer({resolveWithObject:true});
-  const obstacles = require('../visual-v2-public/visual-v2/sprites.json')
-    .filter(sprite => !sprite.submerged).map(sprite => sprite.collision.map(([x,y])=>({x,y})));
-  const map = {width:2048, height:1152, coast:{data,width:info.width,height:info.height}, obstacles};
-  const nav = new BoatNavigation(map,{x:1035,y:272},1,projection,hull);
+  const nav = await loadHarbor();
   const pass = (x,z,a) => nav.canManeuver(point(x,z),heading(a));
   function step(boat,dir) {
     stepCoastMotion(boat,dir,80,1/60,pass);
@@ -69,4 +77,30 @@ test('stern can back out of a narrow channel without turning or changing idle po
   for (let i=0;i<60;i++) stepCoastMotion(boat,{x:-1,y:0},80,1/60,pass);
   assert(boat.x < -15);
   assert.equal(boat.angle,0);
+});
+
+test('the closed inlet stops the hull from several angles and allows retreat', async () => {
+  const nav = await loadHarbor();
+  const pass = (x, z, angle) => nav.canManeuver(point(x, z), heading(angle));
+  for (const [x, dx] of [[1529, .38], [1579, 0], [1633, -.37]]) {
+    const input = { x: dx, y: -1 / projection };
+    const boat = { x: x / scale, y: 260 / scale / projection, angle: Math.atan2(input.y, dx),
+      vx: 0, vy: 0, turnRate: 0, acceleration: 0, rowing: false };
+    assert(!inletHintAt(point(boat.x, boat.y)));
+    for (let frame = 0; frame < 230; frame++) stepCoastMotion(boat, input, 80, 1 / 60, pass);
+    const contact = point(boat.x, boat.y);
+    assert(contact.y >= 120, 'boat entered the gorge');
+    assert(inletHintAt(contact), JSON.stringify({ x, dx, contact }));
+    for (let frame = 0; frame < 175; frame++) stepCoastMotion(boat, { x: -.3, y: 1 / projection }, 80, 1 / 60, pass);
+    const departed = point(boat.x, boat.y);
+    assert(departed.y > contact.y + 35, JSON.stringify({ x, dx, contact, departed }));
+    assert(!inletHintAt(departed), JSON.stringify({ x, dx, contact, departed }));
+  }
+  for (const oldCheckpoint of [{ x: 1610, y: 30 }, { x: 1668, y: 4 }]) {
+    assert(!nav.isWater(oldCheckpoint));
+    nav.reset(oldCheckpoint);
+    assert(nav.position.y >= 110);
+    assert(nav.canManeuver(nav.position));
+  }
+  assert(!nav.isWater({ x: 1938, y: 726 }), 'the small stone in the trident bay has a footprint');
 });

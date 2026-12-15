@@ -47,6 +47,7 @@ function drawShopDetails(){
 }
 
 function carveMenu(){
+  if (byId("shop-scroll").hasAttribute("data-panning")) return;
   const scene=sceneBounds();
   for (const button of document.querySelectorAll(".lintel button")) {
     IthacaStone.carve(button,byId("frame"),scene);
@@ -74,8 +75,11 @@ function setShopViewport({width,height}) {
   const firstPortraitSize=width<height && !viewport.hasAttribute("data-panning");
   viewport.style.inlineSize=width+"px";
   viewport.style.blockSize=height+"px";
+  viewport.style.setProperty("--shop-viewport-inline",width+"px");
   viewport.toggleAttribute("data-panning",width<height);
-  if (firstPortraitSize) viewport.scrollLeft=(viewport.scrollWidth-width)/2;
+  if (firstPortraitSize && byId("shop").dataset.room!=="upgrades") {
+    viewport.scrollLeft=(viewport.scrollWidth-width)/2;
+  }
 }
 
 function size(){

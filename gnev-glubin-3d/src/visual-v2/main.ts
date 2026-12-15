@@ -8,6 +8,7 @@ import { simulationSeconds } from './simulation';
 import { mapResolution, pageGraphics, pixelRatio } from './graphics';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { BoatNavigation, type Point } from './navigation';
+import { harborObstacles, inletHintAt } from './harbor-navigation';
 import { createPoseidonBoat, createRowingAudio } from './poseidon-boat';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
@@ -152,13 +153,17 @@ function overlayFile(sprite: HarborSprite, phase: Phase) {
   return phase === 'day' || sprite.submerged ? sprite.file : `day-cycle/${phase}/sprites/${sprite.id}.webp`;
 }
 
-async function readSprites(phase: Phase): Promise<SpriteArt[]> {
+async function readSprites(phase: Phase) {
   const response = await fetch(new URL('sprites.json', ASSET_ROOT));
   if (!response.ok) throw new Error(`Слои гавани: HTTP ${response.status}`);
   const metadata: HarborSprite[] = await response.json();
-  return Promise.all(metadata.filter(sprite => !(sprite.submerged && sprite.baked)).sort((a, b) => a.depth - b.depth).map(async sprite => ({
-    sprite, image: await readImage(overlayFile(sprite, phase)),
-  })));
+  const spriteArt: SpriteArt[] = await Promise.all(metadata
+    .filter(sprite => !(sprite.submerged && sprite.baked))
+    .sort((a, b) => a.depth - b.depth)
+    .map(async sprite => ({ sprite, image: await readImage(overlayFile(sprite, phase)) })));
+  const spriteObstacles = metadata.filter(sprite => sprite.collision.length >= 3)
+    .map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
+  return { spriteArt, spriteObstacles };
 }
 
 function makeOverlaySprites(art: SpriteArt[]) {
@@ -446,12 +451,12 @@ async function start(initialTime: number) {
     console.warn('Подводная фауна', error);
     return null;
   });
-  const [{ spriteArt, atlas }, coastImage, waterMask, inventory] = await Promise.all([
+  const [{ spriteArt, spriteObstacles, atlas }, coastImage, waterMask, inventory] = await Promise.all([
     withMapRetry(initialPhase, async () => {
-      const spriteArt = await readSprites(initialPhase);
+      const { spriteArt, spriteObstacles } = await readSprites(initialPhase);
       const submerged = initialPhase === 'day' ? spriteArt.filter(({sprite}) => sprite.submerged) : [];
       const atlas = await readTiles(initialPhase, renderer.capabilities.maxTextureSize, submerged);
-      return { spriteArt, atlas };
+      return { spriteArt, spriteObstacles, atlas };
     }),
     readImage('coast.png'),
     readImage('water-mask.png'),
@@ -534,7 +539,7 @@ async function start(initialTime: number) {
     await preparePhase(plan.from);
     if (plan.remaining <= plan.transition + 2) await preparePhase(plan.to);
   }
-  const obstacles = sprites.map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
+  const obstacles = [...harborObstacles, ...spriteObstacles];
   const navigationMap = { width: WIDTH, height: HEIGHT, coast, obstacles };
   let collisionOverlay: HTMLCanvasElement | undefined;
   let boatScale = sizeInput.valueAsNumber / 100;
@@ -908,7 +913,9 @@ async function start(initialTime: number) {
   fishing = harborFishing;
   let liveFishingSpots = acousticFishingSettings.value.liveSpots;
   if (liveFishingSpots) water.setFishingSpots(harborFishing.spots, WIDTH, HEIGHT);
-  const prompts = mountMapPrompts(shopTrigger, element('harbor-fishing'), boatControlsBlocked);
+  const prompts = mountMapPrompts(
+    shopTrigger, element('harbor-fishing'), element('harbor-passage-hint'), boatControlsBlocked,
+  );
   for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'lostpointercapture']) {
     shopTrigger.addEventListener(name, event => event.stopPropagation());
   }
@@ -1117,7 +1124,8 @@ async function start(initialTime: number) {
     harborFishing.update(navigation.position, blend.from, blocked);
     const dockDistance = Math.hypot(navigation.position.x - SHOP_WORLD_POINT.x, navigation.position.y - SHOP_WORLD_POINT.y);
     const dock = dockDistance <= SHOP_REACH && settings.hidden && editorPanel.hidden ? PIER : undefined;
-    prompts(mapView, dock, harborFishing.activeSpot, reducedMotion.matches ? 0 : now / 1000);
+    const passage = blocked ? undefined : inletHintAt(navigation.position);
+    prompts(mapView, dock, harborFishing.activeSpot, passage, reducedMotion.matches ? 0 : now / 1000);
     if (liveFishingSpots !== acousticFishingSettings.value.liveSpots) {
       liveFishingSpots = acousticFishingSettings.value.liveSpots;
       water.setFishingSpots(liveFishingSpots ? harborFishing.spots : [], WIDTH, HEIGHT);

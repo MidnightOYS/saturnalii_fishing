@@ -1,8 +1,10 @@
 import type { MapView } from './map-view';
 import type { Point } from './navigation';
 
-// Both prompts use the stone Space key from the Ithaca fishing guide.
-export function mountMapPrompts(shop: HTMLButtonElement, fishing: HTMLElement, blocked: () => boolean) {
+// Only actionable prompts use the stone Space key from the Ithaca fishing guide.
+export function mountMapPrompts(
+  shop: HTMLButtonElement, fishing: HTMLElement, passageHint: HTMLElement, blocked: () => boolean,
+) {
   const cast = fishing.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const bind = makeGuideLightBinder();
   const shopLight = bind(shop.querySelector('canvas')!);
@@ -19,18 +21,24 @@ export function mountMapPrompts(shop: HTMLButtonElement, fishing: HTMLElement, b
 
   const layer = shop.parentElement!;
   let previous = '';
-  return (view: MapView, dock: Point | undefined, spot: Point | undefined, seconds: number) => {
+  return (view: MapView, dock: Point | undefined, spot: Point | undefined, passage: Point | undefined, seconds: number) => {
     const showShop = !!dock && !spot;
+    const showPassage = !!passage && !spot && !dock;
     if (shop.hidden === showShop) shop.hidden = !showShop;
-    const anchor = spot ?? dock;
+    if (passageHint.hidden === showPassage) passageHint.hidden = !showPassage;
+    const anchor = spot ?? dock ?? passage;
     if (!anchor) return;
     // The map moves under a fixed-size key. Only its world anchor is projected.
-    const x = (anchor.x - view.left) * view.scale;
+    let x = (anchor.x - view.left) * view.scale;
     const y = (anchor.y - view.top) * view.scale;
-    const position = `translate(${x}px, ${y}px) translate(-50%, ${showShop ? -100 : -50}%)`;
+    if (showPassage) {
+      const inset = passageHint.offsetWidth / 2 + 8;
+      x = Math.max(inset, Math.min(view.width * view.scale - inset, x));
+    }
+    const position = `translate(${x}px, ${y}px) translate(-50%, ${spot ? -50 : -100}%)`;
     if (previous !== position) layer.style.transform = previous = position;
     if (showShop) shopLight(seconds);
-    else castLight(seconds);
+    else if (spot) castLight(seconds);
   };
 }
 

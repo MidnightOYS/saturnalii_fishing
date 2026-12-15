@@ -89,14 +89,23 @@ function clipSubmergedHull(material: Material) {
   const original = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     original.call(material, shader, renderer);
-    shader.vertexShader = 'attribute float _hull_interior;\nvarying float boatClipDistance;\n' +
+    shader.vertexShader = 'attribute float _hull_interior;\nvarying float boatClipDistance;\nvarying vec3 boatInteriorPosition;\nvarying float boatInterior;\n' +
       shader.vertexShader.replace('#include <project_vertex>', `
         #include <project_vertex>
         boatClipDistance = _hull_interior > 0.5 ? 1.0 : (modelMatrix * vec4(transformed, 1.0)).y;
+        boatInteriorPosition = position;
+        boatInterior = _hull_interior;
       `);
-    shader.fragmentShader = 'varying float boatClipDistance;\n' +
+    shader.fragmentShader = 'varying float boatClipDistance;\nvarying vec3 boatInteriorPosition;\nvarying float boatInterior;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>', `
         if (boatClipDistance < 0.0) discard;
+        // A small baked-in approximation of occlusion in the lower liner.
+        // It follows the hull through pitch and roll, and costs no shadow pass.
+        float liner = smoothstep(0.5, 0.9, boatInterior);
+        float recess = 1.0 - smoothstep(0.13, 0.57, boatInteriorPosition.y);
+        vec2 seatOffset = boatInteriorPosition.xz / vec2(0.24, 0.38);
+        float seatShade = exp(-dot(seatOffset, seatOffset) * 2.0);
+        outgoingLight *= 1.0 - liner * recess * (0.18 + 0.10 * seatShade);
         #include <opaque_fragment>
       `);
   };
