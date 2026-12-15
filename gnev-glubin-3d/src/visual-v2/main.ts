@@ -323,7 +323,7 @@ updateVignette();
 const dayCycle = mountDayCycle(element<HTMLFieldSetElement>('day-cycle-settings'));
 const fishingSpotSettings = mountFishingSpotSettings(element('fish-settings'));
 const fishingSpotDarkness = { day: 0, evening: .45, night: 1 } as const;
-const stormSpriteSettings = mountStormSpriteSettings(element<HTMLFieldSetElement>('storm-sprites-settings'));
+const stormSpriteSettings = studioEnabled ? mountStormSpriteSettings(element<HTMLFieldSetElement>('storm-sprites-settings')) : undefined;
 
 function mountVegetationCompositions(editor: VegetationEditor) {
   const select = element<HTMLSelectElement>('veg-map-composition');
@@ -501,19 +501,23 @@ async function start(initialTime: number) {
     .then(image => water.setHarborStream(harborStreamTexture(image, renderer.capabilities)))
     .catch(error => console.warn('Каскад гавани', error));
   let stormSprites: Awaited<ReturnType<typeof createStormSprites>> | undefined;
-  stormSpriteSettings.setStatus('Загружаем спрайты волн…');
-  const stormSpritesReady = createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
-    stormSprites = pass;
-    stormSpriteSettings.setStatus('');
-  }).catch(error => {
-    stormSpriteSettings.setStatus('Спрайты волн не загрузились. Обновите страницу для повторной попытки.');
-    console.warn('Спрайты волн', error);
-  });
+  let stormSpritesReady: Promise<void> | undefined;
+  // The storm is an editor preview only. No canvases, shaders, downloads
+  // or per-frame weather passes on the player map, even with old presets.
+  if (studioEnabled && stormSpriteSettings && stormPanel) {
+    stormSpriteSettings.setStatus('Загружаем спрайты волн…');
+    stormSpritesReady = createStormSprites(ASSET_ROOT, maskTexture, renderer.capabilities.maxTextureSize).then(pass => {
+      stormSprites = pass;
+      stormSpriteSettings.setStatus('');
+    }).catch(error => {
+      stormSpriteSettings.setStatus('Спрайты волн не загрузились. Обновите страницу для повторной попытки.');
+      console.warn('Спрайты волн', error);
+    });
+    storm = createStorm(maskTexture, overlay, stormPanel.values);
+    storm.resize(viewport.clientWidth, viewport.clientHeight, renderer.getPixelRatio());
+    stormPanel.onTest(storm.preview);
+  }
   const mapArt: PhaseTextures = { day: atlas, evening: atlas, night: atlas };
-  const nightStorm = createStorm(maskTexture, overlay, stormPanel.values);
-  storm = nightStorm;
-  nightStorm.resize(viewport.clientWidth, viewport.clientHeight, renderer.getPixelRatio());
-  stormPanel.onTest(nightStorm.preview);
   const installed = new Set<Phase>([initialPhase]);
   const loading = new Map<Phase, Promise<void>>();
   function preparePhase(phase: Phase) {
@@ -1124,8 +1128,10 @@ async function start(initialTime: number) {
     vegetationSprites.update(time, blend, reducedMotion.matches);
     towerFire?.update(now / 1000, blend, reducedMotion.matches);
     water.updateHarborStream(now / 1000, reducedMotion.matches);
-    nightStorm.update(dt, blend, reducedMotion.matches);
-    stormPanel.setNight(stormWeight(blend) > .05);
+    if (studioEnabled) {
+      storm?.update(dt, blend, reducedMotion.matches);
+      stormPanel?.setNight(stormWeight(blend) > .05);
+    }
     Object.assign(effectiveShadows, cloudSettings);
     effectiveShadows.strength *= shadowFactors[blend.from] +
       (shadowFactors[blend.to] - shadowFactors[blend.from]) * blend.mix;
@@ -1169,11 +1175,14 @@ async function start(initialTime: number) {
     }
     const faunaView: [number, number, number, number] = [left, top, width, height];
     if (fauna) {
-      const weather = stormPanel.values;
-      const waveLayer = stormSprites && stormSpriteSettings.values.enabled ? stormSpriteSettings.values : weather.waves;
-      const activeWeather = stormWeight(blend) > .001 && (
-        [weather.downpour, weather.silver, waveLayer, weather.glass].some(v => v.enabled && v.strength > 0) ||
-        [weather.bolt, weather.distant].some(v => v.enabled && v.brightness > 0));
+      let activeWeather = false;
+      if (studioEnabled && stormPanel && stormSpriteSettings) {
+        const weather = stormPanel.values;
+        const waveLayer = stormSprites && stormSpriteSettings.values.enabled ? stormSpriteSettings.values : weather.waves;
+        activeWeather = stormWeight(blend) > .001 && (
+          [weather.downpour, weather.silver, waveLayer, weather.glass].some(v => v.enabled && v.strength > 0) ||
+          [weather.bolt, weather.distant].some(v => v.enabled && v.brightness > 0));
+      }
       const visible = fauna.update(dt, faunaView, sceneCanvas, reducedMotion.matches, activeWeather);
       water.setFauna(visible ? fauna.texture : null, fauna.refraction, fauna.waterTint);
     }
@@ -1182,8 +1191,10 @@ async function start(initialTime: number) {
     water.updateFishingSpots(fishingSpotSettings.value, reducedMotion.matches ? 0 : dt, darkness);
     renderer.clear();
     water.render(renderer, waterTime, waterView, waterSettings);
-    stormSprites?.render(renderer, waterView, dt, blend, stormSpriteSettings.values, reducedMotion.matches);
-    nightStorm.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);
+    if (studioEnabled && stormSpriteSettings) {
+      stormSprites?.render(renderer, waterView, dt, blend, stormSpriteSettings.values, reducedMotion.matches);
+      storm?.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);
+    }
     renderer.render(wakeScene, camera);
     for (const sprite of sprites) sprite.mesh.visible = y >= sprite.depth;
     vegetation.setBoatY(y, true);
@@ -1197,7 +1208,7 @@ async function start(initialTime: number) {
     renderer.render(spriteScene, spriteCamera);
     cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
     clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);
-    if (!intro.active) nightStorm.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
+    if (studioEnabled && !intro.active) storm?.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
 
     overlayContext!.resetTransform();
     overlayContext!.clearRect(0, 0, overlay.width, overlay.height);
@@ -1230,7 +1241,7 @@ async function start(initialTime: number) {
   return { resetRun, restoreRun, syncMapInput, prepareClock, warmShop };
 }
 
-const stormPanel = mountStormPanel(settings);
+const stormPanel = studioEnabled ? mountStormPanel(settings) : undefined;
 const acousticFishingSettings = mountAcousticFishingSettings(element('acoustic-fishing-settings'), {
   preview: track => fishing?.preview(track) ?? false,
   practice: track => fishing?.practice(track) ?? false,

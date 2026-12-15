@@ -18,7 +18,9 @@ const read = file => fs.readFileSync(path.join(input, file));
 const files = fs.readdirSync(input, { recursive: true })
   .filter(file => file.replaceAll('\\', '/') !== 'visual-v2/intro/logo.mp4')
   .filter(file => !file.startsWith('.previous-release') && fs.statSync(path.join(input, file)).isFile())
-  .map(file => file.replaceAll('\\', '/'));
+  .map(file => file.replaceAll('\\', '/'))
+  // The player map has no storm renderer. Keep the four atlases in Studio only.
+  .filter(file => process.env.VITE_STUDIO === '1' || !file.startsWith('visual-v2/storm-sprites/'));
 const encoded = new Map(), changed = [], emitted = new Set();
 let total = 0;
 function write(file, content) {

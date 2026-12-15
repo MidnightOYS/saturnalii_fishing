@@ -7,7 +7,17 @@ function installMusicProbe() {
   Response.prototype.arrayBuffer = async function(...args) {
     const bytes = await read.apply(this,args);
     const match = new URL(this.url || document.baseURI).pathname.match(/\/(harbour|day|evening|night)-(\d+)(?:-[\w-]+)?\.ogg$/);
-    if (match) labels.set(bytes,{part:match[1], index:Number(match[2])});
+    if (match) {
+      const id = {part:match[1], index:Number(match[2])};
+      labels.set(bytes,id);
+      // The game decodes copies while retaining the compressed score.
+      // Track only these responses, including copies used on later laps.
+      bytes.slice = function(...args) {
+        const copy = ArrayBuffer.prototype.slice.apply(this,args);
+        labels.set(copy,id);
+        return copy;
+      };
+    }
     const water = new URL(this.url || document.baseURI).pathname.match(/\/(wash|lapping)(?:-[\w-]+)?\.ogg$/);
     if (water) labels.set(bytes,{wave:water[1]});
     return bytes;

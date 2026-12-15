@@ -94,6 +94,9 @@ export function mountGameMusic() {
   let current: Lane | undefined;
   let fading: Lane | undefined;
   const clips = new Map<string, Clip>();
+  // At most the 20 compressed parts of one score (~6.7 MB). Never retain
+  // five minutes of decoded PCM. Later laps also work without the network.
+  const scoreBytes = new Map<string, ArrayBuffer>();
   const waveVoices = new Map<string, AudioBufferSourceNode>();
   let waveMix: ReturnType<typeof createWaveMix> | undefined;
   let waveStart: number | undefined;
@@ -126,6 +129,21 @@ export function mountGameMusic() {
     }
   }
 
+  async function download(url: string, request: AbortController, priority: RequestPriority, retry: boolean) {
+    // A missing response must not hold the next cue forever. Give a slow
+    // connection longer to finish the body once the headers arrive.
+    let timeout = setTimeout(() => request.abort(), 6000);
+    try {
+      const response = await fetch(url, { signal: request.signal, priority, cache: retry ? 'reload' : 'force-cache' });
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      clearTimeout(timeout);
+      timeout = setTimeout(() => request.abort(), 18000);
+      return await response.arrayBuffer();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   function load(url: string, step: number, priority: RequestPriority) {
     const ctx = context!;
     const cached = clips.get(url);
@@ -135,38 +153,45 @@ export function mountGameMusic() {
     const signal = clip.request.signal;
     void (async () => {
       try {
-        const response = await fetch(url, { signal, priority, cache: cached ? 'reload' : 'force-cache' });
-        if (!response.ok) throw Error('HTTP ' + response.status);
-        const bytes = await response.arrayBuffer();
+        const bytes = scoreBytes.get(url) ?? await download(url, clip.request, priority, !!cached);
         signal.throwIfAborted();
-        const buffer = await ctx.decodeAudioData(bytes);
+        // decodeAudioData transfers ownership of its input.
+        const remember = cycle.files.includes(url);
+        const buffer = await ctx.decodeAudioData(remember ? bytes.slice(0) : bytes);
         if (Math.abs(buffer.duration - step - 2 * pad) > .001) throw Error('Incomplete music segment');
-        if (!signal.aborted) clip.buffer = buffer;
-      } catch (error) {
         if (signal.aborted) return;
-        clip.retryAt = performance.now() + 2000;
+        if (remember) scoreBytes.set(url, bytes);
+        clip.buffer = buffer;
+      } catch (error) {
+        // An evicted clip belongs to an old position or a previous game.
+        if (clips.get(url) !== clip) return;
+        scoreBytes.delete(url);
+        clip.retryAt = performance.now() + 650;
         console.warn('Музыка игры', url, error);
       }
     })();
   }
 
-  // Keep the active and next pieces, plus the first possible unscheduled cue.
+  // Decode the next 30 seconds independently. One failed request cannot
+  // stop preparation of the part after it, including night -> day.
   // Never wait on music to start the map, the first cast or the night.
   function prime(music: typeof harbour, index: number) {
     const { files, step } = music;
     const first = files[index % files.length];
     const next = files[(index + 1) % files.length];
+    const ahead = music === cycle ? files[(index + 2) % files.length] : undefined;
     const standby = music === harbour ? cycle.files[0]
       : index % files.length >= 9 && index % files.length < 12 ? cycle.files[12] : undefined;
     for (const [url, clip] of clips) {
-      if (url !== first && url !== next && url !== standby && !waves.some(w => w.url === url)) {
+      if (url !== first && url !== next && url !== ahead && url !== standby && !waves.some(w => w.url === url)) {
         clip.request.abort();
         clips.delete(url);
       }
     }
-    const ready = load(first, step, 'auto');
-    if (standby && standby !== first && standby !== next) load(standby, cycle.step, 'low');
-    if (ready || next === standby) load(next, step, 'low');
+    load(first, step, 'auto');
+    load(next, step, 'low');
+    if (ahead) load(ahead, step, 'low');
+    if (standby && standby !== next && standby !== ahead) load(standby, cycle.step, 'low');
   }
 
   function prepare(cue: Cue) {
@@ -178,7 +203,11 @@ export function mountGameMusic() {
       volume.gain.value = level;
       duck = context.createGain();
       volume.connect(duck).connect(context.destination);
-      context.onstatechange = () => listen(playing && context?.state !== 'running');
+      context.onstatechange = () => {
+        const interrupted = playing && context?.state !== 'running';
+        listen(interrupted);
+        if (interrupted && contextWanted) syncContext();
+      };
     }
     // Called on the new game / continue gesture. No sources start under the film.
     unlock();
@@ -302,6 +331,7 @@ export function mountGameMusic() {
     current = fading = undefined;
     for (const clip of clips.values()) clip.request.abort();
     clips.clear();
+    scoreBytes.clear();
     for (const source of waveVoices.values()) {
       source.stop();
       source.disconnect();
