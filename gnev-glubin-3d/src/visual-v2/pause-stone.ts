@@ -45,7 +45,12 @@ export function preparePauseStone(card: HTMLElement) {
   const glyphs = buttons.map(button => button.textContent).join('');
   const large = pageGraphics().height > 1080;
   face.src = './visual-v2/pause/' + (large ? 'gold-large' : 'gold') + '.webp';
-  const images = Promise.all(Array.from(card.querySelectorAll('img'), img => img.decode()));
+  const images = Promise.all(Array.from(card.querySelectorAll('img'), img => {
+    // The closed dialog and the alternate mute icons never intersect the
+    // viewport. Start their requests only now, when the map is initialized.
+    img.loading = 'eager';
+    return img.decode();
+  }));
   let carvedFont: FontFace | undefined;
 
   function fit() {
