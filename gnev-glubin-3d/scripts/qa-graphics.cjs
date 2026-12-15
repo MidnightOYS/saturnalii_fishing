@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const shopVariants = require('../src/visual-v2/ithaca-shop/adaptive.json');
 const { seedSaveOnFirstLoad, continueGame } = require('./qa-game-entry.cjs');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:4173/';
 assert.equal(new URL(url).hostname, '127.0.0.1');
@@ -49,11 +50,40 @@ async function check(browser, height, density, connection) {
     await shop.locator('#tab-upgrades').press('Enter');
     await shop.locator('#shop[data-room=upgrades]').waitFor({timeout: 60000});
     assert.equal(workshop().length, 1);
-    assert.equal(requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path)).length, height === 2160 ? 0 : 34);
+    const adaptiveShop = requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path));
+    assert.deepEqual(adaptiveShop.sort(), height === 2160 ? [] :
+      shopVariants.map(name => `/visual-v2/adaptive/${height}/shop/${name}.webp`).sort());
+    assert.equal(requests.filter(path => path.endsWith('/dock-map.webp')).length, 1);
+    if (height === 1080) await checkPortraitWorkshop(page, shop);
     assert.equal(requests.filter(path => path.includes('/adaptive/gestures/')).length, 13);
     assert.deepEqual(errors, []);
     console.log('PASS',height,'display density',density,connection,'16 day tiles, pause, shop and workshop',frame);
   } finally { await page.close(); }
+}
+
+
+async function checkPortraitWorkshop(page, shop) {
+  await page.setViewportSize({width: 390, height: 844});
+  await shop.locator('#shop-scroll[data-panning]').waitFor();
+  await shop.locator('#tab-upgrades').press('ArrowLeft');
+  await shop.locator('#tab-market[aria-selected="true"]').waitFor();
+  await shop.locator('#tab-market').press('ArrowRight');
+  await shop.locator('#tab-upgrades[aria-selected="true"]').waitFor();
+  const frame = page.frames().find(frame => frame.url().includes('/ithaca-shop/index.html'));
+  assert(frame);
+  await frame.waitForFunction(() => {
+    const viewport = document.getElementById('shop-scroll');
+    const map = document.getElementById('dock-map');
+    const {left, right} = map.getBoundingClientRect();
+    return map.naturalWidth === 880 && left >= 0 && right <= viewport.clientWidth;
+  });
+  await shop.locator('#shop-scroll').evaluate(viewport => { viewport.scrollLeft = viewport.scrollWidth / 3; });
+  assert(await shop.locator('.lintel').evaluate(nav => {
+    const {left, right} = nav.getBoundingClientRect();
+    return left >= -1 && right <= document.getElementById('shop-scroll').clientWidth + 1;
+  }));
+  await shop.locator('#tab-upgrades').press('ArrowLeft');
+  await shop.locator('#tab-market[aria-selected="true"]').waitFor();
 }
 
 (async () => {
