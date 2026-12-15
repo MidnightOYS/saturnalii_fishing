@@ -79,7 +79,7 @@ async function run(width, height, reducedMotion = 'no-preference', instrument = 
     await page.keyboard.press('Space');
     const result = await frame.evaluate(() => window.__castSample);
     assert.equal(result.firstCasts, 1);
-    await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'bite', null, { timeout: 6000 });
+    await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'bite', null, { timeout: 10000 });
     await page.keyboard.press('Space');
     await frame.waitForFunction(() => window.IthacaLocation.status().phase === 'fight', null, { timeout: 5000 });
     const voice = instrument === 'golden-harp' ? 'harp' : 'clay';

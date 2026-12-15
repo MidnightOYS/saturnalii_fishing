@@ -367,8 +367,8 @@ async function firstTrip(page) {
       { key: saveKey, i }, { timeout: 5000 });
     const cast = await status();
     const planned = cast.waitSeconds + .75;
-    if (i === 1) assert.equal(planned, 4);
-    else assert(planned >= 9 && planned <= 11);
+    if (i === 1) assert.equal(planned, 7);
+    else assert(planned >= 12 && planned <= 14);
     assert.equal(cast.hookSeconds, i === 1 ? 3.5 : i === 2 ? 2.8 : 2.2);
     assert.equal((await readSave(page)).items[0]?.count ?? 0, 7 - i);
     await phase('bite');
@@ -464,14 +464,14 @@ async function nightTransition(page, nearDusk) {
   await board();
   await stage.press('Shift');
   assert.equal((await status()).bowEquipped, false);
-  // 164.4 or 159 s plus the first 4 s wait and a missed 3.5 s hook.
+  // 161.4 or 156 s plus the first 7 s wait and a missed 3.5 s hook.
   await page.waitForFunction(() => !document.getElementById('day-cycle-timeline').disabled);
   await page.evaluate(value => {
     const input = document.getElementById('day-cycle-timeline');
     input.value = value;
     input.dispatchEvent(new Event('input'));
     document.getElementById('day-cycle-playback').click();
-  }, nearDusk ? '548' : '530');
+  }, nearDusk ? '538' : '520');
   await scene.locator('#inlet[data-sky="evening"]').waitFor({ timeout:5000 });
   await stage.press('Space');
   await scene.locator('#inlet[data-phase="bite"]').waitFor({timeout:14000});
