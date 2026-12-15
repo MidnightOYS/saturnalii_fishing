@@ -242,7 +242,7 @@ async function build() {
       assert(source.includes('</head>'));
       source = source.replace('</head>', '<script defer src="./fishing-art.js?v=' + pack.manifestVersion + '"></script></head>');
     }
-    if (/^assets\/visual-v2-.*\.js$/.test(file)) {
+    if (/^assets\/(?:visual-v2|main)-.*\.js$/.test(file)) {
       source = source.replace(/(tiles\/\$\{\w+\}-\$\{\w+\})\.png/g, (_, stem) => {
         tileReferences++;
         return stem + '.webp';

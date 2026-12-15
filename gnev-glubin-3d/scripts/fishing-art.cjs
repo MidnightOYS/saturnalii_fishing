@@ -49,7 +49,8 @@ function serveArt(manifest) {
     target = bay;
     clearTimeout(idle);
     for (const {controller,group} of pending.values()) {
-      if (group && group!==bay) controller.abort();
+      // A brief suspension stops the queue but lets in-flight downloads finish.
+      if ((bay==='trident' || bay==='shipwreck') && group && group!==bay) controller.abort();
     }
     if (!bay) evictLater();
   }
@@ -58,8 +59,12 @@ function serveArt(manifest) {
     select(bay);
     if (!bay) return;
     const current = generation;
-    const work = manifest.filter(e=>(!e[3] || e[3]===bay) && !cache.has(e[0]))
-      .sort((a,b)=>Number(!!b[3])-Number(!!a[3]) || b[1]-a[1]);
+    // Once the market and workshop are ready, stream shared assets then both
+    // day packs. Only the selected bay is ever assembled in the live frame.
+    const both = bay==='both';
+    const work = manifest.filter(([file,,,group]) =>
+      (!group || (both ? group==='trident' || group==='shipwreck' : group===bay)) && !cache.has(file))
+      .sort((a,b)=>(both ? -1 : 1)*(Number(!!b[3])-Number(!!a[3])) || b[1]-a[1]);
     async function read() {
       while (current===generation && work.length) {
         const entry=work.shift();

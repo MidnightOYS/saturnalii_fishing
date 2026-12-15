@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100d0b">
+  <meta name="theme-color" content="#002d33">
   <link rel="icon" type="image/png" sizes="64x64" href="/bitaka-favicon.png">
   <title>Битака</title>
-  <link rel="stylesheet" href="/visual-v2/ithaca-shop/assets/caesar-dressing-cyrillic.css">
+  <link rel="stylesheet" media="print" id="game-fonts" href="/visual-v2/ithaca-shop/assets/caesar-dressing-cyrillic.css">
   <script defer src="/visual-v2/ithaca-shop/trade.js"></script>
   <script defer src="/visual-v2/ithaca-shop/stone.js"></script>
   <script defer src="/ithaca-menu/mixer.js"></script>
-  <script type="module" src="/src/visual-v2/main.ts"></script>
+  <script type="module" src="/src/visual-v2/startup.ts"></script>
 </head>
 <body>
   <main inert>
@@ -274,14 +274,14 @@
       <div class="pause-audio" role="group" aria-label="Громкость">
         <div class="channel" id="pause-sound" data-audio="sound" data-level="70">
           <button type="button" data-channel="sound" aria-label="Звуки" aria-pressed="true">
-            <span class="enabled"><img src="./visual-v2/pause/sound.svg" alt="" draggable="false"></span>
-            <span class="muted"><img src="./visual-v2/pause/sound-off.svg" alt="" draggable="false"></span>
+            <span class="enabled"><img loading="lazy" src="./visual-v2/pause/sound.svg" alt="" draggable="false"></span>
+            <span class="muted"><img loading="lazy" src="./visual-v2/pause/sound-off.svg" alt="" draggable="false"></span>
           </button>
         </div>
         <div class="channel" id="pause-music" data-audio="music" data-level="50">
           <button type="button" data-channel="music" aria-label="Музыка" aria-pressed="true">
-            <span class="enabled"><img src="./visual-v2/pause/music.svg" alt="" draggable="false"></span>
-            <span class="muted"><img src="./visual-v2/pause/music-off.svg" alt="" draggable="false"></span>
+            <span class="enabled"><img loading="lazy" src="./visual-v2/pause/music.svg" alt="" draggable="false"></span>
+            <span class="muted"><img loading="lazy" src="./visual-v2/pause/music-off.svg" alt="" draggable="false"></span>
           </button>
         </div>
       </div>

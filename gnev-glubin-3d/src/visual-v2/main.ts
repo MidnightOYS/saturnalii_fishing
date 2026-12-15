@@ -1270,13 +1270,20 @@ function prepareHarbor(time: number) {
 function menuReady() {
   const time = readHarborCheckpoint()?.time ?? 0;
   transition.prepare(dayCycle.phaseAt(time).from);
-  if (!preload.enabled || reducedMotion.matches) return;
-  setTimeout(() => idle(() => {
-    if (!menuVisible || launching || gameReady || document.hidden) return;
+  if (!preload.menuEnabled) return;
+  // Only after the menu is usable. The active launch can claim the same map promise.
+  preload.warmBays();
+  const warm = () => idle(() => {
+    if (!menuVisible || launching || gameReady) return;
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', warm, { once: true });
+      return;
+    }
     void prepareHarbor(time).then(game => {
       if (menuVisible && !launching) idle(game.warmShop);
     }).catch(() => { /* Launch handles a failed map, without dismissing the menu. */ });
-  }), 700);
+  });
+  setTimeout(warm, 700);
 }
 async function launch(newGame: boolean) {
   if (launching || !menuVisible) return;

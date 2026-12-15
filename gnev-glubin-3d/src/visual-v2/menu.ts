@@ -22,16 +22,23 @@ export interface GameMenu {
   destroy(): void;
 }
 
-export function mountGameMenu(options: GameMenuOptions): GameMenu {
-  let frame = document.createElement('iframe');
+export function createMenuFrame(assetRoot?: string) {
+  const frame = document.createElement('iframe');
   frame.title = 'Главное меню';
-  frame.src = new URL('index.html', options.assetRoot ?? new URL('ithaca-menu/', document.baseURI)).href;
+  frame.src = new URL('index.html', assetRoot ?? new URL('ithaca-menu/', document.baseURI)).href;
   Object.assign(frame.style, {
     position: 'fixed', inset: '0', width: '100%', height: '100%',
     border: '0', zIndex: '900', background: '#020c10',
   });
+  return frame;
+}
+
+export function mountGameMenu(options: GameMenuOptions): GameMenu {
+  const staged = document.querySelector<HTMLIFrameElement>('#opening-menu');
+  let frame = staged ?? createMenuFrame(options.assetRoot);
+  let opening = !!staged;
   let visible = true;
-  let ready = false;
+  let ready = !!staged;
   let destroyed = false;
 
   let deadline = 0;
@@ -53,6 +60,13 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
   }
   function sync() {
     if (!ready || destroyed) return;
+    if (visible && staged) {
+      // The menu releases its decoder while hidden. Reuse the same bytes on return.
+      const tide = frame.contentDocument?.querySelector<HTMLVideoElement>('#tide');
+      if (tide?.dataset.prepared && !tide.hasAttribute('src') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        tide.src = tide.dataset.prepared;
+      }
+    }
     const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
     frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, damaged: options.saveDamaged?.(), graphics: pageGraphics() }, location.origin);
   }
@@ -60,7 +74,22 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;
     if (visible && event.data.type === 'shown') {
       frame.hidden = false;
-      frame.contentWindow?.postMessage({ channel:'ithaca-menu', type:'focus' }, location.origin);
+      const focus = () => frame.contentWindow?.postMessage({ channel:'ithaca-menu', type:'focus' }, location.origin);
+      if (opening) {
+        opening = false;
+        const cover = document.getElementById('priliv')!;
+        cover.classList.add('leave');
+        const reveal = () => {
+          cover.remove();
+          frame.inert = false;
+          frame.title = 'Главное меню';
+          focus();
+          performance.mark('ithaca:menu-open');
+          options.onReady?.();
+        };
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) reveal();
+        else window.setTimeout(reveal, 460);
+      } else focus();
       return;
     }
     if (event.data.type === 'audio') {
@@ -83,7 +112,8 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
     else if (visible && event.data.type === 'continueGame') options.continueGame();
   }
   window.addEventListener('message', onMessage);
-  load();
+  if (staged) staged.addEventListener('ithaca:open-menu', sync, { once: true });
+  else load();
   return {
     show() { visible = true; sync(); },
     hide() { visible = false; frame.hidden = true; sync(); },

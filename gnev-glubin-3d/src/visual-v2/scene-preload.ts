@@ -15,6 +15,7 @@ export function scenePreload() {
   let nearby: FishingLocation | undefined;
   let shopActive = false;
   let common = false;
+  let warmBays = false;
   let interrupted = false;
   let sent: string | null = null;
   let queue: { run: () => Promise<void>; signal: AbortSignal; rank: number }[] = [];
@@ -42,7 +43,7 @@ export function scenePreload() {
   function sync() {
     onThrottle?.(shouldWait());
     const next = enabled() && !shopActive && !interrupted && !document.hidden
-      ? nearby ?? (common ? 'common' : null) : null;
+      ? nearby ?? (common ? (warmBays ? 'both' : 'common') : null) : null;
     if (next !== sent) {
       sent = next;
       window.dispatchEvent(new CustomEvent('ithaca:prepare-fishing', { detail: next }));
@@ -51,7 +52,8 @@ export function scenePreload() {
   }
   document.addEventListener('visibilitychange', sync);
   return {
-    get enabled() { return enabled(); },
+    get menuEnabled() { return player && !currentNetwork().posterOnly; },
+    warmBays() { warmBays = true; sync(); },
     get shopEnabled() { return player && currentNetwork().shopSlots > 0; },
     get waiting() { return shouldWait(); },
     throttleShop(callback: (wait: boolean) => void) { onThrottle = callback; },

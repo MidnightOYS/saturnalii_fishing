@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -35,7 +35,21 @@ export default defineConfig(({ mode }) => {
   }
   return {
     base: './',
+    define: visual ? {
+      __ITHACA_MOVIE_BYTES__: JSON.stringify(Object.fromEntries([
+        'ithaca-menu/tide-1080.mp4', 'ithaca-menu/tide-4k.mp4',
+        'visual-v2/intro/prologue.mp4', 'visual-v2/intro/prologue-720.mp4',
+      ].map(file => [file, statSync(resolve('visual-v2-public', file)).size]))),
+    } : {},
     plugins: visual ? [{
+      name: 'priliv',
+      transformIndexHtml(html, context) {
+        if (!context.filename.endsWith('visual-v2.html')) return html;
+        // Inline after Vite transforms so SVG uses local fragment references.
+        const firstPaint = readFileSync(resolve('src/visual-v2/priliv.html'), 'utf8');
+        return html.replace('<body>', () => '<body>\n' + firstPaint);
+      },
+    }, {
       name: 'acoustic-fishing-scene',
       configureServer(server) {
         server.httpServer?.once('close', () => {

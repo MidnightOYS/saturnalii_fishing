@@ -707,6 +707,10 @@ async function fishing(page, location, checkpoint) {
     await page.locator('#fishing-cast').click();
     await stage.waitFor({ timeout });
     await clouds(page).waitFor({ state: 'hidden', timeout });
+    // The host focuses the new iframe after the transition. On slow GPUs the
+    // inlet can already be visible while the pause action is still disabled.
+    await page.waitForFunction(() => document.activeElement === document.querySelector('#acoustic-prototype-dialog iframe')
+      && !document.querySelector('#harbor-menu').hidden, undefined, {timeout});
     await stage.press('KeyP');
     await page.locator('#pause-menu').waitFor({ timeout });
     await page.locator('#pause-main').press('Enter');
