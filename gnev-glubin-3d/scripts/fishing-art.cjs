@@ -3,11 +3,11 @@
 function serveArt(manifest) {
   const cache = new Map();
   let idle;
-  async function fetchArt([file,size,mime], signal, priority) {
-    const response = await fetch(file, {mode:'same-origin',signal,priority});
-    if (!response.ok) throw new Error(file);
+  async function fetchArt([file,size,mime], signal, priority, refresh) {
+    const response = await fetch(file, {mode:'same-origin',signal,priority,cache:refresh?'reload':'default'});
+    if (!response.ok) throw new Error(file + ' HTTP ' + response.status);
     const blob = await response.blob();
-    if (blob.size !== size) throw new Error(file);
+    if (blob.size !== size) throw new Error(file + ' bytes ' + blob.size + '/' + size);
     return blob.slice(0,size,mime);
   }
 
@@ -15,14 +15,14 @@ function serveArt(manifest) {
   // transfer. Never send a speculative response to a frame from another trip.
   const pending = new Map();
   let active, generation = 0, target;
-  function request(entry, background) {
+  function request(entry, background, refresh=false) {
     const [file,,,group] = entry;
     if (cache.has(file)) return Promise.resolve(cache.get(file));
     const existing = pending.get(file);
     if (existing && !existing.controller.signal.aborted) return existing.promise;
     const controller = new AbortController();
     const item = {controller,group};
-    item.promise = fetchArt(entry,controller.signal,background?'low':'auto').then(blob=>{
+    item.promise = fetchArt(entry,controller.signal,background?'low':'auto',refresh).then(blob=>{
       if (!controller.signal.aborted && pending.get(file)===item) cache.set(file,blob);
       return blob;
     }).finally(()=>{ if (pending.get(file)===item) pending.delete(file); });
@@ -100,11 +100,17 @@ function serveArt(manifest) {
           const entry = manifest[i], group = entry[3];
           if (group && group!=='night' && group!==bay) continue;
           if (split && (group==='night') !== night) continue;
-          const speculative = pending.has(entry[0]);
-          try { blobs[i] = await request(entry,night); }
-          catch (error) {
-            if (!speculative || !valid()) throw error;
-            blobs[i] = await request(entry,night);
+          // Retry only the failed file. Keep all other transfers and decoded
+          // slots, even if the original request started during the approach.
+          for (let attempt=0; valid(); attempt++) {
+            try {
+              blobs[i] = await request(entry,night,attempt>0);
+              break;
+            } catch (error) {
+              if (!valid()) return;
+              if (attempt>=2 || error.name==='AbortError') throw error;
+              await new Promise(resolve=>setTimeout(resolve,attempt ? 900 : 300));
+            }
           }
           if (valid()) frame.dispatchEvent(new Event('fishing-progress'));
         }
@@ -118,6 +124,7 @@ function serveArt(manifest) {
       } catch (error) {
         failed = true;
         if (frame!==active || !frame.isConnected) return;
+        console.warn('Ithaca fishing art',bay,error);
         if (night) retryNight();
         else port.postMessage(null);
       } finally {

@@ -33,6 +33,7 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
   let loadFailed = false;
   let loading = false;
   let atSpot: FishingSpot | undefined;
+  let retryAt: FishingSpot | undefined;
   let phase: Phase = 'day';
   let blocked = true;
   let viewDirty = true;
@@ -74,7 +75,8 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
-    const label = loadFailed ? 'Повторить загрузку' : 'Начать рыбалку';
+    const retry = loadFailed || (!message && retryAt && retryAt === atSpot);
+    const label = retry ? 'Повторить загрузку' : 'Начать рыбалку';
     button.querySelector('span')!.textContent = label.toUpperCase();
     button.setAttribute('aria-label', label);
     hint.hidden = !message;
@@ -98,7 +100,8 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
       chartId,
       onState: live ? onState : undefined,
       onDeath: live ? onDeath : undefined,
-      onClose() {
+      onClose(failed) {
+        retryAt = failed && live ? atSpot : undefined;
         settings.syncEquipment();
         refresh();
         if (live) (host.hidden || button.disabled ? host.parentElement : button)?.focus({ preventScroll: true });
@@ -138,6 +141,7 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
         ? fishingSpotAt(position, spots, width, height, settings.value.harbor.spotReach)
         : undefined;
       if (!viewDirty && atSpot === inReach && phase === mapPhase && blocked === inputBlocked) return;
+      if (inReach !== retryAt) retryAt = undefined;
       atSpot = inReach;
       phase = mapPhase;
       if (blocked && !inputBlocked) settings.syncEquipment();
