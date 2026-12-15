@@ -845,19 +845,25 @@ class MerchantAmphora {
   }
 
   creditCoins() {
-    const a=this.pot.getBoundingClientRect(),b=this.walletCoin.getBoundingClientRect();
-    if (!b.width) return;
-    const {left,top}=sceneBounds();
+    const a=this.pot.getBoundingClientRect();
     this.sound.play("shop-credit");
-    const x=a.left+a.width/2,y=a.top+a.height*.12;
+    flyShopCoins(this.walletCoin,this.effects,a.left+a.width/2,a.top+a.height*.12,this.reduce.matches);
+  }
+}
+
+// Both the amphora and the dealer pay into a local wallet, in room coordinates.
+function flyShopCoins(walletCoin,effects,x,y,still) {
+    const b=walletCoin.getBoundingClientRect();
+    if (!b.width) return;
+    const {left,top}=effects.getBoundingClientRect();
     const dx=b.left+b.width/2-x,dy=b.top+b.height/2-y;
-    for (let i=0;i<(this.reduce.matches?1:coinArrivals.length);i++) {
-      const p=this.walletCoin.cloneNode(true);
+    for (let i=0;i<(still?1:coinArrivals.length);i++) {
+      const p=walletCoin.cloneNode(true);
       p.classList.add("spark");
-      Object.assign(p.style,{left:(x-left)+"px",top:(y-top)+"px"});this.effects.append(p);
+      Object.assign(p.style,{left:(x-left)+"px",top:(y-top)+"px"});effects.append(p);
       const spread=(i%5-2)*8;
       const delay=i*44;
-      const duration=this.reduce.matches ? 100 : coinArrivals[i]-delay;
+      const duration=still ? 100 : coinArrivals[i]-delay;
       const flight=p.animate([{transform:"scale(.5)",opacity:0},
         {transform:"translate("+spread+"px,-12px) scale(1)",opacity:1,offset:.14},
         {transform:"translate("+(dx*.54+spread*1.5)+"px,"+(dy*.45-30-i%4*5)+"px)",opacity:1,offset:.58},
@@ -865,5 +871,5 @@ class MerchantAmphora {
         {duration,delay,fill:"both",easing:"ease-in-out"});
       flight.onfinish=()=>p.remove();
     }
-  }
+    return {start:performance.now(),duration:coinArrivals.at(-1)};
 }

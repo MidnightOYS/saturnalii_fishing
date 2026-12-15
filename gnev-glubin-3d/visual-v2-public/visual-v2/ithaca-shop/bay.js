@@ -528,8 +528,17 @@ class ShopHarbor {
     this.shop.style.setProperty("--marble-light",String(1+.26*night));
   }
   draw(water,dt,light,flow,current,still){
+    const showing=this.shop.dataset.room==="ludogen";
+    const panning=byId("panorama").inert;
+    // Prime the visible layers once. Let the compositor move them together
+    // instead of repainting three rooms on every frame of the CSS pan.
+    const primed=this.panTarget===this.shop.dataset.room;
+    if(panning&&primed&&byId("panorama").getAnimations().length)return;
+    this.panTarget=panning?this.shop.dataset.room:null;
+    if(this.ludogen&&(showing||panning))this.ludogen.draw(this.seconds,light,still);
+    if(showing&&!panning)return;
     this.actors.draw(this.seconds,still);
-    if(this.workshop?.draw(light,flow,still))return;
+    if(this.workshop?.draw(light,flow,still)||showing)return;
     this.lantern.draw(still?0:this.seconds,light);
     // A close view of the same painted water magnifies the facets and
     // whitecaps, while retaining the whole shore for its reflection.

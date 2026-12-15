@@ -69,6 +69,10 @@ let elapsed=0,current=bayCurrent.day,flow=0,previous;
 
 function sceneBounds() { return byId("shop").getBoundingClientRect(); }
 
+function dealerScroll(viewport){
+  const extra=viewport.scrollWidth-viewport.clientWidth;
+  return extra/2+Math.min(extra*.07,viewport.clientWidth*.19);
+}
 function setShopViewport({width,height}) {
   if (!Number.isFinite(width) || width<=0 || !Number.isFinite(height) || height<=0) return;
   const viewport=byId("shop-scroll");
@@ -78,7 +82,7 @@ function setShopViewport({width,height}) {
   viewport.style.setProperty("--shop-viewport-inline",width+"px");
   viewport.toggleAttribute("data-panning",width<height);
   if (firstPortraitSize && byId("shop").dataset.room!=="upgrades") {
-    viewport.scrollLeft=(viewport.scrollWidth-width)/2;
+    viewport.scrollLeft=byId("shop").dataset.room==="ludogen"?dealerScroll(viewport):(viewport.scrollWidth-width)/2;
   }
 }
 
@@ -128,36 +132,35 @@ function paintClouds(t){
   harbor.paintClouds(clouds,t);
 }
 
-// Only the lit portion moves. The underlying grout and the sill stay registered.
+// One 11520×296 pavement in world coordinates. Leave holes for the two
+// thresholds and column bases. Never restart the joints at a doorway.
+function paintPavement(g,index,top=0){
+  const sheet=byId("common-pavement"),span=sheet.naturalWidth/3;
+  g.save();g.translate(0,top);
+  const mask=new Path2D();
+  mask.rect(0,0,3840,296);
+  if(index===0)mask.addPath(new Path2D("M499 0H675L674 3L642 11H499Z"));
+  if(index===1)mask.rect(1010,0,1820,2);
+  if(index<2)mask.addPath(new Path2D("M3413 0H3840V77L3476 79L3413 50Z"));
+  if(index>0)mask.addPath(new Path2D("M0 0H"+(index===1?31:37)+"V72L30 77H0Z"));
+  g.clip(mask,"evenodd");
+  g.drawImage(sheet,index*span,0,span,sheet.naturalHeight,0,0,3840,296);
+  // Matching contact falloff on both sides of each column.
+  for(const x of [index>0?-180:null,index<2?3660:null]){
+    if(x===null)continue;
+    g.save();g.translate(x,76);g.scale(338,53);
+    const grad=g.createRadialGradient(0,0,0,0,0,1);
+    grad.addColorStop(0,"#140c1caf");grad.addColorStop(.54,"#140c1c50");grad.addColorStop(1,"#140c1c00");
+    g.fillStyle=grad;g.fillRect(-1,-1,2,2);g.restore();
+  }
+  g.restore();
+}
+
+// The sunbeam is an additive layer with no grout of its own.
 function paintFloor(d,n){
   floor.clearRect(0,0,2320,310);
-  if(!(d+n))return;
-  floor.save();
-  floor.beginPath();floor.moveTo(0,4);floor.lineTo(500,5);floor.lineTo(503,22);
-  floor.lineTo(645,23);floor.lineTo(674,15);floor.lineTo(2320,15);
-  floor.lineTo(2320,310);floor.lineTo(0,310);floor.closePath();floor.clip();
-  floor.drawImage(byId("overcast"),0,0,2320,310);
-  floor.globalCompositeOperation="destination-out";
-  // Clip the outside of the pass on naturally shaded tiles.
-  const blend=floor.createLinearGradient(1950,0,2320,0);
-  blend.addColorStop(0,"transparent");blend.addColorStop(1,"black");
-  floor.fillStyle=blend;floor.fillRect(1950,0,370,310);
-  const fade=floor.createLinearGradient(0,248,0,305);
-  fade.addColorStop(0,"transparent");fade.addColorStop(1,"black");
-  floor.fillStyle=fade;floor.fillRect(0,248,2320,62);
-  const close=ithacaClamp(.63*d+n);
-  if(n<1){
-    floor.save();
-    floor.translate(200,68);
-    floor.transform(1,.067,0,1,0,0);
-    floor.scale(2540*(1-close)+100,225*(1-close)+35);
-    const cone=floor.createRadialGradient(0,0,0,0,0,1);
-    cone.addColorStop(0,"black");cone.addColorStop(.63,"black");cone.addColorStop(1,"transparent");
-    floor.fillStyle=cone;floor.globalAlpha=(1-n)*(1-.11*d);floor.fillRect(-1,-1,2,2);
-    floor.restore();
-  }
-  floor.restore();
-  floor.canvas.style.opacity=String(ease((d+n)/.28));
+  if(n<1)floor.drawImage(byId("floor-rays"),0,14,2320,296);
+  floor.canvas.style.opacity=String(Math.max(0,1-n-.63*d));
 }
 
 function grade([d,n]){
@@ -226,8 +229,9 @@ function connectShop() {
 // Capture the original art once, before the stock and basket views clone nodes.
 const artImages=[...document.querySelectorAll("img[data-art]")];
 const workshopImages=artImages.filter(img=>img.closest("#workshop"));
+const ludogenImages=artImages.filter(img=>img.closest("#ludogen"));
 const gestures=artImages.filter(img=>img.id.startsWith("keeper-"));
-const marketImages=artImages.filter(img=>!workshopImages.includes(img) && !gestures.includes(img) && img.id!=="work-dust-art");
+const marketImages=artImages.filter(img=>!ludogenImages.includes(img) && !workshopImages.includes(img) && !gestures.includes(img) && img.id!=="work-dust-art");
 let batch=0;
 
 // Chromium can defer the decode promise of an occluded frame. Prefer the
@@ -316,6 +320,13 @@ async function yieldLighting() {
 // A visit and a speculative load share the entire room, including its
 // lighting and water. Publish only a fully assembled room to the frame loop.
 let preparingWorkshop, dust, gestureArt;
+let dealerArt;
+function loadDealerArt(port){
+  return dealerArt??=loadArt(port,ludogenImages,1).catch(error=>{
+    dealerArt=undefined;
+    throw error;
+  });
+}
 function prepareWorkshop(port) {
   return preparingWorkshop ??= loadArt(port,workshopImages,1).then(async ()=>{
     await yieldLighting();
@@ -355,8 +366,12 @@ async function start() {
       void prepareWorkshop(port).then(()=>{
         port.postMessage({type:"warm",section:"workshop"});
       },()=>port.postMessage({type:"warm",section:"unavailable"}));
+      // Share the menu/prologue queue and its throttle with the workshop.
+      // Failure here never blocks entering the market. A visit can retry.
+      void loadDealerArt(port).catch(()=>{});
     }
     await yieldLighting();
+    paintPavement(byId("market-pavement").getContext("2d"),0);
     const maps=await StoaLight.lightMaps();
     await yieldLighting();
     water=new BayWater(byId("bay-water"));
@@ -365,7 +380,7 @@ async function start() {
     size();
     harbor.start(maps);
     await yieldLighting();
-    openShop(port,setSceneActive);
+    openShop(port,setSceneActive,background);
     new ResizeObserver(size).observe(byId("shop"));
     await yieldLighting();
     // Prepare one still frame. Only the host's open command starts the

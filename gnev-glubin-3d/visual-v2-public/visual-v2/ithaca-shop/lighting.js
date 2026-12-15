@@ -169,6 +169,7 @@ const StoaLight=(()=>{
     a.translate(-X,-Y);
     a.scale(.5,.5);
     a.drawImage(byId("frame"),0,0,3840,2160);
+    a.drawImage(byId("market-pavement"),0,1864);
     for(const id of ["column-volutes","column-palmettes","unlit"]){
       const img=byId(id);
       a.save();

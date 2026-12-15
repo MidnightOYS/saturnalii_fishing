@@ -84,6 +84,19 @@ async function check(browser, height, density, connection) {
       performance.getEntriesByName('qa:immediate-upgrades').length), 1);
     await shop.locator('#shop[data-room=upgrades]').waitFor({timeout: 60000});
     assert.equal(workshop().length, 1);
+    const dealer = shop.locator('#tab-ludogen');
+    const dealerArt = () => requests.filter(path => path.endsWith('/ludo-base.webp'));
+    if (connection.saveData) assert.equal(dealerArt().length, 0);
+    if (warmed) {
+      await shop.locator('#ludogen[data-ready=true]').waitFor({state:'attached',timeout:60000});
+      assert.equal(dealerArt().length, 1);
+    }
+    await dealer.press('Enter');
+    await shop.locator('#shop[data-room=ludogen] #panorama:not([inert])').waitFor();
+    assert.equal(dealerArt().length, 1);
+    assert.equal(await shop.locator('#lg-room').evaluate(img=>img.naturalHeight),height);
+    await upgrades.press('Enter');
+    await shop.locator('#shop[data-room=upgrades] #panorama:not([inert])').waitFor();
     const expected = shopVariants.filter(name => connection.saveData || name !== 'work-dust-art');
     const reduced = requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path));
     assert.deepEqual(reduced.sort(),height === 2160 ? [] :

@@ -609,8 +609,8 @@ function watchWalletPosition() {
 // The run owns the spendable balance. Only the displayed digits wait for incoming coins.
 // The run owns the spendable balance. Only the displayed digits wait for incoming coins.
 class ShopBalance {
-  constructor(total) {
-    this.output=byId("coins");
+  constructor(total,output=byId("coins")) {
+    this.output=output;
     this.output.replaceChildren();
     this.reset(total);
   }
@@ -793,7 +793,7 @@ class ShopBasketView extends AcousticBasketView {
   }
 }
 
-function openShop(port, setSceneActive) {
+function openShop(port, setSceneActive, background=false) {
   const run = new IthacaShopRun();
   const standalone = !port;
   let lastState;
@@ -803,17 +803,18 @@ function openShop(port, setSceneActive) {
   let soundVolume=1, menuOpen=false;
   const voices = new Set(), timers = new Set();
   const sound = {
-    play(name,delay=0,rate=1) {
+    play(name,delay=0,rate=1,gain=1) {
       if (!soundVolume || menuOpen) return;
       const recording=byId("sfx-"+name);
       if (!recording) return;
       const play=()=>{
         const voice=recording.cloneNode();
-        voice.volume=(levels[name] ?? .48)*soundVolume;
+        voice.volume=(levels[name] ?? (name.startsWith("ludo-")?.75:.48))*soundVolume*gain;
         voice.preservesPitch=false;
         voice.playbackRate=rate;
         voices.add(voice);
         voice.addEventListener("ended",()=>voices.delete(voice),{once:true});
+        voice.addEventListener("pause",()=>voices.delete(voice),{once:true});
         voice.play().catch(()=>voices.delete(voice));
         return voice;
       };
@@ -869,52 +870,57 @@ function openShop(port, setSceneActive) {
     setTimeout(()=>text.remove(),2000);
   }
 
-  function blockedPassage() {
-    const camera=byId("panorama");
-    if (reduced.matches || camera.getAnimations().some(a=>a.id==="closed-passage")) return;
-    // Translate relative to the live pan. A click during a normal transition
-    // can never move beyond the extra stone or reveal the left edge.
-    // In the shop stop short of the hero in the adjoining room.
-    const limit=byId("workshop").inert ? "-6%" : "-8.25%";
-    const recoil=[
-      {translate:"0%",offset:0,easing:"cubic-bezier(.36,0,.62,.9)"},
-      {translate:limit,offset:.51},
-      {translate:limit,offset:.56,easing:"cubic-bezier(.12,.52,.36,1)"},
-      {translate:"0%",offset:.84,easing:"ease-out"},
-      {translate:"-.24%",offset:.90,easing:"ease-in-out"},
-      {translate:"0%",offset:1}
-    ];
-    // The stone and its foreground curtain move together under the fixed tabs.
-    for(const layer of [camera,byId("lintel-front")])
-      layer.animate(recoil,{id:"closed-passage",duration:450});
-    camera.inert=true;
+  const third=byId("ludogen"),viewport=byId("shop-scroll");
+  const positions=new Map();
+  let preparingGame;
+  function canPlay(){
+    return active && !menuOpen &&
+      !camera.inert && !third.inert && canNavigate();
   }
-  const viewport=byId("shop-scroll");
-  let marketScroll;
+  function prepareGame(){
+    return preparingGame ??= loadDealerArt(port).then(async()=>{
+      await yieldLighting();
+      paintPavement(byId("lg-pavement").getContext("2d"),2);
+      const wall=byId("lg-room");
+      byId("ludogen-joint").getContext("2d").drawImage(wall,0,0,wall.naturalWidth/480,wall.naturalHeight,0,0,8,2160);
+      harbor.ludogen=createLudogen(run,updateMarket,sound,canPlay);
+      third.dataset.ready="true";
+      performance.mark("ithaca:shop-ludogen");
+    }).catch(error=>{preparingGame=undefined;throw error});
+  }
+  function finishPan(){
+    if(camera.getAnimations().length)return;
+    camera.inert=false;
+    harbor.ludogen?.sync();
+  }
+  camera.addEventListener("transitionend",finishPan);
+  camera.addEventListener("transitioncancel",finishPan);
+  if(background)void prepareGame().catch(()=>{});
   function showSection(section, immediate=false) {
     for (const tab of tabs) {
       const selected=tab.dataset.section===section;
       tab.tabIndex=selected ? 0 : -1;
       tab.setAttribute("aria-selected",String(selected));
     }
-    const right=section==="upgrades";
-    if (!right) repair.stop();
+    const shop=byId("shop"),previous=shop.dataset.room;
+    if(section!=="upgrades")repair.stop();
     clearNotice();
     closed.hidden=true;
-    if (right) clearPurchases();
-    const shop=byId("shop");
+    if(section!=="market")clearPurchases();
     shop.toggleAttribute("data-instant",immediate);
-    if (viewport.hasAttribute("data-panning") && shop.dataset.room!==section) {
-      if (right) {
-        marketScroll=viewport.scrollLeft;
-        viewport.scrollLeft=0;
-      } else if (marketScroll!==undefined) viewport.scrollLeft=marketScroll;
+    if(viewport.hasAttribute("data-panning")&&previous!==section){
+      if(previous)positions.set(previous,viewport.scrollLeft);
+      const extra=viewport.scrollWidth-viewport.clientWidth;
+      const start=section==="upgrades"?0:section==="ludogen"?dealerScroll(viewport):extra/2;
+      viewport.scrollLeft=section==="market"?(positions.get(section)??start):start;
     }
     shop.dataset.room=section;
-    market.inert=right;
-    workshop.inert=!right;
-    camera.inert=!immediate && camera.getAnimations().length>0;
+    market.inert=section!=="market";
+    workshop.inert=section!=="upgrades";
+    third.inert=section!=="ludogen";
+    camera.inert=!immediate&&camera.getAnimations().length>0;
     shop.removeAttribute("data-instant");
+    harbor.ludogen?.sync();
   }
 
   let sectionRequest=0;
@@ -922,18 +928,19 @@ function openShop(port, setSceneActive) {
     if (!canNavigate()) return;
     sound.play("stone-press",0,.98+Math.random()*.04);
     const request=++sectionRequest;
-    if (tab.dataset.section==="upgrades" && !harbor.workshop) {
+    const game=tab.dataset.section==="ludogen";
+    if ((game||tab.dataset.section==="upgrades") && (!harbor.workshop||(game&&!harbor.ludogen))) {
       closed.hidden=true;
       const notice=setTimeout(()=>{
         if (request!==sectionRequest || !active) return;
-        closed.textContent="Загружаем мастерскую…";
+        closed.textContent=game?"Загружаем зал Лудогена…":"Загружаем мастерскую…";
         closed.hidden=false;
       },160);
       try {
-        await prepareWorkshop(port);
+        await Promise.all([harbor.workshop||prepareWorkshop(port),game&&prepareGame()]);
       } catch {
         if (request===sectionRequest && active) {
-          closed.textContent="Мастерская не загрузилась. Снова нажми «Улучшения».";
+          closed.textContent=game?"Зал не загрузился. Снова нажми «Лудоген».":"Мастерская не загрузилась. Снова нажми «Улучшения».";
           closed.hidden=false;
         }
         return;
@@ -963,14 +970,6 @@ function openShop(port, setSceneActive) {
     });
   }
 
-  document.querySelector('[data-section="ludogen"]').addEventListener("click",()=>{
-    if (!canNavigate()) return;
-    sound.play("stone-press",0,.98+Math.random()*.04);
-    closed.hidden=false;
-    sectionRequest++;
-    closed.textContent="Лудоген пока закрыт";
-    blockedPassage();
-  });
 
   for (const item of [boat,dockBasket]) item.addEventListener("pointerenter",()=>{
     if (canNavigate() && !item.disabled) sound.play("shop-hover",0,.96+Math.random()*.08);
@@ -1164,6 +1163,7 @@ function openShop(port, setSceneActive) {
     view.refresh();
     sectionRequest++;
     active=false;
+    harbor.ludogen?.sync();
     sound.stop();
     amphora.reset();
     for (const el of controls) el.inert=true;
@@ -1188,6 +1188,7 @@ function openShop(port, setSceneActive) {
     for (const el of controls) el.inert=false;
     byId("shop").dataset.basket=run.basket;
     view.version=undefined;
+    harbor.ludogen?.reset();
     showSection("market",true);
     view.refresh();
     setSceneActive(true);
@@ -1206,6 +1207,7 @@ function openShop(port, setSceneActive) {
       if (data?.type==="controls") {
         soundVolume=data.value.sound/100;
         menuOpen=data.value.paused;
+        harbor.ludogen?.sync();
         if (!soundVolume || menuOpen) sound.stop();
         if (active) setSceneActive(!menuOpen);
         return;
@@ -1216,7 +1218,7 @@ function openShop(port, setSceneActive) {
       }
       if (data?.type==="time") { harbor.setSharedTime(data.time); return; }
       if (data?.type==="viewport") { setShopViewport(data); return; }
-      if (data?.type==="covered") { setSceneActive(false); return; }
+      if (data?.type==="covered") { setSceneActive(false); harbor.ludogen?.sync(); return; }
       if (data?.type==="focus") {
         tabs.find(tab=>tab.tabIndex===0)?.focus({preventScroll:true});
         return;

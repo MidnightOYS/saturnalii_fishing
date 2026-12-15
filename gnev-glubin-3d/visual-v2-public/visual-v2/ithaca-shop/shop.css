@@ -250,12 +250,12 @@ h2 { margin: 0; font-size: clamp(18px,2.2vw,40px); font-weight: normal; }
   clip-path: inset(14.2% 3.65% 13.9% 3.65%);
   filter: var(--shop-light,brightness(1)) brightness(var(--marble-light,1));
 }
-#coins { overflow: hidden; white-space: nowrap; line-height: 1.08; }
-#coins span {
+:is(#coins,#lg-coins) { overflow: hidden; white-space: nowrap; line-height: 1.08; }
+:is(#coins,#lg-coins) span {
   display: inline-block; vertical-align: top; position: relative;
   width: .56em; height: 1.08em; text-align: center;
 }
-#coins span[data-next]::after {
+:is(#coins,#lg-coins) span[data-next]::after {
   content: attr(data-next); position: absolute; left: 0; top: 100%; width: 100%;
 }
 .coin {

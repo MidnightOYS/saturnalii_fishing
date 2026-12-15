@@ -508,7 +508,7 @@ class ShopWorkshop {
     // Back the joint with the actual velvet and floor. Fractional CSS pans
     // can round the edges of the two composited rooms in opposite directions.
     const wall=byId("workshop-art");
-    byId("room-joint").getContext("2d").drawImage(wall,0,0,wall.naturalWidth/480,wall.naturalHeight,0,0,8,2160);
+    byId("room-joint").getContext("2d").drawImage(byId("workshop-frame"),0,0,8,2160,0,0,8,2160);
     this.signs();
     this.hero=byId("odysseus").cloneNode(true);
     this.hero.id="dock-odysseus";
@@ -568,6 +568,20 @@ class ShopWorkshop {
     g.clearRect(0,0,3840,2160);
     const sx=wall.naturalWidth/3840,sy=wall.naturalHeight/2160;
     g.drawImage(wall,0,0,3840,2160);
+    // Remove the old extra darkening on the last 34 pixels of wall.
+    const band=g.getImageData(0,1830,3840,34);
+    for(let i=0;i<34;i++){
+      const end=i+.5<32.2?0:1;
+      const a=end?[32.2,18,19,35,.4]:[0,16,16,33,0];
+      const b=end?[35.7,23,19,42,128/255]:[32.2,18,19,35,.4];
+      const f=(i+.5-a[0])/(b[0]-a[0]),alpha=mix(a[4],b[4],f);
+      for(const [x0,x1] of [[32,1010],[2830,3413]])for(let x=x0;x<x1;x++)for(let c=0;c<3;c++){
+        const j=4*(i*3840+x)+c;
+        band.data[j]=(band.data[j]-alpha*mix(a[c+1],b[c+1],f))/(1-alpha);
+      }
+    }
+    g.putImageData(band,0,1830);
+    paintPavement(g,1,1864);
     g.save();
     // Only the area inside the outer curve moves. The rest of the wall,
     // frieze, bottom courses, seams at the sill and paving stay registered.
@@ -651,7 +665,9 @@ class ShopWorkshop {
     // Both rooms draw only during a pan. Reversing the CSS transition
     // keeps the camera at its current position and the waves in phase.
     const moving=this.camera.inert && this.camera.getAnimations().length>0;
-    if(!moving && this.camera.inert)this.camera.inert=false;
+    if(!moving && this.camera.inert){
+      this.camera.inert=false;this.harbor.ludogen?.sync();
+    }
     if(!moving && this.room.inert)return false;
     this.paint(light,flow,still);
     return !moving && !this.room.inert;

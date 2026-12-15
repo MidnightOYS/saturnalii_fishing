@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="world.css">
   <link rel="stylesheet" href="shop.css">
   <link rel="stylesheet" href="workshop.css">
+  <link rel="stylesheet" href="ludogen.css">
   <script defer src="trade.js"></script>
   <script defer src="stone.js"></script>
   <script defer src="bay.js"></script>
@@ -19,6 +20,7 @@
   <script defer src="amphora.js"></script>
   <script defer src="purchase-light.js"></script>
   <script defer src="workshop.js"></script>
+  <script defer src="ludogen.js"></script>
   <script defer src="shop.js"></script>
   <script defer src="scene.js"></script>
 </head>
@@ -41,8 +43,8 @@
     <div role="tablist" aria-label="Торговля и ремесло">
       <button type="button" id="tab-market" role="tab" data-section="market" aria-controls="market-room" aria-selected="true">Магазин</button>
       <button type="button" id="tab-upgrades" role="tab" data-section="upgrades" aria-controls="workshop" aria-selected="false" tabindex="-1">Улучшения</button>
+      <button type="button" id="tab-ludogen" role="tab" data-section="ludogen" aria-controls="ludogen" aria-selected="false" tabindex="-1">Лудоген</button>
     </div>
-    <button type="button" data-section="ludogen" aria-description="Раздел пока закрыт">Лудоген</button>
   </nav>
   <div id="lintel-front" aria-hidden="true">
     <img class="work-tone" data-art="lintel-front.webp" alt="">
@@ -75,6 +77,7 @@
       <img id="column-volutes" data-art="column-volutes.webp" alt="">
       <img id="column-palmettes" data-art="column-palmettes.webp" alt="">
       <img id="unlit" data-art="unlit.webp" alt="">
+      <canvas id="market-pavement" width="3840" height="296"></canvas>
       <canvas id="sunlight" width="2320" height="310"></canvas>
     </div>
     <div hidden>
@@ -87,7 +90,8 @@
       <img id="cloud-tower" data-art="cloud-tower.webp" alt="">
       <img id="cloud-east" data-art="cloud-east.webp" alt="">
       <img id="cloud-west" data-art="cloud-west.webp" alt="">
-      <img id="overcast" data-art="overcast.webp" alt="">
+      <img id="common-pavement" data-art="floor-common.webp" alt="">
+      <img id="floor-rays" data-art="floor-rays.webp" alt="">
     </div>
   </div>
   <div id="odysseus" class="actor">
@@ -165,6 +169,52 @@
       <span>2</span><canvas width="360" height="248" aria-hidden="true"></canvas>
     </div>
     <canvas id="work-dust" class="work-tone" width="768" height="768" aria-hidden="true" hidden></canvas>
+  </section>
+  <canvas id="ludogen-joint" class="work-tone" width="8" height="2160" aria-hidden="true" inert></canvas>
+  <section id="ludogen" role="tabpanel" aria-labelledby="tab-ludogen" inert>
+    <div class="lg-base work-tone">
+      <img alt="" id="lg-room" data-art="ludo-base.webp">
+      <canvas id="lg-pavement" width="3840" height="296"></canvas>
+    </div>
+    <canvas id="lg-wall-light" aria-hidden="true"></canvas>
+    <canvas id="lg-cast" aria-hidden="true"></canvas>
+    <canvas id="lg-contact" aria-hidden="true"></canvas>
+    <canvas id="lg-players" width="3840" height="2160"></canvas>
+    <canvas id="lg-gilding" aria-hidden="true"></canvas>
+    <canvas id="lg-flame" aria-hidden="true"></canvas>
+    <canvas id="lg-play" width="3840" height="2160"></canvas>
+    <div id="lg-purse"><img alt="" class="stone" data-wallet="wallet-stone.webp"><img class="coin" alt="Баланс" data-wallet="shop-wallet-coin.webp"><span id="lg-coins"></span></div>
+    <div id="lg-effects" aria-hidden="true"></div>
+    <button id="lg-deal" disabled></button>
+    <button hidden id="lg-offer" tabindex="-1" aria-label="Подтвердить ставку"></button>
+    <button hidden class="choice" aria-label="Левая чашка"></button>
+    <button hidden class="choice" aria-label="Средняя чашка"></button>
+    <button hidden class="choice" aria-label="Правая чашка"></button>
+    <div id="lg-caption" aria-hidden="true"></div>
+    <div id="lg-status" role="status"></div>
+    <div hidden>
+      <img alt="" data-sprite="odysseus" data-art="ludo-odysseus.webp">
+      <img alt="" data-sprite="ludogen" data-art="ludo-ludogen.webp">
+      <img alt="" data-sprite="rod" data-art="ludo-rod.webp">
+      <img alt="" data-sprite="table" data-art="ludo-table.webp">
+      <img alt="" data-sprite="cupboard" data-art="ludo-cupboard.webp">
+      <img alt="" data-sprite="pithos" data-art="ludo-pithos.webp">
+      <img alt="" data-sprite="lamp" data-art="ludo-lamp.webp">
+      <img alt="" data-sprite="pearl" data-art="ludo-pearl.webp">
+      <img alt="" data-sprite="cup" data-art="ludo-cup.webp">
+      <audio id="sfx-ludo-hover" preload="none" src="assets/ludo-hover.mp3"></audio>
+      <audio id="sfx-ludo-stake" preload="none" src="assets/ludo-stake.mp3"></audio>
+      <audio id="sfx-ludo-set" preload="none" src="assets/ludo-set.mp3"></audio>
+      <audio id="sfx-ludo-lift" preload="none" src="assets/ludo-lift.mp3"></audio>
+      <audio id="sfx-ludo-stop" preload="none" src="assets/ludo-stop.mp3"></audio>
+      <audio id="sfx-ludo-win" preload="none" src="assets/ludo-win.mp3"></audio>
+      <audio id="sfx-ludo-miss" preload="none" src="assets/ludo-miss.mp3"></audio>
+      <audio id="sfx-ludo-slide0" preload="none" src="assets/ludo-slide0.wav"></audio>
+      <audio id="sfx-ludo-slide1" preload="none" src="assets/ludo-slide1.wav"></audio>
+      <audio id="sfx-ludo-slide2" preload="none" src="assets/ludo-slide2.wav"></audio>
+      <audio id="sfx-ludo-cup-hover" preload="none" src="assets/ludo-cup-hover.mp3"></audio>
+      <audio id="sfx-ludo-cup-press" preload="none" src="assets/ludo-cup-press.mp3"></audio>
+    </div>
   </section>
   </div>
   <output id="section-status" class="shop-note" role="status" hidden></output>
