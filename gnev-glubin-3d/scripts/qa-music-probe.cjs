@@ -8,6 +8,8 @@ function installMusicProbe() {
     const bytes = await read.apply(this,args);
     const match = new URL(this.url || document.baseURI).pathname.match(/\/(harbour|day|evening|night)-(\d+)(?:-[\w-]+)?\.ogg$/);
     if (match) labels.set(bytes,{part:match[1], index:Number(match[2])});
+    const water = new URL(this.url || document.baseURI).pathname.match(/\/(wash|lapping)(?:-[\w-]+)?\.ogg$/);
+    if (water) labels.set(bytes,{wave:water[1]});
     return bytes;
   };
   const decode = BaseAudioContext.prototype.decodeAudioData;
@@ -26,9 +28,29 @@ function installMusicProbe() {
   const stop = AudioBufferSourceNode.prototype.stop;
   const entries = new WeakMap();
   let volume, duck, meter, pcm;
+  let dry, sound, waterMeter, samples, plays = 0;
+  const loops = new Map();
+  window.readWaves = () => {
+    waterMeter?.getFloatTimeDomainData(samples);
+    return {
+      plays, loops:[...loops.values()].sort(), dry:dry?.gain.value, level:sound?.gain.value,
+      audible:loops.size > 0 && waterMeter.context.state === 'running' && samples.some(x=>Math.abs(x)>.00001),
+    };
+  };
   AudioBufferSourceNode.prototype.start = function(at, offset, duration) {
     const id = labels.get(this.buffer);
-    if (id) {
+    if (id?.wave) {
+      plays++;
+      if (this.loop) loops.set(this, Math.round(this.loopEnd - this.loopStart));
+      dry = destinations.get(destinations.get(this));
+      const output = destinations.get(dry);
+      if (output !== sound) {
+        sound = output;
+        waterMeter = this.context.createAnalyser();
+        samples = new Float32Array(waterMeter.fftSize);
+        connect.call(sound,waterMeter);
+      }
+    } else if (id) {
       const bus = destinations.get(this);
       volume = destinations.get(bus);
       duck = destinations.get(volume);
@@ -44,6 +66,7 @@ function installMusicProbe() {
     return start.apply(this,arguments);
   };
   AudioBufferSourceNode.prototype.stop = function(at) {
+    loops.delete(this);
     const entry = entries.get(this);
     if (entry) entry.until = Math.min(entry.until, at ?? this.context.currentTime);
     return stop.apply(this,arguments);

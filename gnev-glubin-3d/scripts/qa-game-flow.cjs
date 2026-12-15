@@ -48,6 +48,16 @@ async function resume(page, checkpoint, overrides = {}) {
 }
 
 const score = page => page.evaluate(() => window.readMusic());
+const waves = page => page.evaluate(() => window.readWaves());
+async function checkWaves(page, indoors = false) {
+  await page.waitForFunction(dry => {
+    const water = window.readWaves();
+    return water.audible && water.loops.length === 2 && water.dry === dry;
+  }, indoors ? 0 : 1, { timeout });
+  const state = await waves(page);
+  assert.deepEqual(state.loops, [29,41]);
+  return state.plays;
+}
 async function musicTime(page, part) {
   await page.waitForFunction(part => {
     const track = window.readMusic();
@@ -95,10 +105,12 @@ async function freshGame(page) {
     await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0, null, {timeout});
   } finally { await page.keyboard.up('Space'); }
   assert(await silent());
+  assert.equal((await waves(page)).plays, 0);
   await page.locator('#intro-hold').waitFor({state:'hidden'});
   await mapReady(page);
   await checkPlayerMap(page);
   await musicTime(page,'harbour');
+  assert.equal(await checkWaves(page), 2);
   assert.equal((await readSave(page)).checkpoint.time,0);
   const startingSave = await readSave(page);
   assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }]);
@@ -121,9 +133,11 @@ async function freshGame(page) {
   await page.locator('#pause-music-volume').press('ArrowLeft');
   assert(Math.abs((await score(page)).level-.49)<1e-5);
   await effects.click();
+  assert.equal((await waves(page)).level, 0);
   assert(Math.abs((await score(page)).level-.49)<1e-5);
   await effects.click();
   await note.click();
+  assert((await waves(page)).level > 0);
   assert.equal((await score(page)).level,0);
   await note.click();
   assert(Math.abs((await score(page)).level-.49)<1e-5);
@@ -135,6 +149,7 @@ async function freshGame(page) {
   await page.locator('#pause-main').press('Enter');
   await mainMenu.locator('#continue').waitFor({ timeout });
   assert(await silent());
+  assert.deepEqual((await waves(page)).loops, []);
   await page.evaluate(key => {
     const save = JSON.parse(localStorage.getItem(key));
     save.items.push({ id: 2, kind: 'red-mullet', x: 0, y: 0, turns: 0, count: 1 },
@@ -165,6 +180,7 @@ async function freshGame(page) {
   assert((await musicTime(page)) >= 146, 'Restoring the evening should restore the soundtrack position');
   assert(Math.abs((await score(page)).level-.49)<1e-5);
   const beforeShop = await musicTime(page);
+  const initialWaves = await checkWaves(page);
   await prompt.waitFor({ timeout });
   assert.equal(await prompt.locator('span').innerText(), 'ЛАВКА');
   await page.locator('#map').press('Space');
@@ -175,7 +191,8 @@ async function freshGame(page) {
   await clouds(page).waitFor({ state: 'hidden' });
   await shop.locator('#shop[style*="--shop-light: url"]').waitFor({ timeout });
   assert((await musicTime(page)) > beforeShop);
-  console.log('PASS harbour after intro, independent levels, mute, restored clock and shop');
+  assert.equal(await checkWaves(page, true), initialWaves);
+  console.log('PASS harbour after intro, independent levels, mute, restored clock and muffled shop waves');
   assert.equal(await shop.getByRole('button', { name: /Мушка ×5, ряд/ }).getAttribute('aria-pressed'), 'true');
   const before = await readSave(page);
   await shop.getByRole('button', { name: 'Барабуля, ряд 1, столбец 1' }).press('Delete');
@@ -197,6 +214,7 @@ async function freshGame(page) {
   await page.mouse.up();
   await page.locator('#ithaca-shop-dialog').waitFor({ state: 'hidden' });
   await clouds(page).waitFor({ state: 'hidden' });
+  assert.equal(await checkWaves(page), initialWaves);
   assert.equal((await readSave(page)).coins, shopping.coins);
   assert.deepEqual((await readSave(page)).items, shopping.items);
   assert.equal((await readSave(page)).items.some(item => item.kind === 'red-mullet'), false);
@@ -216,6 +234,7 @@ async function freshGame(page) {
 async function musicCycle(page) {
   await resume(page, { x: 1341, y: 758, time: 0, firstCasts: 0 });
   const harbourTime = await musicTime(page,'harbour');
+  const initialWaves = await checkWaves(page);
   assert.equal((await readSave(page)).checkpoint.time,0);
   await page.locator('#fishing-cast').press('Enter');
   const stage = page.frameLocator('#acoustic-prototype-dialog iframe').locator('#inlet');
@@ -226,6 +245,7 @@ async function musicCycle(page) {
   await stage.press('Space');
   assert((await musicTime(page,'day')) < 3);
   const started = await score(page);
+  assert.equal(await checkWaves(page), initialWaves);
   const firstDay = started.schedule.find(v=>v.part==='day');
   const endHarbour = Math.max(...started.schedule.filter(v=>v.part==='harbour' && v.until>v.at).map(v=>v.until));
   assert(Math.abs(firstDay.offset-.2)<.01, 'Day starts at sample zero');
@@ -248,6 +268,7 @@ async function musicCycle(page) {
   await page.locator('#pause-resume').press('Enter');
   await page.waitForFunction(time => window.readMusic().position > time + .3, pausedAt);
   assert(!(await score(page)).audible);
+  assert.equal(await checkWaves(page), initialWaves);
   await stage.press('KeyP');
   await page.locator('#pause-music button').click();
   assert.equal((await score(page)).level,.5);

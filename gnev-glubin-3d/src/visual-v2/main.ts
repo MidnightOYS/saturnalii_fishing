@@ -870,6 +870,7 @@ async function start(initialTime: number) {
   syncMixer = () => {
     if (rowingGain) rowingGain.gain.value = mixer.sound / 100;
     gameMusic.setVolume(mixer.music);
+    gameMusic.setSound(mixer.sound);
     pause.setAudio('music', mixer.music);
     pause.setAudio('sound', mixer.sound);
     syncControls();
@@ -1087,7 +1088,8 @@ async function start(initialTime: number) {
       || (plan.remaining <= plan.transition + 1.5 && !installed.has(plan.to));
     const blend = waiting ? gameTime : dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
     const audible = gameStarted && !menuVisible && (!intro.active || intro.revealing);
-    if (audible && !waiting && dayCycle.ticking) {
+    if (audible && !document.hidden && !waiting && dayCycle.ticking) {
+      gameMusic.setShop(!!shopHost?.open);
       gameMusic.playAt(firstCasts === 0 ? 'harbour' : musicAt(dayCycle.elapsed));
     } else gameMusic.pause();
     if (blend.from !== gameTime.from) transition.prepare(blend.from);

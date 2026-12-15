@@ -15,6 +15,57 @@ function pieces(name: string, count: number) {
   });
 }
 
+// The water runs on the same suspendable clock, independently of the score.
+// These are the clean layers, not the louder stand-alone audition.
+const waves = [
+  { url: new URL('./score/wash.ogg', import.meta.url).href, duration: 41, offset: 2.5 },
+  { url: new URL('./score/lapping.ogg', import.meta.url).href, duration: 29, offset: 5.833 },
+];
+
+function createWaveMix(ctx: AudioContext, level: number, indoors: boolean) {
+  const input = ctx.createGain();
+  const output = ctx.createGain();
+  output.gain.value = level;
+  output.connect(ctx.destination);
+
+  // The shop hears the same water through the walls, with less stereo spread.
+  const inside = ctx.createGain();
+  const outside = ctx.createGain();
+  const attenuation = 10 ** (-8.6 / 20);
+  inside.gain.value = indoors ? attenuation : 0;
+  outside.gain.value = indoors ? 0 : 1;
+  const low = ctx.createBiquadFilter();
+  low.type = 'lowpass';
+  low.frequency.value = 1470;
+  low.Q.value = -3;
+  const stereo = ctx.createGain();
+  stereo.gain.value = .55;
+  const centre = ctx.createGain();
+  centre.channelCount = 1;
+  centre.channelCountMode = 'explicit';
+  centre.gain.value = .45;
+  input.connect(low).connect(stereo).connect(inside);
+  low.connect(centre).connect(inside);
+  inside.connect(output);
+  input.connect(outside).connect(output);
+
+  function fade(node: GainNode, target: number) {
+    const now = ctx.currentTime;
+    const gain = node.gain;
+    const from = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(from, now);
+    gain.linearRampToValueAtTime(target, now + .91);
+  }
+  return {
+    input, output,
+    setShop(open: boolean) {
+      fade(outside, open ? 0 : 1);
+      fade(inside, open ? attenuation : 0);
+    },
+  };
+}
+
 const phaseStart = { day: 0, evening: 135, night: 180 };
 export function scoreTime(phase: Phase, secondsIntoPhase: number) {
   return phaseStart[phase] + secondsIntoPhase;
@@ -43,6 +94,11 @@ export function mountGameMusic() {
   let current: Lane | undefined;
   let fading: Lane | undefined;
   const clips = new Map<string, Clip>();
+  const waveVoices = new Map<string, AudioBufferSourceNode>();
+  let waveMix: ReturnType<typeof createWaveMix> | undefined;
+  let waveStart: number | undefined;
+  let waveLevel = .5;
+  let inShop = false;
 
   function syncContext() {
     const ctx = context;
@@ -103,7 +159,7 @@ export function mountGameMusic() {
     const standby = music === harbour ? cycle.files[0]
       : index % files.length >= 9 && index % files.length < 12 ? cycle.files[12] : undefined;
     for (const [url, clip] of clips) {
-      if (url !== first && url !== next && url !== standby) {
+      if (url !== first && url !== next && url !== standby && !waves.some(w => w.url === url)) {
         clip.request.abort();
         clips.delete(url);
       }
@@ -128,6 +184,27 @@ export function mountGameMusic() {
     unlock();
     if (cue === 'harbour') prime(harbour, 0);
     else prime(cycle, Math.floor(cue / cycle.step));
+    if (waveLevel) for (const layer of waves) load(layer.url, layer.duration, 'low');
+  }
+
+  function playWaves(ctx: AudioContext, now: number) {
+    waveStart ??= now;
+    if (!waveLevel || waveVoices.size === waves.length) return;
+    for (const { url, duration, offset } of waves) {
+      if (waveVoices.has(url)) continue;
+      const buffer = load(url, duration, 'low');
+      if (!buffer) continue;
+      waveMix ??= createWaveMix(ctx, waveLevel, inShop);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = pad;
+      source.loopEnd = pad + duration;
+      source.connect(waveMix.input);
+      // A late layer joins in phase without waiting for or restarting the other.
+      source.start(now, pad + (offset + now - waveStart) % duration);
+      waveVoices.set(url, source);
+    }
   }
 
   function end(lane?: Lane, fade = 0, skipDusk = false) {
@@ -204,6 +281,7 @@ export function mountGameMusic() {
       current = { music, bus, origin: now - position, next: Math.floor(position / music.step), voices: new Map() };
     }
     queue(current, now);
+    playWaves(ctx, now);
   }
 
   function pause() {
@@ -224,6 +302,15 @@ export function mountGameMusic() {
     current = fading = undefined;
     for (const clip of clips.values()) clip.request.abort();
     clips.clear();
+    for (const source of waveVoices.values()) {
+      source.stop();
+      source.disconnect();
+    }
+    waveVoices.clear();
+    waveStart = undefined;
+    waveMix?.output.disconnect();
+    waveMix = undefined;
+    inShop = false;
     if (context) {
       reeling = false;
       duck.gain.cancelScheduledValues(context.currentTime);
@@ -243,6 +330,16 @@ export function mountGameMusic() {
       gain.cancelScheduledValues(now);
       gain.setValueAtTime(from, now);
       gain.linearRampToValueAtTime(active ? .8 : 1, now + (active ? .22 : .32));
+    },
+    setShop(open: boolean) {
+      if (open === inShop) return;
+      inShop = open;
+      waveMix?.setShop(open);
+    },
+    setSound(value: number) {
+      // Match the approved balance at the default sound (70) and music (50).
+      waveLevel = .5 * value / 70;
+      if (waveMix) waveMix.output.gain.value = waveLevel;
     },
     setVolume(value: number) {
       level = value / 100;
