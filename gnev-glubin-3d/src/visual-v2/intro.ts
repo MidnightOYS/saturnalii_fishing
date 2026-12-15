@@ -28,7 +28,6 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   const logo = dialog.querySelector<HTMLVideoElement>('#intro-logo')!;
   const play = dialog.querySelector<HTMLButtonElement>('#intro-play')!;
   const reload = dialog.querySelector<HTMLButtonElement>('#intro-reload')!;
-  const status = dialog.querySelector<HTMLElement>('#intro-status')!;
   const reveal = new Audio();
   let banks: ReturnType<SceneTransition['overLogo']> | undefined;
   let phase: Phase = 'film';
@@ -49,7 +48,6 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     if (next === 'film') hold.open();
     else hold.close();
     play.hidden = reload.hidden = true;
-    status.textContent = '';
   }
 
   function release(media: HTMLMediaElement) {
@@ -126,9 +124,8 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     release(film);
     release(logo);
     delete logo.dataset.ready;
-    status.focus({ preventScroll: true });
+    dialog.focus({ preventScroll: true });
     slowLoadTimer = window.setTimeout(() => {
-      status.textContent = 'Гавань всё ещё загружается…';
       reload.hidden = false;
     }, SLOW_LOAD_MS);
     revealWhenReady();

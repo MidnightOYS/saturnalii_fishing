@@ -24,7 +24,9 @@ window.qaWater = (x,y,w,h,phase,distortion,variant,time,strength = 1,foam = 0) =
  const pixels=new Uint8Array(200*148*4); renderer.readRenderTargetPixels(target,0,0,200,148,pixels);renderer.setRenderTarget(previous);target.dispose();
  return pixels;
 };
-window.qaPhasesReady=mapArt.night!==atlas && mapArt.evening!==atlas;
+window.qaPreparePhases=async()=>{
+ for (const phase of ["day", "evening", "night"]) await preparePhase(phase);
+};
 window.qaNavigation=()=>{
  const under= navigation.canOccupy({x:268,y:167},0,.65);
  const base= navigation.canOccupy({x:268,y:226},0,.65);
@@ -41,12 +43,14 @@ window.qaNavigation=()=>{
 };`);
 await r.fulfill({response:res,body:s});
 });
-await gotoGame(p,url,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.qaPhasesReady,{},{timeout:130000});
+await gotoGame(p,url,{waitUntil:'domcontentloaded'});
+await p.waitForFunction(()=>typeof window.qaPreparePhases === 'function');
+await p.evaluate(()=>qaPreparePhases());
 assert.deepEqual(await p.evaluate(()=>qaNavigation()),{
  under:true,base:false,dockGap:false,spawn155:true,openCascade:true,cascadeRock:false,plansCascadeRoute:true,
 });
 const reps=await p.evaluate(()=>{const out=[];
-for(const [name,x,y,w,h] of [['face',1471,293,70,43],['wreck',414,826,53,28],['dry rock',245,160,29,25],['dry pier',931,168,26,12],['dry red sail',248,815,20,19]]){
+for(const [name,x,y,w,h] of [['face',1471,293,70,43],['wreck',414,826,53,28],['dry rock',245,160,29,25],['dry pier',931,168,26,12],['dry bridge',745,375,18,8],['dry Zeus',518,135,12,10],['dry trident',1835,707,9,10],['dry red sail',248,815,20,19]]){
 for(const phase of ['day','evening','night'])for(const variant of [0,1]){
 const a=qaWater(x,y,w,h,phase,0,variant,5),b=qaWater(x,y,w,h,phase,2,variant,5);let changed=0,avg=0;
 for(let i=0;i<a.length;i+=4){let d=0; for(let j=0;j<3;j++)d+=Math.abs(a[i+j]-b[i+j]);avg+=d/3; if(d>0)changed++;}
@@ -67,6 +71,29 @@ for (const {phase,name,changes} of lighthouse) {
  else assert.equal(changes, 0, phase + ' water shader reached the lighthouse ' + name);
 }
 console.log(JSON.stringify({lighthouse}));
+const foam = await p.evaluate(() => {
+ const areas = {
+  paintedBank: [1312,119,84,29],
+  carvedFaces: [1052,901,74,103],
+  underPier: [914,188,78,43],
+  aboveTridentWaterline: [1802,681,98,81],
+  tridentBase: [1742,784,100,47],
+ };
+ return Object.entries(areas).map(([name, rect]) => {
+  const muted = qaWater(...rect, 'day', 1, 0, 7, 1, 0);
+  const bright = qaWater(...rect, 'day', 1, 0, 7, 1, 1.3);
+  const changes = muted.reduce((count, value, index) => count + (Math.abs(value - bright[index]) > 3), 0);
+  return {name, changes};
+ });
+});
+for (const {name,changes} of foam) {
+ if (name === 'paintedBank' || name === 'tridentBase') {
+  assert(changes > 100, 'Visible surf did not respond at ' + name);
+ } else {
+  assert.equal(changes, 0, 'Foam reached an occluded contact at ' + name);
+ }
+}
+console.log(JSON.stringify({foam}));
 assert.deepEqual(errors,[]);
 }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

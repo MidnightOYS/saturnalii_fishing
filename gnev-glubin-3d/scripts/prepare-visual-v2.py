@@ -162,26 +162,12 @@ def prepare_coast(source, outlines, surfaced, submerged, navigation=None):
     small_pockets[0] = False
     visual_dry[small_pockets[pockets]] = 255
     visual_smooth = cv2.GaussianBlur(visual_dry, (0, 0), 1.0)
-    foam_shore = Image.fromarray(visual_smooth.copy())
-    foam_draw = ImageDraw.Draw(foam_shore)
-    for outline in outlines.get("water_below_overhangs", []):
-        fill_polygon(foam_draw, outline, trace_scale, fill=0)
-    feet = Image.new("L", visual_size)
-    feet_draw = ImageDraw.Draw(feet)
-    for prop in outlines["props"]:
-        collision = prop.get("collision")
-        if collision and prop.get("foam", True):
-            fill_polygon(feet_draw, collision, trace_scale)
-
     visible_props = np.array(surfaced.resize(visual_size, Image.Resampling.LANCZOS))
     protect_red_wreck(painted, visible_props, outlines["red_wreck_details"], trace_scale)
     exclusions = np.maximum(visual_smooth, visible_props)
 
-    wet = ((np.asarray(foam_shore) < 128) & (np.asarray(feet) < 128)).astype("uint8")
-    distance = cv2.distanceTransform(wet, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    distance = cv2.GaussianBlur(distance, (0, 0), .92) * (1672 / visual_size[0])
-    # A square root encoding leaves more precision in the narrow foam bands.
-    shore = np.round(np.sqrt(np.clip(distance / 128, 0, 1)) * 255).astype("uint8")
+    # The release post-pass derives the contact channel from the painted tiles.
+    shore = np.full(exclusions.shape, 255, dtype="uint8")
     steady_water = cv2.dilate(below_water, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
     steady_water = cv2.GaussianBlur(steady_water, (0, 0), 2.0)
     Image.fromarray(np.dstack((shore, steady_water, exclusions))).save(OUTPUT / "water-mask.png", compress_level=6)
