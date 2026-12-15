@@ -867,7 +867,17 @@ function openShop(port, setSceneActive, background=false) {
     [text.style.left,text.style.top]=paintedCenter(image);
     const anchor=image.closest(".display") ?? image.parentElement;
     anchor.append(text);
-    setTimeout(()=>text.remove(),2000);
+    // Keep the painted centre fixed. The CSS translate positions the label.
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      text.animate([
+        {transform:"rotate(0deg)"},
+        {transform:"rotate(4deg)",offset:.25},
+        {transform:"rotate(-3deg)",offset:.73},
+        {transform:"rotate(0deg)"}
+      ],{duration:500,iterations:4,easing:"ease-in-out"});
+    }
+    const fade=text.animate([{opacity:0},{opacity:1,offset:.04},{opacity:1,offset:.86},{opacity:0}],2000);
+    fade.onfinish=()=>text.remove();
   }
 
   const third=byId("ludogen"),viewport=byId("shop-scroll");
