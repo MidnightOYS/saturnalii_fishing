@@ -1,0 +1,69 @@
+import type { FishingLocation } from './fishing-spots/locations';
+import { pageGraphics } from './graphics';
+
+export function idle(callback: () => void) {
+  if ('requestIdleCallback' in window) window.requestIdleCallback(callback, { timeout: 500 });
+  else setTimeout(callback, 40);
+}
+
+// One queue for the lifetime of the map. Only ports belonging to live frames
+// may consume the results. Foreground navigation never waits for this queue.
+export function scenePreload() {
+  const enabled = import.meta.env.VITE_STUDIO !== '1' && !pageGraphics().slow;
+  let nearby: FishingLocation | undefined;
+  let shopActive = false;
+  let common = false;
+  let interrupted = false;
+  let sent: string | null = null;
+  let queue: { run: () => Promise<void>; signal: AbortSignal; rank: number }[] = [];
+  let running = 0;
+  let scheduled = false;
+
+  let onThrottle: ((wait: boolean) => void) | undefined;
+  const shouldWait = () => !shopActive && !!(nearby || interrupted || document.hidden);
+  function pump() {
+    scheduled = false;
+    queue = queue.filter(job => !job.signal.aborted);
+    if (!queue.length || shouldWait()) return;
+    if (running >= (shopActive ? 6 : 2)) return;
+    const job = queue.shift()!;
+    running++;
+    void job.run().finally(() => { running--; resume(); });
+    resume();
+  }
+  function resume() {
+    if (!queue.length || scheduled) return;
+    scheduled = true;
+    if (shopActive) queueMicrotask(pump);
+    else idle(pump);
+  }
+  function sync() {
+    onThrottle?.(shouldWait());
+    const next = enabled && !shopActive && !interrupted && !document.hidden
+      ? nearby ?? (common ? 'common' : null) : null;
+    if (next !== sent) {
+      sent = next;
+      window.dispatchEvent(new CustomEvent('ithaca:prepare-fishing', { detail: next }));
+    }
+    resume();
+  }
+  document.addEventListener('visibilitychange', sync);
+  return {
+    enabled,
+    get waiting() { return shouldWait(); },
+    throttleShop(callback: (wait: boolean) => void) { onThrottle = callback; },
+    add(run: () => Promise<void>, signal: AbortSignal, rank: number) {
+      queue.push({ run, signal, rank });
+      queue.sort((a, b) => a.rank - b.rank);
+      resume();
+    },
+    shop(open: boolean) { shopActive = open; sync(); },
+    suspend(value: boolean) { interrupted = value; sync(); },
+    common() { if (!common) { common = true; sync(); } },
+    approach(target?: FishingLocation) {
+      if (nearby !== target) { nearby = target; sync(); }
+    },
+  };
+}
+
+export type ScenePreload = ReturnType<typeof scenePreload>;

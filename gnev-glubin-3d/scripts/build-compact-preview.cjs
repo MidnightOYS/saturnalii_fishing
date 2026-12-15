@@ -45,7 +45,7 @@ async function convert(bytes, name) {
   changed.push({ name, width: a.info.width, height: a.info.height, from: bytes.length, to: compressed.length });
   return compressed;
 }
-const { serveArt, openScene } = require('./fishing-art.cjs');
+const { serveArt, openScene, assembleBay } = require('./fishing-art.cjs');
 
 async function packScene(index) {
   const html = read(scene).toString('utf8');
@@ -106,26 +106,45 @@ async function packScene(index) {
   }`);
   assert(template.includes("() => prepareWaveRows(image, side)"));
   assert(refs.length > 0 && !/data:(image|font)\/[^;]+;base64,/.test(template));
-  const trident = template.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
-  const indices = new Set([...trident.matchAll(/__ITHACA_ART_(\d+)__/g)].map(m=>Number(m[1])));
+  const {engine, trident, shipwreck, shared:base, a, b} = require('./fishing-bays.cjs')(template);
   const night = new Set();
   for (const [tag,slot] of template.matchAll(/<img\b[^>]*\bsrc="__ITHACA_ART_(\d+)__"[^>]*>/g)) {
     if (/data-bow-region=|id="(?:wave-(?:shoal|abyss)[^"]*|bow-ready|arrow-perspective)"/.test(tag)) night.add(Number(slot));
   }
   assert.equal(night.size,28,'Night artwork layout changed');
   manifest.forEach((entry,i) => {
-    if (!indices.has(i)) entry.push('wreck');
-    else if (night.has(i)) entry.push('night');
+    assert(base.has(i) || a.has(i) || b.has(i), 'Unassigned artwork ' + i);
+    if (night.has(i)) entry.push('night');
+    else if (!base.has(i) && a.has(i) !== b.has(i)) entry.push(a.has(i) ? 'trident' : 'shipwreck');
   });
-  assert(manifest.some(entry => entry[3] === 'wreck'), 'Expected separate shipwreck art');
+  for (const [site, fragments] of Object.entries({trident, shipwreck})) {
+    const html = assembleBay(engine, fragments);
+    assert(!html.includes('__ITHACA_BAY_'), 'Unfilled slots in ' + site);
+    assert.equal(html.includes('id="sea"'), site === 'trident');
+    assert.equal(html.includes('id="bay-house"'), site === 'trident');
+    assert.equal(html.includes('id="wreck-trireme"'), site === 'shipwreck');
+    assert.equal(html.includes('id="wreck-olives"'), site === 'shipwreck');
+    const used = new Set([...html.matchAll(/__ITHACA_ART_(\d+)__/g)].map(m=>Number(m[1])));
+    manifest.forEach(([file,,,group], i) => assert.equal(used.has(i), !group || group==='night' || group===site, site + ' ' + file));
+  }
+  const imageCount = manifest.length;
+  for (const [name, content, group] of [['engine', engine, ''], ['trident', trident, 'trident'], ['shipwreck', shipwreck, 'shipwreck']]) {
+    const bytes = Buffer.from(JSON.stringify(content));
+    const file = 'visual-v2/acoustic-fishing/' + name + '-' + sha(bytes).slice(0,16) + '.json';
+    write(file, bytes);
+    manifest.push(['./' + file, bytes.length, 'application/json', group]);
+  }
+  for (const group of ['trident','shipwreck']) assert(manifest.some(e=>e[3]===group && e[2].startsWith('image/')));
   assert(Buffer.byteLength(template) < 4500000, 'Fishing boot budget exceeded');
-  const dayBytes = manifest.reduce((n,[,size,,group]) => n+(group?0:size),0);
+  const sizeOf = group => manifest.slice(0,imageCount).reduce((n,[,size,,kind])=>n+((kind||'')===group?size:0),0);
+  const commonBytes = sizeOf('');
+  const dayBytes = commonBytes + sizeOf('trident');
   assert(dayBytes < 54000000, 'First daytime entry exceeded the artwork budget: '+dayBytes);
   write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js"></script></html>');
-  write('visual-v2/acoustic-fishing/boot.js', '(' + openScene + ')(' + JSON.stringify(template) + ',' + manifest.length + ');');
+  write('visual-v2/acoustic-fishing/boot.js', '(' + openScene + ')(' + imageCount + ',' + assembleBay + ');');
   write('fishing-art.js', '(' + serveArt + ')(' + JSON.stringify(manifest) + ');');
   return { refs:refs.length, unique:manifest.length, shared, dayBytes,
-    tridentBytes:manifest.reduce((n,[,s,,group])=>n+(group==='wreck'?0:s),0),
+    commonBytes, tridentBytes:sizeOf('trident'), shipwreckBytes:sizeOf('shipwreck'), nightBytes:sizeOf('night'),
     artBytes:manifest.reduce((n,[,s])=>n+s,0),
     optimized, saved };
 }

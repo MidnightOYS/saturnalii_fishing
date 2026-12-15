@@ -3,7 +3,7 @@
 // The flame and column have the same registration as the shop, in 1920 ×
 // 1080 units. The workshop has its own wall, tool rack and central opening.
 const WorkshopLighting=(()=>{
-  const {buffer,box,Receiver,incident,mixLamp,chainShade,project,groundContact,onFloor}=StoaLight;
+  const {buffer,box,Receiver,lightMaps,mixLamp,chainShade,project,groundContact,onFloor}=StoaLight;
 
   function layer(id,x,y,w,h,screen=false,scale=1){
     const g=buffer(w*scale,h*scale),c=g.canvas;
@@ -148,12 +148,15 @@ const WorkshopLighting=(()=>{
   }
 
   return class WorkshopLighting {
-    constructor(workshop){
-      this.scene=workshop;
+    static prepare(){
       // Carry the reflected light across the joint in the paving.
-      const span=1090+188,paint=sample(830,120,span,960);
-      this.maps=[[1641,355],[1667,355],[1641,376],[1667,376]].map(
-        ([x,y])=>incident(paint,x,y,true,span));
+      const span=1090+188;
+      return lightMaps(sample(830,120,span,960),span);
+    }
+    constructor(workshop,maps){
+      this.scene=workshop;
+      const span=1090+188;
+      this.maps=maps;
       this.rim=layer("dock-reveal",482,204,956,728,true);
       this.sun=layer("dock-day",0,912,1920,168,true);
       this.amber=layer("dock-evening",0,912,1920,168,true);
@@ -473,6 +476,13 @@ class ShopWorkshop {
   constructor(harbor) {
     this.harbor=harbor;
     this.room=byId("workshop");
+  }
+  async prepare() {
+    this.masonry();
+    this.maps=await WorkshopLighting.prepare();
+    return this;
+  }
+  activate() {
     this.camera=byId("panorama");
     this.sky=byId("dock-sky").getContext("2d",{alpha:false});
     this.clouds=byId("dock-clouds").getContext("2d");
@@ -493,7 +503,8 @@ class ShopWorkshop {
     this.hero.className="workshop-actor";
     this.room.append(this.hero);
     this.heroIdle=new OdysseusIdle(this.hero);
-    this.lighting=new WorkshopLighting(this);
+    this.lighting=new WorkshopLighting(this,this.maps);
+    return this;
   }
 
   // Trace the OUTSIDE of the painted stones once. A geometric ellipse would
@@ -660,7 +671,7 @@ class WorkshopBuild {
 
   play(sound) {
     this.voice=sound.play("workshop-build");
-    if (reduced.matches) return;
+    if (reduced.matches || !this.art.naturalWidth) return;
     this.active=this.covering=true;
     this.start=performance.now();
     this.paint(0);

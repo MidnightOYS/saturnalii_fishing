@@ -128,7 +128,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     // The scene skips creating its developer controls when rhythm-test is off.
     const source = new URL(url);
     source.searchParams.set('render-height', String(pageGraphics().height));
-    if (options.mode === 'deck') source.searchParams.set('bay', options.location);
+    source.searchParams.set('bay', options.location);
     if (options.mode === 'deck') source.searchParams.set('rhythm-test', '0');
     if (options.firstDay && options.getTime().from === 'day') frame.dataset.firstDay = 'true';
     frame.addEventListener('night-art-error', () => {

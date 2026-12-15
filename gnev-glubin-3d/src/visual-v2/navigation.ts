@@ -115,9 +115,9 @@ export class BoatNavigation {
     this.position = this.safeSpawn(spawn);
   }
 
-  reset(spawn: Point) {
+  reset(spawn: Point, heading = 0) {
     this.stop();
-    this.heading = 0;
+    this.heading = heading;
     this.position = this.safeSpawn(spawn);
   }
 

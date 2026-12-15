@@ -106,10 +106,10 @@ async function freshGame(page) {
   assert.equal(startingSave.checkpoint.time, 0);
   const pause = page.locator('#harbor-menu');
   const prompt = page.locator('#ithaca-shop-trigger');
-  await prompt.waitFor({ timeout });
+  assert(Math.hypot(startingSave.checkpoint.x - 117, startingSave.checkpoint.y - 103) < 1);
+  assert.equal(await prompt.isVisible(), false);
   assert.equal(await page.locator('#harbor-inventory').count(), 0);
   assert.deepEqual(await pause.boundingBox(), {x:40, y:40, width:60, height:60});
-  assert.equal(await prompt.locator('span').innerText(), 'ЛАВКА');
   await page.keyboard.press('Escape');
   await page.locator('#pause-menu').waitFor();
   assert.equal(await page.locator('#pause-menu').getByRole('button', { name: 'Новая игра' }).count(), 0);
@@ -138,6 +138,7 @@ async function freshGame(page) {
     save.items.push({ id: 2, kind: 'red-mullet', x: 0, y: 0, turns: 0, count: 1 },
       { id: 3, kind: 'bait-fly', x: 1, y: 4, turns: 0, count: 5 });
     save.nextId = 3;
+    Object.assign(save.checkpoint, { x: 1035, y: 272 });
     if (document.getElementById('studio-dock').hidden) {
       save.activeBait = 'bait-fly';
       save.checkpoint.time = 146;
@@ -163,6 +164,7 @@ async function freshGame(page) {
   assert.equal(await music.evaluate(track => track.volume), .49);
   const beforeShop = await musicTime(page);
   await prompt.waitFor({ timeout });
+  assert.equal(await prompt.locator('span').innerText(), 'ЛАВКА');
   await page.locator('#map').press('Space');
   await clouds(page).waitFor({ state: 'visible' });
   const shop = page.frameLocator('#ithaca-shop-dialog iframe');
@@ -575,6 +577,7 @@ async function shopGift(page) {
 }
 
 async function fishing(page, location, checkpoint) {
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(1500));
   await resume(page, checkpoint);
   const before = await readSave(page);
   assert.equal(await page.locator('#ithaca-shop-trigger').isVisible(), false);
@@ -594,6 +597,11 @@ async function fishing(page, location, checkpoint) {
   await stage.waitFor({ timeout });
   assert.equal(await scene.locator('#sea-plates').evaluate(el => el.classList.contains('wreck-bay')), location === 'shipwreck');
   assert.equal(await scene.locator('#bay-switch').isVisible(), false);
+  assert.equal(await scene.locator('#bay-house').count(), location === 'trident' ? 1 : 0);
+  assert.equal(await scene.locator('#wreck-trireme').count(), location === 'shipwreck' ? 1 : 0);
+  const scenePaths = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(e => new URL(e.name).pathname).filter(path => /\/(trident|shipwreck|engine)-[0-9a-f]{16}\.json$/.test(path)));
+  assert.deepEqual(scenePaths.map(path => path.split('/').pop().split('-')[0]).sort(), ['engine', location]);
   assert((await musicTime(page)) > beforeFishing);
   await checkFishingHud(dialog);
   if (location === 'shipwreck') {

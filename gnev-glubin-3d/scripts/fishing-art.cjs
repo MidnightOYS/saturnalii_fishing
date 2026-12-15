@@ -11,33 +11,79 @@ function serveArt(manifest) {
     return blob.slice(0,size,mime);
   }
 
-  // At the first active prompt, overlap six common images with the approach.
-  // Never speculate on the selected bay or fetch during the menu.
-  const warm = new Map();
-  window.addEventListener('ithaca:near-fishing', () => {
+  // Keys are immutable per build. A warm request and an active frame share one
+  // transfer. Never send a speculative response to a frame from another trip.
+  const pending = new Map();
+  let active, generation = 0, target;
+  function request(entry, background) {
+    const [file,,,group] = entry;
+    if (cache.has(file)) return Promise.resolve(cache.get(file));
+    const existing = pending.get(file);
+    if (existing && !existing.controller.signal.aborted) return existing.promise;
     const controller = new AbortController();
-    const common = manifest.filter(entry=>!entry[3]).sort((a,b)=>b[1]-a[1]);
-    for (const entry of common.slice(0,6)) {
-      if (!cache.has(entry[0])) warm.set(entry[0],fetchArt(entry,controller.signal,'low').catch(()=>null));
+    const item = {controller,group};
+    item.promise = fetchArt(entry,controller.signal,background?'low':'auto').then(blob=>{
+      if (!controller.signal.aborted && pending.get(file)===item) cache.set(file,blob);
+      return blob;
+    }).finally(()=>{ if (pending.get(file)===item) pending.delete(file); });
+    pending.set(file,item);
+    return item.promise;
+  }
+  // A few original textures are also used by the shop. Only serve exact
+  // URLs in this build's shared set. No bay-specific or night assets here.
+  const shared = new Map(manifest.filter(([file,,,group]) => !group && file.includes('/ithaca-shop/'))
+    .map(entry => [new URL(entry[0], document.baseURI).href, entry]));
+  window.addEventListener('ithaca:shared-art', ({ detail }) => {
+    const entry = shared.get(detail.url);
+    if (entry) detail.task = request(entry, detail.background);
+  });
+  function evictLater() {
+    clearTimeout(idle);
+    idle = setTimeout(()=>{ if (!active && !target) cache.clear(); },60000);
+  }
+  function select(bay) {
+    generation++;
+    target = bay;
+    clearTimeout(idle);
+    for (const {controller,group} of pending.values()) {
+      if (group && group!==bay) controller.abort();
     }
-    setTimeout(() => { controller.abort(); warm.clear(); },30000);
-  }, {once:true});
+    if (!bay) evictLater();
+  }
+  window.addEventListener('ithaca:prepare-fishing', ({detail:bay}) => {
+    if (active || bay===target) return;
+    select(bay);
+    if (!bay) return;
+    const current = generation;
+    const work = manifest.filter(e=>(!e[3] || e[3]===bay) && !cache.has(e[0]))
+      .sort((a,b)=>Number(!!b[3])-Number(!!a[3]) || b[1]-a[1]);
+    async function read() {
+      while (current===generation && work.length) {
+        const entry=work.shift();
+        try { await request(entry,true); }
+        catch { /* Optional. The interactive path retries missing files. */ }
+      }
+    }
+    // Leave room for scrolling, map uploads and the progression of the intro.
+    void Promise.all([read(),read()]);
+  });
 
   function connect(frame, port) {
-    const trident = new URL(frame.src).searchParams.get('bay') === 'trident';
+    const bay = new URL(frame.src).searchParams.get('bay') === 'shipwreck' ? 'shipwreck' : 'trident';
     const split = frame.hasAttribute('data-first-day');
     if (split) frame.dataset.nightPending = 'true';
-    let controller;
+    active = frame;
+    select(bay);
     const watcher = new MutationObserver(() => {
       if (frame.isConnected) return;
       watcher.disconnect();
-      controller?.abort();
       port.close();
-      idle = setTimeout(() => cache.clear(), 60000);
+      if (frame!==active) return;
+      active = undefined;
+      select(null);
+      for (const item of pending.values()) item.controller.abort();
     });
     watcher.observe(frame.parentElement, {childList:true});
-    clearTimeout(idle);
-
     function retryNight() {
       if (!frame.isConnected) return;
       frame.addEventListener('retry-night-art', () => load(true), { once:true });
@@ -45,32 +91,33 @@ function serveArt(manifest) {
     }
     async function load(night) {
       const blobs = new Array(manifest.length).fill(null);
-      controller = new AbortController();
-      const {signal} = controller;
+      let failed = false;
+      const valid = () => !failed && frame===active && frame.isConnected;
       let next = 0;
       async function read() {
-        while (next < manifest.length && !signal.aborted) {
+        while (next < manifest.length && valid()) {
           const i = next++;
-          const [file,,,group] = manifest[i];
-          if (trident && group === 'wreck') continue;
-          if (split && (group === 'night') !== night) continue;
-          if (!cache.has(file)) {
-            const blob = await warm.get(file) || await fetchArt(manifest[i],signal,night?'low':'auto');
-            warm.delete(file);
-            if (signal.aborted) return;
-            cache.set(file,blob);
-            frame.dispatchEvent(new Event('fishing-progress'));
+          const entry = manifest[i], group = entry[3];
+          if (group && group!=='night' && group!==bay) continue;
+          if (split && (group==='night') !== night) continue;
+          const speculative = pending.has(entry[0]);
+          try { blobs[i] = await request(entry,night); }
+          catch (error) {
+            if (!speculative || !valid()) throw error;
+            blobs[i] = await request(entry,night);
           }
-          blobs[i] = cache.get(file);
+          if (valid()) frame.dispatchEvent(new Event('fishing-progress'));
         }
       }
-      const timer = night ? setTimeout(()=>controller.abort(),90000) : 0;
+      const timer = night ? setTimeout(()=>{
+        for (const item of pending.values()) if (item.group==='night') item.controller.abort();
+      },90000) : 0;
       try {
         await Promise.all(Array.from({length:night ? 3 : 6},read));
-        if (frame.isConnected) port.postMessage({blobs,night,split});
+        if (valid()) port.postMessage({blobs,night,split,bay});
       } catch (error) {
-        controller.abort();
-        if (!frame.isConnected) return;
+        failed = true;
+        if (frame!==active || !frame.isConnected) return;
         if (night) retryNight();
         else port.postMessage(null);
       } finally {
@@ -98,7 +145,11 @@ function serveArt(manifest) {
 }
 
 // Blob URLs belong to the sandbox so that canvas and workers can read them.
-function openScene(source, count) {
+function assembleBay(engine, fragments) {
+  return engine.replace(/__ITHACA_BAY_([a-zA-Z0-9]+)__/g, (_, key)=>fragments[key]||'');
+}
+
+function openScene(count, assemble) {
   const channel = new MessageChannel();
   const port = channel.port1;
   async function installNight(blobs) {
@@ -115,7 +166,7 @@ function openScene(source, count) {
   }
   port.onmessage = async ({ data }) => {
     const blobs = data?.blobs;
-    if (!Array.isArray(blobs) || blobs.length !== count || !blobs.every(b => b === null || b instanceof Blob)) {
+    if (!Array.isArray(blobs) || blobs.length !== count+3 || !blobs.every(b => b === null || b instanceof Blob)) {
       parent.postMessage({ type: 'open-blocked', reason: 'Не загрузились изображения рыбалки.' }, '*');
       port.close();
       return;
@@ -125,14 +176,25 @@ function openScene(source, count) {
       catch { port.postMessage('night-error'); }
       return;
     }
-    if (new URL(location.href).searchParams.get('bay') === 'trident') {
-      source = source.replace(/<img id="wreck-[^"]+" src="__ITHACA_ART_\d+__"[^>]*>/g,'');
+    const selected = new URL(location.href).searchParams.get('bay')==='shipwreck' ? 'shipwreck' : 'trident';
+    let source;
+    try {
+      if (data.bay!==selected) throw Error('Bay mismatch');
+      const [engine,locationData] = await Promise.all([
+        blobs[count].text(), blobs[count+(selected==='trident'?1:2)].text(),
+      ]);
+      const fragments = JSON.parse(locationData);
+      source = assemble(JSON.parse(engine), fragments);
+    } catch {
+      parent.postMessage({type:'open-blocked',reason:'Не загрузилась бухта.'},'*');
+      port.close();
+      return;
     }
     // All unfilled slots now belong to night-only images. Give them no src
     // until the daytime deck is usable, so they cannot delay window.load.
     if (data.split) source = source.replace(/src="__ITHACA_ART_(\d+)__"/g,
       (tag, i) => blobs[i] ? tag : 'data-night-slot="' + i + '"');
-    const urls = blobs.map(blob => blob && URL.createObjectURL(blob));
+    const urls = blobs.slice(0,count).map(blob => blob && URL.createObjectURL(blob));
     const html = source.replace(/__ITHACA_ART_(\d+)__/g, (_, i) => urls[i]);
     source = '';
     document.open();
@@ -143,4 +205,4 @@ function openScene(source, count) {
   };
   parent.postMessage('ithaca:request-art', '*', [channel.port2]);
 }
-module.exports = { serveArt, openScene };
+module.exports = { serveArt, openScene, assembleBay };

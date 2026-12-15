@@ -169,6 +169,7 @@ export function createCloudPass(renderer: WebGLRenderer, panel: CloudPanel) {
   }
 
   return {
+    prepareFog: () => renderer.compileAsync(fog.scene, camera),
     async prepareTransition() {
       await Promise.all([
         renderer.compileAsync(volume.scene, camera),

@@ -58,6 +58,8 @@ async function checkMap(browser,phase,time,asset) {
 
 async function checkShop(browser) {
   const page=await browser.newPage({...options,viewport:{width:1920,height:1080}});
+  // Explicit on-demand path. The background + early visit is covered separately.
+  await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
   await seedSaveOnFirstLoad(page);
   await page.goto(url,{waitUntil:'domcontentloaded'});
   await continueGame(page);

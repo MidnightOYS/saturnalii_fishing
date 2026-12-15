@@ -624,7 +624,7 @@ class TavernActors {
       [0,260],[376,260],[399,258,5],[412,214,11],[425,210,10],
       [489,248,11],[507,219,9],[519,252],[941,252]
     ]);
-    this.gesture=new KeeperGesture();
+    this.gesture=null;
     this.steam=byId("cup-steam").getContext("2d");
     const puff=document.createElement("canvas");
     puff.width=puff.height=64;
@@ -675,7 +675,7 @@ class TavernActors {
     const t=still?0:seconds;
     const nod=x=>((1+Math.cos(x))*.5)**14;
     const b=.95*Math.sin(1.06*t+1.6)+.42*Math.sin(1.84*t)-1.5*nod(.94*t-2.6);
-    this.gesture.draw(still?-1:seconds,b);
+    this.gesture?.draw(still?-1:seconds,b);
     this.hero.draw(seconds,still);
     this.keeper.style.transform="rotate("+(still?0:b)+"deg)";
     const c=this.steam;

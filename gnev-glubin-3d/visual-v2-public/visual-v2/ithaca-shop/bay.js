@@ -447,9 +447,9 @@ class ShopHarbor {
     this.sharedTime={from:time.from,to:time.to,mix:Math.max(0,Math.min(1,time.mix))};
     return true;
   }
-  start(){
+  start(maps){
     this.actors=new TavernActors();
-    this.lantern=new ShopLighting(this.actors.hero);
+    this.lantern=new ShopLighting(this.actors.hero,maps);
     // Let one large formation fill the arch. Resample the bay paintings
     // only once, preserving the soft alpha edges against stars at night.
     this.clouds=[

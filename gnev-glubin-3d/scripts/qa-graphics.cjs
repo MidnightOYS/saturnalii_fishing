@@ -14,6 +14,7 @@ async function check(browser, height, density, connection) {
   try {
     await seedSaveOnFirstLoad(page);
     await page.addInitScript(connection => {
+      performance.setResourceTimingBufferSize(1500);
       Object.defineProperties(navigator, {
         deviceMemory: {value: 8}, hardwareConcurrency: {value: 8}, connection: {value: connection},
       });
@@ -45,12 +46,20 @@ async function check(browser, height, density, connection) {
     const frame = await shop.locator('#frame').evaluate(im => [im.naturalWidth, im.naturalHeight]);
     assert.deepEqual(frame, [Math.round(height * 16/9), height]);
     const workshop = () => requests.filter(path => path.endsWith('/workshop-art.webp'));
-    assert.equal(workshop().length, 0, 'Market must open without waiting for workshop art');
+    if (connection.saveData) assert.equal(workshop().length, 0, 'Respect Save-Data');
+    else assert(workshop().length <= 1, 'Only one workshop request during warm-up');
     await shop.locator('#tab-upgrades').press('Enter');
     await shop.locator('#shop[data-room=upgrades]').waitFor({timeout: 60000});
     assert.equal(workshop().length, 1);
-    assert.equal(requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path)).length, height === 2160 ? 0 : 34);
-    assert.equal(requests.filter(path => path.includes('/adaptive/gestures/')).length, 13);
+    const variants = require('../src/visual-v2/ithaca-shop/adaptive.json');
+    const expected = variants.filter(name => connection.saveData || name !== 'work-dust-art');
+    const reduced = requests.filter(path => /\/adaptive\/\d+\/shop\//.test(path));
+    assert.deepEqual(reduced.sort(),height === 2160 ? [] :
+      expected.map(name => '/visual-v2/adaptive/' + height + '/shop/' + name + '.webp').sort());
+    if (connection.saveData) await page.waitForFunction(() => {
+      return performance.getEntriesByType('resource').filter(entry => entry.name.includes('/adaptive/gestures/')).length === 13;
+    });
+    assert.equal(requests.filter(path => path.includes('/adaptive/gestures/')).length, connection.saveData ? 13 : 0);
     assert.deepEqual(errors, []);
     console.log('PASS',height,'display density',density,connection,'16 day tiles, pause, shop and workshop',frame);
   } finally { await page.close(); }

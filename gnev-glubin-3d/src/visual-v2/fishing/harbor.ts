@@ -1,4 +1,4 @@
-import { pageGraphics } from '../graphics';
+import type { ScenePreload } from '../scene-preload';
 import type { MenuBridge } from '../pause-menu';
 import type { Point } from '../navigation';
 import type { Phase, PhaseBlend } from '../day-cycle';
@@ -10,6 +10,7 @@ import { mountAcousticPrototype, type AcousticPrototypeMode, type AcousticProtot
 import type { mountAcousticFishingSettings } from './settings';
 
 type Options = {
+  preload: ScenePreload;
   host: HTMLElement;
   bridge: MenuBridge;
   assetRoot: URL;
@@ -23,7 +24,7 @@ type Options = {
   onDeath: () => void;
 };
 
-export function mountHarborFishing({ host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onState }: Options) {
+export function mountHarborFishing({ preload, host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onState }: Options) {
   const button = host.querySelector<HTMLButtonElement>('#fishing-cast')!;
   const hint = host.querySelector<HTMLParagraphElement>('#fishing-cast-hint')!;
   const scene = mountAcousticPrototype(assetRoot, transition, bridge);
@@ -73,7 +74,6 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
       : moonUnavailable() ? 'Лунная рыба клюёт только ночью.'
       : '';
     button.disabled = !!message && !loadFailed;
-    if (!message && !pageGraphics().slow) window.dispatchEvent(new Event('ithaca:near-fishing'));
     const label = loadFailed ? 'Повторить загрузку' : 'Начать рыбалку';
     button.querySelector('span')!.textContent = label.toUpperCase();
     button.setAttribute('aria-label', label);
@@ -129,6 +129,11 @@ export function mountHarborFishing({ host, bridge, assetRoot, width, height, set
     get visible() { return scene.visible; },
     get nightPending() { return scene.nightPending; },
     update(position: Point, mapPhase: Phase, inputBlocked: boolean) {
+      // Approach distance is only a preload hint, never a gameplay trigger.
+      if (!inputBlocked && settings.value.liveSpots) {
+        const near = fishingSpotAt(position, spots, width, height, settings.value.harbor.spotReach * 1.65);
+        preload.approach(near?.location);
+      }
       const inReach = settings.value.liveSpots
         ? fishingSpotAt(position, spots, width, height, settings.value.harbor.spotReach)
         : undefined;

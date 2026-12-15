@@ -254,11 +254,18 @@ const StoaLight=(()=>{
   // and gradients come from the full-size master before the sky grade.
   // Bake only four nearby incident directions. Interpolate the irradiance
   // in real time, without resampling the underlying 4K scene.
-  function incident(p,lx,ly,workshop=false,width=W){
+  // Bake identical samples in small slices. In particular a workshop tab
+  // switch must not monopolise the main thread for four full lighting maps.
+  async function incident(p,lx,ly,workshop,width){
+    let slice=performance.now();
     const g=buffer(width,H),frame=g.createImageData(width,H),out=frame.data;
     const upper=workshop?null:upperShade(lx,ly);
     const luminance=k=>p?(p[k]*.29+p[k+1]*.6+p[k+2]*.11)/255:.4;
     for(let j=1;j<H-1;j++){
+      if (!(j%8) && performance.now()-slice>=4) {
+        await yieldLighting();
+        slice=performance.now();
+      }
       const y=j+Y,dy=ly-y;
       const shelf=!workshop && brackets.find(row=>y>=row[2]&&y<=row[2]+79);
       for(let i=1,k=(j*width+1)*4;i<width-1;i++,k+=4){
@@ -605,11 +612,17 @@ const StoaLight=(()=>{
     c.restore();
   }
 
+  async function lightMaps(pixels=plate(),width=W){
+    const maps=[];
+    for (const [x,y] of [[1641,355],[1667,355],[1641,376],[1667,376]]) {
+      maps.push(await incident(pixels,x,y,width!==W,width));
+    }
+    return maps;
+  }
+
   class ShopLighting{
-    constructor(hero){
-      const surface=plate();
-      this.maps=[[1641,355],[1667,355],[1641,376],[1667,376]].map(
-        ([x,y])=>incident(surface,x,y));
+    constructor(hero,maps){
+      this.maps=maps;
       this.reflected=layer("reflected",X,Y,W,H,1,true);
       this.projection=buffer(480,104);
       this.contact=layer("contact",0,912,1920,168,2);
@@ -713,6 +726,6 @@ const StoaLight=(()=>{
       }
     }
   }
-  return {ShopLighting,buffer,box,Receiver,incident,mixLamp,chainShade,project,groundContact,onFloor};
+  return {ShopLighting,buffer,box,Receiver,lightMaps,mixLamp,chainShade,project,groundContact,onFloor};
 })();
 const ShopLighting=StoaLight.ShopLighting;

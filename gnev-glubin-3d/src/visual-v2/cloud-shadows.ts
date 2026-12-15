@@ -191,6 +191,7 @@ export function createCloudShadows() {
   let previousSmall = NaN;
 
   return {
+    prepare: (renderer: WebGLRenderer) => renderer.compileAsync(scene, camera),
     render(renderer: WebGLRenderer, view: MapView, delta: number, reducedMotion: boolean,
       settings: CloudShadowSettings) {
       if (!reducedMotion) phase += delta * settings.speed / CYCLE_SECONDS;

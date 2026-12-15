@@ -309,6 +309,7 @@ export function createWater(art: Texture, coast: Texture) {
   scene.add(mesh);
 
   return {
+    prepare: (renderer: WebGLRenderer) => renderer.compileAsync(scene, camera),
     setFishingSpots: fishingSpots.setSpots,
     updateFishingSpots: fishingSpots.update,
     setPhase(textures: PhaseTextures, blend: PhaseBlend) {

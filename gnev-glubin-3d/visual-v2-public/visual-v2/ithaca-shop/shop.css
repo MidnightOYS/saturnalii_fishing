@@ -127,7 +127,7 @@ button { color: inherit; }
 button:focus-visible { outline: none; }
 .receipt button:focus-visible { filter: brightness(1.25); }
 #shop {
-  position: relative; width: 100%; height: 100%; overflow: hidden;
+  position: relative; width: 100%; height: 100%; overflow: clip;
   isolation: isolate; container-type: size; touch-action: none; user-select: none;
   --ink-shadow: 0 2px #1c130e, 1px 0 #1c130e, -1px 0 #1c130e;
 }

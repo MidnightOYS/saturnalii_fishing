@@ -220,10 +220,12 @@ function connectShop() {
 
 // Capture the original art once, before the stock and basket views clone nodes.
 const artImages=[...document.querySelectorAll("img[data-art]")];
-const workshopImages=artImages.filter(img=>img.closest("#workshop") || img.id==="work-dust-art");
+const workshopImages=artImages.filter(img=>img.closest("#workshop"));
+const gestures=artImages.filter(img=>img.id.startsWith("keeper-"));
+const marketImages=artImages.filter(img=>!workshopImages.includes(img) && !gestures.includes(img) && img.id!=="work-dust-art");
 let batch=0;
 
-async function loadArt(port,images) {
+async function loadArt(port,images,rank=0) {
   const pending=images.filter(image=>!image.naturalWidth);
   if (!pending.length) return;
   if (!port) {
@@ -250,22 +252,25 @@ async function loadArt(port,images) {
         const image=waiting.get(data.name);
         if (!image) return;
         progress();
-        if (!(data.bytes instanceof ArrayBuffer)) {
+        if (!(data.blob instanceof Blob)) {
           reject(new Error("Ошибка загрузки изображения "+data.name));
           return;
         }
         try {
           if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
-          image.src=URL.createObjectURL(new Blob([data.bytes],{type:"image/webp"}));
+          image.src=URL.createObjectURL(data.blob);
           await image.decode();
           waiting.delete(data.name);
           if (!waiting.size) resolve();
-        } catch (error) { reject(error); }
+        } catch (error) {
+          port.postMessage({type:"invalid-art",name:data.name});
+          reject(error);
+        }
       };
       port.addEventListener("message",receive);
       port.start();
       progress();
-      port.postMessage({type:"load-art",batch:id,names:[...waiting.keys()]});
+      port.postMessage({type:"load-art",batch:id,names:[...waiting.keys()],rank});
     });
   } finally {
     clearTimeout(timer);
@@ -273,30 +278,77 @@ async function loadArt(port,images) {
   }
 }
 
-let preparingWorkshop;
-function prepareWorkshop(port) {
-  if (!preparingWorkshop) {
-    preparingWorkshop=loadArt(port,workshopImages).then(()=>{
-      harbor.workshop=new ShopWorkshop(harbor);
-    }).catch(error=>{
-      preparingWorkshop=undefined;
-      throw error;
-    });
-  }
-  return preparingWorkshop;
+// Yield between small groups of scanlines. The host can suspend the bake
+// when the player approaches a bay or when a foreground transition starts.
+let resumeLighting, lightingPaused;
+async function yieldLighting() {
+  if (globalThis.scheduler?.yield) await scheduler.yield();
+  else await new Promise(resolve=>setTimeout(resolve,0));
+  if (lightingPaused) await lightingPaused;
 }
 
+// No second set of images or second sandbox on a foreground visit.
+let workshopArt, preparingWorkshop, dust, gestureArt;
+function warmWorkshop(port) {
+  return workshopArt ??= loadArt(port,workshopImages,1).then(async ()=>{
+    await yieldLighting();
+    return new ShopWorkshop(harbor).prepare();
+  }).catch(error=>{
+    workshopArt=undefined;
+    throw error;
+  });
+}
+function prepareWorkshop(port) {
+  return preparingWorkshop ??= warmWorkshop(port).then(room=>{
+    harbor.workshop=room.activate();
+  }).catch(error=>{
+    preparingWorkshop=undefined;
+    throw error;
+  });
+}
+function warmDust(port) {
+  if (reduced.matches) return;
+  dust ??= loadArt(port,[byId("work-dust-art")],2).catch(()=>{ dust=undefined; });
+}
+function warmGesture(port) {
+  if (reduced.matches) return;
+  gestureArt ??= loadArt(port,gestures,2).then(()=>{
+    harbor.actors.gesture=new KeeperGesture();
+  }).catch(()=>{ gestureArt=undefined; });
+}
 async function start() {
-  const port=await connectShop();
+  const port=scenePort=await connectShop();
   try {
-    if (port) port.onmessage=({data})=>{
-      if (data?.type==="viewport") setShopViewport(data);
-    };
-    await Promise.all([document.fonts.ready,loadArt(port,artImages.filter(img=>!workshopImages.includes(img)))]);
+    let background=false;
+    port?.addEventListener("message",({data})=>{
+      if (data?.type!=="throttle") return;
+      if (data.wait) lightingPaused??=new Promise(resolve=>{ resumeLighting=resolve; });
+      else { resumeLighting?.(); lightingPaused=resumeLighting=undefined; }
+    });
+    const visible=new Promise(resolve=>{
+      if (!port) return resolve();
+      port.onmessage=({data})=>{
+        if (data?.type==="viewport") setShopViewport(data);
+        if (data?.type==="prepare") background=data.background;
+        if (data?.type==="activate") resolve();
+      };
+    });
+    await Promise.all([document.fonts.ready,loadArt(port,marketImages)]);
+    await yieldLighting();
+    const maps=await StoaLight.lightMaps();
+    port?.postMessage({type:"warm",section:"market"});
+    if (background) {
+      // The second room needs its visible art, not its upgrade animation.
+      void warmWorkshop(port).then(()=>{
+        port.postMessage({type:"warm",section:"workshop"});
+      },()=>port.postMessage({type:"warm",section:"unavailable"}));
+    }
+    // No hidden WebGL contexts, render loops, sound or inventory writes.
+    await visible;
     water=new BayWater(byId("bay-water"));
     water.resize(576,565);
     size();
-    harbor.start();
+    harbor.start(maps);
     openShop(port,setSceneActive);
     new ResizeObserver(size).observe(byId("shop"));
     size();
@@ -305,11 +357,13 @@ async function start() {
     document.body.dataset.ready="true";
     if (port) port.postMessage({type:"loaded"});
     else setSceneActive(true);
+    warmGesture(port);
   } catch (error) {
-    console.error(error);
+    if (!port) console.error(error);
     byId("shop-start").textContent="Лавка не загрузилась. Обнови страницу или открой её снова.";
     port?.postMessage({type:"load-error"});
   }
 }
-
+reduced.addEventListener("change",()=>{ if (harbor.actors) warmGesture(scenePort); });
+let scenePort;
 start();

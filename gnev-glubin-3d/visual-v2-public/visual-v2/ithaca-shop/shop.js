@@ -927,6 +927,7 @@ function openShop(port, setSceneActive) {
       closed.hidden=true;
       if (!canNavigate()) return;
     }
+    if (tab.dataset.section==="upgrades") warmDust(port);
     showSection(tab.dataset.section);
   }
 
@@ -1056,6 +1057,7 @@ function openShop(port, setSceneActive) {
     dockBasket.disabled=upgraded || !canNavigate();
     bow.disabled=!canNavigate();
     const short=run.basketPayment.length<basketTrade.price;
+    if (!short && !upgraded) warmDust(port);
     dockPrice.classList.toggle("expensive",!upgraded && short);
     dockBasket.setAttribute("aria-label","Расширить корзину до 6×6 за двух скатов"+(short?" · Мало скатов":""));
     warning.hidden=true;

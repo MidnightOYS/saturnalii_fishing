@@ -56,3 +56,14 @@
 }
 
 #ithaca-shop-dialog [hidden] { display: none; }
+
+.ithaca-shop-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 1rem;
+  color: var(--gd-fg-primary);
+  background: var(--gd-bg-panel);
+}

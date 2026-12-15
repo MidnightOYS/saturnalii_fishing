@@ -43,6 +43,7 @@ import { createSceneTransition } from './scene-transition';
 import { createStorm, stormWeight } from './storm';
 import { mountStormPanel } from './storm/panel';
 import { mountSettingsFile } from './settings-file';
+import { idle, scenePreload } from './scene-preload';
 import { mountIthacaShop } from './ithaca-shop/host';
 import { mountIntro } from './intro';
 import { mountGameMusic } from './game-music';
@@ -54,6 +55,9 @@ const TILE_HEIGHT = 1080;
 const TILE_COUNT = 4;
 const ASSET_ROOT = new URL('visual-v2/', document.baseURI);
 const SPAWN = { x: 1035, y: 272 };
+// The open channel above the arena, west of the statue.
+const NEW_GAME = { x: 117, y: 103 };
+const preload = scenePreload();
 const SHOP_WORLD_POINT = { x: 1008, y: 238 };
 const PIER = { x: 955, y: 151 }; // The stone end of the pier, above the water approach.
 const SHOP_REACH = 96; // Map coordinates, independent of camera zoom.
@@ -84,11 +88,11 @@ function readImage(file: string) {
   return image.decode().then(() => image).finally(() => clearTimeout(deadline));
 }
 
-function canvas2d(width: number, height: number) {
+function canvas2d(width: number, height: number, read = false) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d', { willReadFrequently: read });
   if (!context) throw new Error('Canvas 2D недоступен');
   return context;
 }
@@ -352,8 +356,9 @@ function boatPoint(x: number, z: number): Point {
   return { x: x + WIDTH / 2, y: z * PROJECT_Z + HEIGHT / 2 };
 }
 
-function boatPose(point: Point) {
-  return { x: point.x - WIDTH / 2, z: (point.y - HEIGHT / 2) / PROJECT_Z, angle: 0 };
+function boatPose(point: Point, heading = 0) {
+  const angle = Math.atan2(Math.sin(heading) / PROJECT_Z, Math.cos(heading));
+  return { x: point.x - WIDTH / 2, z: (point.y - HEIGHT / 2) / PROJECT_Z, angle };
 }
 
 async function start(initialTime: number) {
@@ -373,6 +378,13 @@ async function start(initialTime: number) {
   registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
   const waterView = new Vector4();
   const cloudShadows = createCloudShadows();
+  // Link the expensive day programs during I/O. Waiting for the first draw
+  // otherwise stalls video decoding on a cold driver shader cache.
+  const programs: Promise<unknown>[] = [];
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    if (cloudPanel.value.fogEnabled) programs.push(clouds.prepareFog());
+    if (cloudShadows) programs.push(cloudShadows.prepare(renderer));
+  }
   const cloudEnabled = element<HTMLInputElement>('cloud-shadows-enabled');
   const cloudStrength = element<HTMLInputElement>('cloud-shadows-strength');
   const cloudSmall = element<HTMLInputElement>('cloud-shadows-small');
@@ -462,7 +474,7 @@ async function start(initialTime: number) {
     }
   }
 
-  const coastContext = canvas2d(WIDTH, HEIGHT);
+  const coastContext = canvas2d(WIDTH, HEIGHT, true);
   coastContext.drawImage(coastImage, 0, 0, WIDTH, HEIGHT);
   const coast = coastContext.getImageData(0, 0, WIDTH, HEIGHT);
   const maskTexture = new Texture(waterMask);
@@ -475,6 +487,7 @@ async function start(initialTime: number) {
   maskTexture.generateMipmaps = false;
   maskTexture.needsUpdate = true;
   const water = createWater(atlas, maskTexture);
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) programs.push(water.prepare(renderer));
   const harborStreamReady = readImage('sprites/harbor-stream.webp')
     .then(image => water.setHarborStream(harborStreamTexture(image, renderer.capabilities)))
     .catch(error => console.warn('Каскад гавани', error));
@@ -853,11 +866,12 @@ async function start(initialTime: number) {
     syncControls();
   };
   syncMixer();
-  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput, menuBridge);
+  shopHost = mountIthacaShop(shopTrigger, ASSET_ROOT, transition, () => gameTime, clearSceneInput, menuBridge, preload);
   let firstCasts: number | undefined;
   let nightSeen = false;
   let firstOuting = false;
   const harborFishing = mountHarborFishing({
+    preload,
     host: element('harbor-fishing'),
     bridge: menuBridge,
     assetRoot: ASSET_ROOT,
@@ -911,10 +925,11 @@ async function start(initialTime: number) {
     sizeStatus.textContent = 'Для увеличения лодки отплывите на открытую воду.';
     sizeStatus.hidden = false;
   });
-  function placeBoat(position: Point) {
+  function placeBoat(position: Point, facing?: Point) {
     clearSceneInput();
-    navigation.reset(position);
-    boat.reset(boatPose(navigation.position));
+    const heading = facing ? Math.atan2(facing.y - position.y, facing.x - position.x) : 0;
+    navigation.reset(position, heading);
+    boat.reset(boatPose(navigation.position, heading));
     sizeStatus.hidden = true;
     mapView.centerOn(navigation.position);
   }
@@ -936,7 +951,8 @@ async function start(initialTime: number) {
     zoomGoal = initialZoom;
     inputDirection = 0;
     pendingReverse = 0;
-    placeBoat(SPAWN);
+    if (afterDeath) placeBoat(SPAWN);
+    else placeBoat(NEW_GAME, PIER);
     applyGoalImmediately();
     firstCasts = afterDeath ? undefined : 0;
     if (!afterDeath) nightSeen = false;
@@ -969,6 +985,7 @@ async function start(initialTime: number) {
       persistProgress();
       gameMusic.stop();
       menuVisible = true;
+      preload.approach();
       syncMapInput();
       menu.show();
     } finally { exitingToMenu = false; }
@@ -1009,6 +1026,10 @@ async function start(initialTime: number) {
     dayCycle.setStatus('ready');
   }
   const phaseArtReady = startClock();
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    programs.push(renderer.compileAsync(boatScene, camera), renderer.compileAsync(wakeScene, camera),
+      renderer.compileAsync(spriteScene, spriteCamera));
+  }
   function frame(now: number) {
     // Some hosts defer the change event even though MediaQueryList.matches is already current.
     syncMotionPreference();
@@ -1163,12 +1184,14 @@ async function start(initialTime: number) {
     if (firstFramePending && !document.hidden && !renderer.getContext().isContextLost()) {
       firstFramePending = false;
       intro.loaded();
+      idle(() => shopHost?.prepare());
     }
     requestAnimationFrame(frame);
   }
   frame(performance.now());
-  await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]);
-  return { resetRun, restoreRun, syncMapInput, prepareClock };
+  await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady,
+    Promise.allSettled(programs)]);
+  return { resetRun, restoreRun, syncMapInput, prepareClock, warmShop: shopHost.prepare };
 }
 
 const stormPanel = mountStormPanel(settings);
@@ -1198,9 +1221,26 @@ function reportStartupError(error: unknown) {
   if (hadIntro) status.focus({ preventScroll: true });
   console.error(error);
 }
-// The menu has its own video. Start the harbor under the transition or the prologue,
-// and keep it available for subsequent trips from this menu.
-let gameReady: Promise<Awaited<ReturnType<typeof start>> | void> | undefined;
+// A single promise is shared by the looping menu, prologue and Continue.
+let gameReady: Promise<Awaited<ReturnType<typeof start>>> | undefined;
+function prepareHarbor(time: number) {
+  return gameReady ??= start(time).then(game => {
+    settingsFile.ready();
+    performance.mark('ithaca:map-prepared');
+    return game;
+  });
+}
+function menuReady() {
+  const time = readHarborCheckpoint()?.time ?? 0;
+  transition.prepare(dayCycle.phaseAt(time).from);
+  if (!preload.enabled || reducedMotion.matches) return;
+  setTimeout(() => idle(() => {
+    if (!menuVisible || launching || gameReady || document.hidden) return;
+    void prepareHarbor(time).then(game => {
+      if (menuVisible && !launching) idle(game.warmShop);
+    }).catch(() => { /* Launch handles a failed map, without dismissing the menu. */ });
+  }), 700);
+}
 async function launch(newGame: boolean) {
   if (launching || !menuVisible) return;
   if (!newGame && !readIthacaSave()) {
@@ -1210,10 +1250,8 @@ async function launch(newGame: boolean) {
   launching = true;
   const startTime = newGame ? 0 : readHarborCheckpoint()?.time ?? 0;
   transition.prepare(dayCycle.phaseAt(startTime).from);
-  gameReady ??= start(startTime).then(game => {
-    settingsFile.ready();
-    return game;
-  }).catch(reportStartupError);
+  preload.suspend(true);
+  const loading = prepareHarbor(startTime).catch(reportStartupError);
   try {
     if (newGame) {
       await transition.run(() => {
@@ -1222,14 +1260,14 @@ async function launch(newGame: boolean) {
         menuVisible = false;
         menu.hide();
       }, { initialCover: .32, reveal: false });
-      const game = await gameReady;
+      const game = await loading;
       if (!game) return;
       await game.prepareClock(0);
       game.resetRun(false);
     } else {
       let restored = false;
       await transition.run(async () => {
-        const game = await gameReady;
+        const game = await loading;
         if (!game) return;
         await game.prepareClock(startTime);
         game.restoreRun();
@@ -1238,16 +1276,21 @@ async function launch(newGame: boolean) {
         game.syncMapInput();
         restored = true;
       }, { initialCover: .32 });
-      if (restored) viewport.focus({ preventScroll: true });
+      if (restored) {
+        viewport.focus({ preventScroll: true });
+        const game = await loading;
+        if (game) idle(game.warmShop);
+      }
     }
   } finally {
     launching = false;
+    preload.suspend(false);
   }
 }
 const menu = mountGameMenu({
   newGame: () => { void launch(true); },
   continueGame: () => { void launch(false); },
-  onReady: () => transition.prepare(dayCycle.phaseAt(readHarborCheckpoint()?.time ?? 0).from),
+  onReady: menuReady,
   onAudio(channel: AudioChannel, level) {
     if (mixer[channel] === level) return;
     mixer[channel] = level;
