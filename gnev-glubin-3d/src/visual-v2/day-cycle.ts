@@ -77,7 +77,7 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
     const to = phases[(phases.indexOf(from) + 1) % phases.length];
     const remaining = offset(from) + durations[from] - at;
     const transition = Math.min(maxTransition, durations[from] * .33);
-    return { from, to, remaining, transition };
+    return { from, to, remaining, transition, secondsIntoPhase: at - offset(from) };
   }
   function updatePlayback() {
     playback.textContent = playing ? 'Пауза' : 'Продолжить';
@@ -156,9 +156,10 @@ export function mountDayCycle(host: HTMLFieldSetElement) {
     get ticking() { return ticking(); },
     finishShortDusk() {
       const remaining = offset('night') - elapsed;
-      if (!ticking() || remaining <= 0 || remaining > 10) return;
+      if (!ticking() || remaining <= 0 || remaining > 10) return false;
       elapsed = offset('night');
       updateTimeline();
+      return true;
     },
     restoreTime(seconds: number, resume = false) {
       elapsed = seconds % total();

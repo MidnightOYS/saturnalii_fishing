@@ -69,12 +69,28 @@ class BoatRhythmFight {`);
     ['run.isNight = () => bow.phase === "night";', 'run.isNight = () => bow.phase === "night" || window.GDFishingScene?.settings?.moonAtNight === false;'],
     ['const snap=.055;', `const snap=${num('audioSnapSeconds', '.055')};`],
     ['this.audioClock && ahead>0\n', 'this.audioClock && ahead>0 && fight.earlyWindow>snap\n'],
-    ['gain.gain.value=.71;', `gain.gain.value=gdFishingVolume("music")*${num('hitGain', '.71')};`],
+    ['gain.gain.value=.71;', `gain.gain.value=gdFishingVolume("music")*${num('hitGain', '1.42')};`],
+    // All note presses share a bus, including the filtered miss. Leave ambient
+    // sounds alone. The transfer is linear below .88 and softens only hot peaks.
+    ['gain.connect(ctx.destination);this.sounds.add(src);', `
+      if (!this.noteBus) {
+        const input = ctx.createGain(), ceiling = ctx.createWaveShaper();
+        input.gain.value = .25;
+        ceiling.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+          const x = (i - 2048) / 512;
+          const over = Math.abs(x) - .88;
+          return over <= 0 ? x : Math.sign(x) * (.88 + .10 * Math.tanh(over / .10));
+        });
+        input.connect(ceiling).connect(ctx.destination);
+        this.noteBus = input;
+      }
+      gain.connect(this.noteBus);
+      this.sounds.add(src);`],
     ['filter.frequency.value=1100;filter.Q.value=.65;', `filter.frequency.value=${num('mutedCutoffHz', '1100')};filter.Q.value=${num('mutedQ', '.65')};`],
     ['gain.gain.setValueAtTime(.48,when);gain.gain.exponentialRampToValueAtTime(.001,when+.16);',
-      `const level = gdFishingVolume("music")*${num('mutedGain', '.48')};
+      `const level = gdFishingVolume("music")*${num('mutedGain', '.96')};
         gain.gain.setValueAtTime(level,when);
-        if (level > 0) gain.gain.exponentialRampToValueAtTime(.001,when+${num('mutedReleaseSeconds', '.16')});`],
+        if (level > 0) gain.gain.exponentialRampToValueAtTime(.002,when+${num('mutedReleaseSeconds', '.16')});`],
     ['if(muted)src.stop(when+.17);', `if(muted)src.stop(when+${num('mutedReleaseSeconds', '.16')}+.01);`],
     ['if (this.ctx?.state !== "running" || !Number.isFinite(at)) return;', 'if (!gdFishingVolume("music") || this.ctx?.state !== "running" || !Number.isFinite(at)) return;'],
     ['if (!ctx || ctx.state === "closed" || !WaveRecordings[name]) return;', 'if (!gdFishingVolume() || !ctx || ctx.state === "closed" || !WaveRecordings[name]) return;'],

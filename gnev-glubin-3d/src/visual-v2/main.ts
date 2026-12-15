@@ -47,7 +47,7 @@ import { mountSettingsFile } from './settings-file';
 import { idle, scenePreload } from './scene-preload';
 import { mountIthacaShop } from './ithaca-shop/host';
 import { mountIntro } from './intro';
-import { mountGameMusic } from './game-music';
+import { mountGameMusic, scoreTime } from './game-music';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -223,7 +223,11 @@ const viewport = element<HTMLDivElement>('map');
 const mapUi = viewport.closest('main')!;
 const menuButton = element<HTMLButtonElement>('harbor-menu');
 const mixer = { sound: 70, music: 50 };
-const gameMusic = mountGameMusic(element<HTMLAudioElement>('game-music'));
+const gameMusic = mountGameMusic();
+function musicAt(seconds: number) {
+  const phase = dayCycle.phaseAt(seconds);
+  return scoreTime(phase.from, phase.secondsIntoPhase);
+}
 let syncMixer = () => {};
 let menuVisible = true;
 let launching = false;
@@ -845,7 +849,7 @@ async function start(initialTime: number) {
     onPause(paused) {
       keys.clear();
       if (paused) {
-        gameMusic.stop();
+        gameMusic.pause();
         persistProgress();
       }
       syncControls();
@@ -887,14 +891,18 @@ async function start(initialTime: number) {
     getTime: () => gameTime,
     onReeling: gameMusic.setReeling,
     onState(state, progress) {
+      const firstCast = firstCasts === 0 && !!progress.firstCasts;
       const casts = progress.firstCasts;
       if (firstCasts !== undefined && casts !== undefined) firstCasts = Math.max(firstCasts, casts);
+      if (firstCast && !pause.paused && dayCycle.ticking) gameMusic.playAt(musicAt(dayCycle.elapsed));
       // Only a night spent at a fishing spot counts for the shared Shift tutorial.
       nightSeen ||= progress.nightSeen;
       // Debit happens on cast. Wait for the result, including basket placement, then check only once.
       if (firstOuting && firstCasts && progress.idle && !state.items.some(item => item.kind.startsWith('bait-'))) {
         firstOuting = false;
-        if (!nightSeen && !pause.paused && !harborFishing.nightPending) dayCycle.finishShortDusk();
+        if (!nightSeen && !pause.paused && !harborFishing.nightPending && dayCycle.finishShortDusk()) {
+          gameMusic.playAt(musicAt(dayCycle.elapsed), true);
+        }
       }
       writeIthacaSave(state, checkpoint());
     },
@@ -962,6 +970,10 @@ async function start(initialTime: number) {
     if (afterDeath) placeBoat(SPAWN);
     else placeBoat(NEW_GAME, PIER);
     applyGoalImmediately();
+    if (afterDeath) {
+      gameMusic.stop();
+      gameMusic.prepare(0);
+    }
     firstCasts = afterDeath ? undefined : 0;
     if (!afterDeath) nightSeen = false;
     dayCycle.restoreTime(0, true);
@@ -1021,7 +1033,7 @@ async function start(initialTime: number) {
   document.addEventListener('visibilitychange', () => {
     lastTime = performance.now();
     if (document.hidden) {
-      gameMusic.stop();
+      gameMusic.pause();
       clearSceneInput();
       persistProgress();
     }
@@ -1063,8 +1075,10 @@ async function start(initialTime: number) {
       || !installed.has(plan.from)
       || (plan.remaining <= plan.transition + 1.5 && !installed.has(plan.to));
     const blend = waiting ? gameTime : dayCycle.advance(running ? elapsed : 0, reducedMotion.matches);
-    if (running && !waiting && dayCycle.ticking) gameMusic.playAt(dayCycle.elapsed);
-    else gameMusic.stop();
+    const audible = gameStarted && !menuVisible && (!intro.active || intro.revealing);
+    if (audible && !waiting && dayCycle.ticking) {
+      gameMusic.playAt(firstCasts === 0 ? 'harbour' : musicAt(dayCycle.elapsed));
+    } else gameMusic.pause();
     if (blend.from !== gameTime.from) transition.prepare(blend.from);
     gameTime = blend;
     harborFishing.updateTime(blend);
@@ -1222,6 +1236,7 @@ function reportStartupError(error: unknown) {
   const hadIntro = intro.active;
   intro.failed();
   settingsFile.unavailable();
+  gameMusic.stop();
   status.textContent = 'Гавань не загрузилась. Обновите страницу и проверьте, доступен ли WebGL.';
   status.hidden = false;
   menuVisible = false;
@@ -1257,7 +1272,9 @@ async function launch(newGame: boolean) {
     return;
   }
   launching = true;
-  const startTime = newGame ? 0 : readHarborCheckpoint()?.time ?? 0;
+  const saved = newGame ? undefined : readHarborCheckpoint();
+  const startTime = saved?.time ?? 0;
+  gameMusic.prepare(newGame || saved?.firstCasts === 0 ? 'harbour' : musicAt(startTime));
   transition.prepare(dayCycle.phaseAt(startTime).from);
   preload.suspend(true);
   const loading = prepareHarbor(startTime).catch(reportStartupError);

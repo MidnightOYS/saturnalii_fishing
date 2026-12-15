@@ -1,5 +1,6 @@
 // Run against npm run preview after npm run build, with Playwright available.
 const assert = require('node:assert/strict');
+const { installMusicProbe } = require('./qa-music-probe.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:4173/';
 const saveKey = 'gd.visual-v2.ithaca-shop.v1';
@@ -46,12 +47,13 @@ async function resume(page, checkpoint, overrides = {}) {
   assert.equal(await page.locator('#game-intro').isVisible(), false);
 }
 
-async function musicTime(page) {
-  await page.waitForFunction(() => {
-    const track = document.querySelector('#game-music');
-    return !track.paused && !track.seeking && track.readyState >= 2 && track.currentTime > 0 && !track.error;
-  }, undefined, { timeout: 10000 });
-  return page.locator('#game-music').evaluate(track => track.currentTime);
+const score = page => page.evaluate(() => window.readMusic());
+async function musicTime(page, part) {
+  await page.waitForFunction(part => {
+    const track = window.readMusic();
+    return track.audible && (part ? track.part === part : track.part !== 'harbour');
+  }, part, { timeout });
+  return (await score(page)).position;
 }
 
 async function checkPlayerMap(page) {
@@ -71,8 +73,7 @@ async function freshGame(page) {
   const releaseHarbor = await holdHarborRequest(page);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const mainMenu = menu(page);
-  const music = page.locator('#game-music');
-  const silent = () => music.evaluate(track => track.paused && track.currentTime === 0);
+  const silent = async () => !(await score(page)).running;
   await mainMenu.locator('#new-game').waitFor({ timeout });
   assert(await silent());
   assert.equal(await mainMenu.locator('#continue').isVisible(), false);
@@ -97,7 +98,8 @@ async function freshGame(page) {
   await page.locator('#intro-hold').waitFor({state:'hidden'});
   await mapReady(page);
   await checkPlayerMap(page);
-  assert(await silent(), 'The first day is still frozen after the intro');
+  await musicTime(page,'harbour');
+  assert.equal((await readSave(page)).checkpoint.time,0);
   const startingSave = await readSave(page);
   assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }]);
   assert.equal(startingSave.coins, 0);
@@ -117,14 +119,14 @@ async function freshGame(page) {
   const effects = page.locator('#pause-sound button');
   await note.hover();
   await page.locator('#pause-music-volume').press('ArrowLeft');
-  assert.equal(await music.evaluate(track => track.volume), .49);
+  assert(Math.abs((await score(page)).level-.49)<1e-5);
   await effects.click();
-  assert(await music.evaluate(track => !track.muted && track.volume === .49));
+  assert(Math.abs((await score(page)).level-.49)<1e-5);
   await effects.click();
   await note.click();
-  assert(await music.evaluate(track => track.muted && track.volume === 0));
+  assert.equal((await score(page)).level,0);
   await note.click();
-  assert(await music.evaluate(track => !track.muted && track.volume === .49));
+  assert(Math.abs((await score(page)).level-.49)<1e-5);
   await page.locator('#pause-menu').getByRole('button', { name: 'Продолжить' }).click();
   await page.locator('#pause-menu').waitFor({ state: 'hidden' });
   assert.deepEqual((await readSave(page)).items, startingSave.items);
@@ -161,7 +163,7 @@ async function freshGame(page) {
   }
   assert.equal((await readSave(page)).activeBait, 'bait-fly');
   assert((await musicTime(page)) >= 146, 'Restoring the evening should restore the soundtrack position');
-  assert.equal(await music.evaluate(track => track.volume), .49);
+  assert(Math.abs((await score(page)).level-.49)<1e-5);
   const beforeShop = await musicTime(page);
   await prompt.waitFor({ timeout });
   assert.equal(await prompt.locator('span').innerText(), 'ЛАВКА');
@@ -173,7 +175,7 @@ async function freshGame(page) {
   await clouds(page).waitFor({ state: 'hidden' });
   await shop.locator('#shop[style*="--shop-light: url"]').waitFor({ timeout });
   assert((await musicTime(page)) > beforeShop);
-  console.log('PASS silent game track before the first cast, independent levels, mute, restored clock and shop');
+  console.log('PASS harbour after intro, independent levels, mute, restored clock and shop');
   assert.equal(await shop.getByRole('button', { name: /Мушка ×5, ряд/ }).getAttribute('aria-pressed'), 'true');
   const before = await readSave(page);
   await shop.getByRole('button', { name: 'Барабуля, ряд 1, столбец 1' }).press('Delete');
@@ -213,33 +215,39 @@ async function freshGame(page) {
 
 async function musicCycle(page) {
   await resume(page, { x: 1341, y: 758, time: 0, firstCasts: 0 });
-  const music = page.locator('#game-music');
-  const silent = () => music.evaluate(track => track.paused && track.currentTime === 0);
-  assert(await silent(), 'Continue before the first cast must keep the track stopped');
+  const harbourTime = await musicTime(page,'harbour');
+  assert.equal((await readSave(page)).checkpoint.time,0);
   await page.locator('#fishing-cast').press('Enter');
   const stage = page.frameLocator('#acoustic-prototype-dialog iframe').locator('#inlet');
   await stage.waitFor({ timeout });
   await clouds(page).waitFor({ state: 'hidden', timeout });
-  assert(await silent(), 'Boarding the fishing boat must not start the track');
+  assert((await musicTime(page,'harbour')) > harbourTime);
+  assert.equal((await readSave(page)).checkpoint.time,0);
   await stage.press('Space');
-  assert((await musicTime(page)) < 3);
-  assert(await music.evaluate(track => track.loop && Math.abs(track.duration - 300) < .1 && track.volume === .5));
+  assert((await musicTime(page,'day')) < 3);
+  const started = await score(page);
+  const firstDay = started.schedule.find(v=>v.part==='day');
+  const endHarbour = Math.max(...started.schedule.filter(v=>v.part==='harbour' && v.until>v.at).map(v=>v.until));
+  assert(Math.abs(firstDay.offset-.2)<.01, 'Day starts at sample zero');
+  assert(Math.abs(endHarbour-firstDay.at-2.1)<.01, 'Harbour fades out in 2.1 s');
+  assert.equal(started.level,.5);
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).checkpoint.time > 0, saveKey);
   await stage.press('KeyP');
   await page.locator('#pause-menu').waitFor();
-  assert(await music.evaluate(track => track.paused));
-  const pausedAt = await music.evaluate(track => track.currentTime);
+  await page.waitForFunction(()=>!window.readMusic().running);
+  const pausedAt = (await score(page)).position;
   assert(Math.abs(pausedAt - (await readSave(page)).checkpoint.time) < .5);
   await page.locator('#pause-music button').click();
-  assert(await music.evaluate(track => track.muted && track.volume === 0));
+  assert.equal((await score(page)).level,0);
   await page.locator('#pause-resume').press('Enter');
-  await page.waitForFunction(time => document.querySelector('#game-music').currentTime > time + .3, pausedAt);
+  await page.waitForFunction(time => window.readMusic().position > time + .3, pausedAt);
+  assert(!(await score(page)).audible);
   await stage.press('KeyP');
   await page.locator('#pause-music button').click();
-  assert(await music.evaluate(track => !track.muted && track.volume === .5));
+  assert.equal((await score(page)).level,.5);
   await page.locator('#pause-main').press('Enter');
   await menu(page).locator('#continue').waitFor({ timeout });
-  assert(await music.evaluate(track => track.paused));
+  assert(!(await score(page)).running);
 
   // Restore just before dawn to exercise the real five-minute wrap on both clocks.
   await page.evaluate(key => {
@@ -249,15 +257,20 @@ async function musicCycle(page) {
   }, saveKey);
   await menu(page).locator('#continue').press('Enter');
   await mapReady(page);
-  assert((await musicTime(page)) >= 296);
+  assert((await musicTime(page,'night')) >= 296);
   // Four simulated seconds can take longer on software rendering.
   // Keep the five-second audio window and the matching daylight assertion.
   await page.waitForFunction(() => {
-    const track = document.querySelector('#game-music');
-    return track.currentTime > 0 && track.currentTime < 5 && !track.seeking && !track.paused
+    const track = window.readMusic();
+    return track.part === 'day' && track.position < 5 && track.audible
       && document.querySelector('#day-cycle-phase').textContent === 'День';
   }, undefined, { timeout });
-  console.log('PASS first cast starts music with the clock, pause, muted progress, menu, restore and dawn loop');
+  const played = (await score(page)).schedule;
+  // A slow frame on restore can require a clock correction before the seam.
+  const night = played.findLast(v=>v.part==='night' && v.index===7 && v.until>v.at);
+  const dawn = played.find(v=>v.part==='day' && v.index===0 && v.at>=night.at && v.until>v.at);
+  assert(Math.abs(night.until-dawn.at)<1/48000, 'Gapless dawn');
+  console.log('PASS harbour, cast at zero, crossfade, pause, mute, menu, restored night and dawn loop');
 }
 
 async function checkFishingHud(dialog) {
@@ -444,6 +457,13 @@ async function nightTransition(page, nearDusk) {
     return;
   }
   await shift.waitFor({ timeout:2500 });
+  const early = await score(page);
+  const midnight = early.schedule.filter(v=>v.part==='night' && v.index===0 && v.until>v.at);
+  assert.equal(midnight.length,1, 'Only the actual night cue survives the jump');
+  assert(Math.abs(midnight[0].offset-.2)<1/48000);
+  const dusk = early.schedule.filter(v=>v.part==='evening' && v.until>v.at).at(-1);
+  assert(Math.abs(dusk.until-midnight[0].at-.06)<1/48000);
+  console.log('PASS short dusk cancels the later cue, one night start at sample zero, 60 ms tail');
   const started = await status();
   assert(started.nightSeen && started.waveActive && started.swimmers > 0 && started.pendingArrivals > 0);
   assert.equal(await stage.getAttribute('data-sky'),'night');
@@ -687,6 +707,7 @@ async function run() {
     ];
     for (const [options, test] of cases) {
       const page = await browser.newPage(options);
+      await page.addInitScript(installMusicProbe);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });

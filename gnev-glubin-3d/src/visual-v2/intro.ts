@@ -260,6 +260,7 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   return {
     begin,
     get active() { return dialog.open; },
+    get revealing() { return dialog.open && phase === 'reveal'; },
     // A cold shader compilation must not interrupt a logo already playing.
     deferRendering(first: boolean) {
       return dialog.open && phase !== 'reveal' && (!first || phase === 'logo');
