@@ -8,6 +8,13 @@ import './clouds/night/light.css';
 export interface SceneTransition {
   readonly active: boolean;
   prepare(phase: Phase): void;
+  overLogo(dialog: HTMLDialogElement): {
+    seek(ms: number): void;
+    hold(): void;
+    setPaused(value: boolean): void;
+    reveal(): Promise<void>;
+    release(): void;
+  };
   run(swap: () => void | Promise<void>, options?: { initialCover?: number; reveal?: boolean }): Promise<void>;
 }
 

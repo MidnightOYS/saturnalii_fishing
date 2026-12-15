@@ -16,6 +16,7 @@ const prefix = 'visual-v2/acoustic-fishing/art/';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = file => fs.readFileSync(path.join(input, file));
 const files = fs.readdirSync(input, { recursive: true })
+  .filter(file => file.replaceAll('\\', '/') !== 'visual-v2/intro/logo.mp4')
   .filter(file => !file.startsWith('.previous-release') && fs.statSync(path.join(input, file)).isFile())
   .map(file => file.replaceAll('\\', '/'));
 const encoded = new Map(), changed = [], emitted = new Set();

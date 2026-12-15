@@ -14,26 +14,34 @@
 }
 
 #game-intro::backdrop { background: transparent; }
-#game-intro[data-phase="film"] { background: var(--gd-bg-canvas); }
+#game-intro:is([data-phase="film"], [data-phase="logo"]) { background: #06363e; }
+#game-intro .cloud-banks { z-index: 2; pointer-events: none; }
+#game-intro .logo-glow {
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse 42% 72% at 50% 49.15%,
+    #fffff2eb, #fffadfa6 30%, #fff8df75 50%, #fff3cb00 97%);
+}
+#game-intro[data-phase="loading"] { background: #ffe3bb; }
+#game-intro :is(.intro__controls, #intro-status) { z-index: 3; }
 body:has(#game-intro[open]) :is(#studio-dock, #ithaca-shop-trigger, #vignette, #overlay) { visibility: hidden; }
 
-.intro__film {
+.intro__film, .intro__logo {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+
+.intro__film {
+  z-index: 1;
   object-fit: contain;
   background: var(--gd-bg-canvas);
 }
 
-.intro__logo,
-.intro__filters {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-  opacity: 0;
-}
+.intro__logo { object-fit: cover; }
+.intro__logo:not([data-ready]) { visibility: hidden; }
 
 .intro__controls {
   position: absolute;

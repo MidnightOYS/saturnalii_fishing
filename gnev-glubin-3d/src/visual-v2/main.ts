@@ -46,7 +46,6 @@ import { mountSettingsFile } from './settings-file';
 import { mountIthacaShop } from './ithaca-shop/host';
 import { mountIntro } from './intro';
 import { mountGameMusic } from './game-music';
-import { createIntroLogo } from './intro-logo';
 
 const WIDTH = 2048;
 const HEIGHT = 1152;
@@ -221,7 +220,8 @@ let menuVisible = true;
 let launching = false;
 let sceneBlocked = () => true;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const intro = mountIntro(ASSET_ROOT, reducedMotion, () => {
+const transition = createSceneTransition(reducedMotion, ASSET_ROOT);
+const intro = mountIntro(ASSET_ROOT, reducedMotion, transition, () => mixer.sound / 100, () => {
   mapUi.inert = false;
   viewport.focus({ preventScroll: true });
 });
@@ -370,7 +370,6 @@ async function start(initialTime: number) {
   const initialZoom = studioEnabled ? DEFAULT_MAP_ZOOM : MAX_GAMEPLAY_ZOOM;
   mapView.setZoom(initialZoom);
   const clouds = createCloudPass(renderer, cloudPanel);
-  const renderIntroLogo = createIntroLogo(renderer);
   registerSettingsSection('clouds', () => cloudPanel.value, value => cloudPanel.apply(value));
   const waterView = new Vector4();
   const cloudShadows = createCloudShadows();
@@ -427,28 +426,7 @@ async function start(initialTime: number) {
   const observer = new ResizeObserver(fit);
   observer.observe(viewport);
 
-  let preSceneFrame = 0;
-  function animateIntroSky() {
-    const daylight = new Vector3(1, 1, 1);
-    mapView.centerOn(SPAWN);
-    let previous = performance.now();
-    function renderSky(now: number) {
-      const cover = intro.cloudCover(now);
-      if (cover) {
-        const { left, top, width, height } = mapView;
-        waterView.set(left / WIDTH, top / HEIGHT, width / WIDTH, height / HEIGHT);
-        renderer.clear();
-        clouds.render(now, Math.min(.05, (now - previous) / 1000), waterView, mapView.zoomLevel,
-          reducedMotion.matches, daylight, cover);
-        renderIntroLogo(intro.logoFrame);
-      }
-      previous = now;
-      preSceneFrame = requestAnimationFrame(renderSky);
-    }
-    preSceneFrame = requestAnimationFrame(renderSky);
-  }
-
-  animateIntroSky();
+  mapView.centerOn(SPAWN);
 
   const faunaHost = element<HTMLElement>('fauna-settings');
   const faunaLoading = createVisualFauna(ASSET_ROOT, faunaHost).catch(error => {
@@ -654,6 +632,7 @@ async function start(initialTime: number) {
   let shopHost: ReturnType<typeof mountIthacaShop> | undefined;
   let gameTime: PhaseBlend = { from: 'day', to: 'day', mix: 0 };
   let gameStarted = false;
+  let firstFramePending = false;
   let nextSave = 0;
   function syncMapInput() {
     const blocked = menuVisible || intro.active || pause.paused || !!shopHost?.open || !!fishing?.open;
@@ -965,6 +944,7 @@ async function start(initialTime: number) {
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
     inventory.startRun(checkpoint(), afterDeath);
+    firstFramePending = !afterDeath;
     acousticFishingSettings.syncEquipment();
   }
   function restoreRun() {
@@ -1064,7 +1044,9 @@ async function start(initialTime: number) {
       persistProgress();
       nextSave = now + 1500;
     }
-    if (menuVisible || shopHost?.open || harborFishing.visible) {
+    // Warm up one real frame after the reset, then let the video decoder
+    // have the GPU until the daytime cloud banks start to lift.
+    if (menuVisible || shopHost?.open || harborFishing.visible || intro.deferRendering(firstFramePending)) {
       cloudTint.copy(cloudTints[blend.from]).lerp(cloudTints[blend.to], blend.mix);
       requestAnimationFrame(frame);
       return;
@@ -1157,9 +1139,7 @@ async function start(initialTime: number) {
     vegetationSprites.setBoatY(y, false);
     renderer.render(spriteScene, spriteCamera);
     cloudShadows?.render(renderer, waterView, dt, reducedMotion.matches, effectiveShadows);
-    const introCover = intro.cloudCover(now);
-    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint, introCover);
-    renderIntroLogo(intro.logoFrame);
+    clouds.render(now, dt, waterView, mapView.zoomLevel, reducedMotion.matches, cloudTint);
     if (!intro.active) nightStorm.renderScreen(dt, reducedMotion.matches, waterView, mapArt.night.image);
 
     overlayContext!.resetTransform();
@@ -1180,9 +1160,12 @@ async function start(initialTime: number) {
       overlayContext!.closePath();
       overlayContext!.stroke();
     }
+    if (firstFramePending && !document.hidden && !renderer.getContext().isContextLost()) {
+      firstFramePending = false;
+      intro.loaded();
+    }
     requestAnimationFrame(frame);
   }
-  cancelAnimationFrame(preSceneFrame);
   frame(performance.now());
   await Promise.all([phaseArtReady, stormSpritesReady, vegetationReady, harborStreamReady]);
   return { resetRun, restoreRun, syncMapInput, prepareClock };
@@ -1203,7 +1186,6 @@ initStudioSettings(settings);
 const settingsFile = mountSettingsFile(settings);
 const cloudPanel = mountCloudSettings(element('cloud-settings'));
 const cloudTint = new Vector3(1, 1, 1);
-const transition = createSceneTransition(reducedMotion, ASSET_ROOT);
 function reportStartupError(error: unknown) {
   const hadIntro = intro.active;
   intro.failed();
@@ -1244,7 +1226,6 @@ async function launch(newGame: boolean) {
       if (!game) return;
       await game.prepareClock(0);
       game.resetRun(false);
-      intro.loaded();
     } else {
       let restored = false;
       await transition.run(async () => {

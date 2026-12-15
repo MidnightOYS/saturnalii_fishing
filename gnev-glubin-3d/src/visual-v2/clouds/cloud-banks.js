@@ -91,7 +91,7 @@ export function createCloudBanks(sourcesFor, reducedMotion) {
     animations.length = 0;
   }
   const instant = () => reducedMotion.matches || document.hidden || !cover.animate;
-  function approach(illustrated, initial) {
+  function approach(illustrated, initial, logo = false) {
     if (instant()) return;
     if (illustrated) {
       for (const [key, [start, peak, , delay, end]] of Object.entries(flight)) {
@@ -113,7 +113,12 @@ export function createCloudBanks(sourcesFor, reducedMotion) {
       ], rise);
       if (initial) sun.currentTime = initial * rise;
     }
-    const skyEffect = track(horizon, [
+    // The title already lights up the water. Retain its silhouettes until
+    // the golden flash crosses the central opening of the lettering.
+    const skyEffect = track(horizon, logo ? [
+      { opacity: 0 }, { opacity: .02, offset: .20 }, { opacity: .20, offset: .342 },
+      { opacity: .79, offset: .496 }, { opacity: 1, offset: .615 }, { opacity: 1 },
+    ] : [
       { opacity: 0, easing: 'ease-in' }, { opacity: .06, offset: .2, easing: fly }, { opacity: 1, offset: .55 }, { opacity: 1 },
     ], illustrated ? rise : 150);
     if (initial) skyEffect.currentTime = initial * skyEffect.effect.getTiming().duration;
@@ -155,30 +160,95 @@ export function createCloudBanks(sourcesFor, reducedMotion) {
     ], illustrated ? fall : 160, 0, 'both').finished;
   }
 
+  function begin() {
+    prepare();
+    active = true;
+    const illustrated = ready && !reducedMotion.matches;
+    sky.hidden = !illustrated;
+    for (const plane of Object.values(planes)) plane.hidden = !illustrated;
+    cover.classList.remove('warming');
+    cover.dataset.mode = illustrated ? 'art' : 'light';
+    cover.hidden = false;
+    return illustrated;
+  }
+
+  function close() {
+    stop();
+    cover.hidden = true;
+    if (cover.parentNode !== document.body) document.body.append(cover);
+    active = false;
+    if (requested !== cover.dataset.sky) prepare();
+  }
+
+  // The modal dialog is in the browser's top layer. Reuse the very same
+  // banks there so the film, the hold and the descent cannot overlap twice.
+  function overLogo(dialog) {
+    if (active) throw new Error('Already crossing scenes');
+    prepare('day');
+    dialog.append(cover);
+    const illustrated = begin();
+    const still = instant();
+    const glow = document.createElement('div');
+    glow.className = 'logo-glow';
+    if (!still) {
+      // The media clock drives all layers, including during buffering.
+      // No wall-clock countdown competes with the player's pause or seek.
+      approach(illustrated, 0, true).catch(() => {});
+      cover.append(glow);
+      track(glow, [
+        { opacity: 0 }, { opacity: 0, offset: .31 },
+        { opacity: .18, offset: .36 }, { opacity: 1, offset: .496 },
+        { opacity: .60, offset: .61 }, { opacity: 0, offset: .78 }, { opacity: 0 },
+      ], illustrated ? rise : 150);
+      for (const effect of animations) effect.pause();
+    }
+    const seek = ms => {
+      for (const effect of animations) effect.currentTime = illustrated ? ms : ms * 150 / rise;
+    };
+    let closed = false;
+    function release() {
+      if (closed) return;
+      closed = true;
+      glow.remove();
+      close();
+    }
+    return {
+      seek,
+      hold() {
+        seek(rise);
+        // Only the foreground planes coast to rest over the opaque horizon.
+        for (const effect of animations) {
+          if (effect.effect.getComputedTiming().endTime > rise) effect.play();
+        }
+      },
+      setPaused(value) {
+        for (const effect of animations) {
+          if (value && effect.playState === 'running') effect.pause();
+          else if (!value && effect.playState === 'paused') effect.play();
+        }
+      },
+      async reveal() {
+        try { if (!still) await depart(illustrated); }
+        catch (error) { if (!closed) throw error; }
+        finally { release(); }
+      },
+      release,
+    };
+  }
+
   return {
-    prepare,
+    prepare, overLogo,
     get active() { return active; },
     async run(swap, { initialCover = 0, reveal = true } = {}) {
       if (active) return;
-      prepare();
-      active = true;
-      // Never block a switch on a network request. A late texture set is
-      // eligible for the next run only, even when it finishes mid-transition.
-      const illustrated = ready && !reducedMotion.matches;
-      sky.hidden = !illustrated;
-      for (const plane of Object.values(planes)) plane.hidden = !illustrated;
-      cover.dataset.mode = illustrated ? 'art' : 'light';
-      cover.hidden = false;
+      const illustrated = begin();
       try {
         await approach(illustrated, initialCover);
         if (!instant()) await new Promise(resolve => requestAnimationFrame(resolve));
         try { await swap(); }
         finally { if (reveal) await depart(illustrated); }
       } finally {
-        stop();
-        cover.hidden = true;
-        active = false;
-        if (requested !== cover.dataset.sky) prepare();
+        close();
       }
     },
   };
