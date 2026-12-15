@@ -1,0 +1,144 @@
+/* Same contain rectangle as the prologue, including letterboxed screens. */
+#intro-hold {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100%, 177.77778vh);
+  height: min(100%, 56.25vw);
+  container-type: inline-size;
+  isolation: isolate;
+  z-index: 3;
+}
+#intro-hold[hidden] { display: none; }
+#intro-hold .ik-hit {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+  appearance: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overflow: hidden;
+}
+
+#intro-hold .ik-hint,#intro-hold .ik-stamp {
+  position: absolute;
+  right: 4.15%;
+  bottom: 7.1%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  white-space: nowrap;
+  opacity: 0;
+  font: 400 clamp(14px,2.38cqw,20px)/1 "Caesar Dressing Cyrillic", Georgia, serif;
+  letter-spacing: .037em;
+}
+
+#intro-hold .ik-hint {
+  isolation: isolate;
+  text-shadow: 0 2px 4px #041922,0 1px 2px #01171c;
+  color: #fff1cf;
+  transition: opacity .28s ease;
+}
+
+#intro-hold .ik-hint::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1.6em -3em;
+  background: radial-gradient(ellipse,#0417218f,transparent 71%);
+}
+
+#intro-hold[data-phase="idle"][data-hint="yes"] .ik-hint {
+  opacity: .94;
+}
+
+#intro-hold .ik-tap {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  #intro-hold .ik-tap { display: inline; }
+  #intro-hold .ik-keys { display: none; }
+}
+
+#intro-hold .ik-stamp {
+  width: clamp(115px,20cqw,164px);
+  aspect-ratio: 180/62;
+  bottom: 5.1%;
+  right: 3.55%;
+  transition: opacity .1s,transform .15s ease-out;
+  transform: scale(.94);
+  transform-origin: center;
+}
+
+#intro-hold .ik-inside {
+  position: absolute;
+  inset: 11.3% 3.89%;
+  border-radius: 100vmax;
+  background: linear-gradient(180deg,rgba(6,23,29,.92),rgba(7,38,44,.86));
+  box-shadow: 0 3px 14px #00000052,inset 0 0 9px #00000030;
+}
+
+#intro-hold .ik-word {
+  position: relative;
+  color: #fff0c8;
+  font-size: clamp(17px,2.97cqw,24px);
+  text-shadow: 0 1px 3px #000;
+  letter-spacing: .072em;
+  padding: .02em 0 0 .072em;
+}
+
+#intro-hold .ik-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+#intro-hold .ik-arc {
+  stroke: url(#ik-gold);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 1.7px #ffbd4970);
+}
+
+#intro-hold .ik-seal {
+  opacity: 0;
+}
+
+#intro-hold:is([data-phase="hold"],[data-phase="cancel"],[data-phase="done"]) .ik-stamp {
+  opacity: 1;
+  transform: scale(1);
+}
+
+#intro-hold[data-phase="hold"] .ik-hint {
+  transition: none;
+}
+
+#intro-hold[data-phase="done"] .ik-seal {
+  opacity: 1;
+}
+
+#intro-hold[data-phase="done"] .ik-word {
+  color: #fffce6;
+  text-shadow: 0 0 .46em #ffd17980;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #intro-hold :is(.ik-stamp, .ik-hint) { transition: none; transform: none; }
+}

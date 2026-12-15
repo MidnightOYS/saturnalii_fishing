@@ -87,13 +87,14 @@ async function freshGame(page) {
   await clouds(page).waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await page.locator('#game-intro').isVisible(), false);
   releaseHarbor();
-  const skip = page.locator('#intro-skip');
   await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > 0);
   assert(await silent());
-  await skip.press('Enter');
-  await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0);
+  await page.keyboard.down('Space');
+  try {
+    await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > 0, null, {timeout});
+  } finally { await page.keyboard.up('Space'); }
   assert(await silent());
-  await skip.press('Enter');
+  await page.locator('#intro-hold').waitFor({state:'hidden'});
   await mapReady(page);
   await checkPlayerMap(page);
   assert(await silent(), 'The first day is still frozen after the intro');

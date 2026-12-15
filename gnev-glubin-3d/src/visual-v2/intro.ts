@@ -1,5 +1,6 @@
 import { pageGraphics } from './graphics';
 import type { SceneTransition } from './scene-transition';
+import { mountIntroHold } from './intro-hold';
 import './intro.css';
 
 const COVER_START = 2.64;
@@ -25,17 +26,13 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   const dialog = document.querySelector<HTMLDialogElement>('#game-intro')!;
   const film = dialog.querySelector<HTMLVideoElement>('#intro-film')!;
   const logo = dialog.querySelector<HTMLVideoElement>('#intro-logo')!;
-  const audio = dialog.querySelector<HTMLButtonElement>('#intro-audio')!;
   const play = dialog.querySelector<HTMLButtonElement>('#intro-play')!;
-  const skip = dialog.querySelector<HTMLButtonElement>('#intro-skip')!;
   const reload = dialog.querySelector<HTMLButtonElement>('#intro-reload')!;
   const status = dialog.querySelector<HTMLElement>('#intro-status')!;
   const reveal = new Audio();
   let banks: ReturnType<SceneTransition['overLogo']> | undefined;
   let phase: Phase = 'film';
   let rendered = false;
-  let skipped = false;
-  let muted = false;
   let slowLoadTimer = 0;
   let sequence = 0;
   let preparing: Promise<void> | undefined;
@@ -44,12 +41,14 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   const still = () => reducedMotion.matches || pageGraphics().posterOnly;
   const source = (name: string) => new URL('intro/' + name, assetRoot).href;
 
+  const hold = mountIntroHold(dialog, assetRoot, reducedMotion, volume, () => { void enterLogo(); });
+
   function show(next: Phase) {
     phase = next;
     dialog.dataset.phase = next;
-    audio.hidden = skip.hidden = next !== 'film' && next !== 'logo';
+    if (next === 'film') hold.open();
+    else hold.close();
     play.hidden = reload.hidden = true;
-    skip.textContent = next === 'logo' ? 'Пропустить логотип' : 'Пропустить видео';
     status.textContent = '';
   }
 
@@ -64,10 +63,8 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     const gain = volume();
     for (const media of [film, logo, reveal]) {
       media.volume = gain;
-      media.muted = muted || !gain;
+      media.muted = !gain;
     }
-    audio.setAttribute('aria-pressed', String(!film.muted));
-    audio.disabled = !gain;
     if (!reveal.muted && !still() && !reveal.hasAttribute('src')) {
       reveal.preload = 'auto';
       reveal.src = source('sunlit-reveal.m4a');
@@ -104,7 +101,7 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     }
     // The movie contains only the logo mix. This sound follows the real
     // opening, even if the player spent several seconds behind the clouds.
-    if (!skipped && !reveal.muted && reveal.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+    if (!reveal.muted && reveal.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
       void reveal.play().catch(() => release(reveal));
     } else release(reveal);
     void crossing.reveal().finally(() => {
@@ -195,14 +192,10 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
       }).catch(error => {
         if (signal.aborted || document.hidden || error.name === 'AbortError') return;
         if (error.name !== 'NotAllowedError') return finished();
-        if (!video.muted) {
-          muted = true;
-          syncSound();
-          retryPlayback();
-          return;
-        }
+        // A browser that needs activation gets a real play action.
         needsGesture = true;
         play.hidden = false;
+        play.focus({ preventScroll: true });
       });
     };
     document.addEventListener('visibilitychange', () => {
@@ -223,27 +216,11 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     await prepareLogo();
     if (run !== sequence || !dialog.open || dialog.dataset.phase !== 'logo') return;
     if (still() || !logo.hasAttribute('src')) return finishLogo();
-    skip.focus({ preventScroll: true });
     watch(logo, finishLogo, 14000);
   }
 
-  function skipVideo() {
-    if (phase === 'film') void enterLogo();
-    else if (phase === 'logo') {
-      skipped = true;
-      finishLogo();
-    }
-  }
-
-  skip.addEventListener('click', skipVideo);
   reload.addEventListener('click', () => location.reload());
-  dialog.addEventListener('cancel', event => { event.preventDefault(); skipVideo(); });
   play.addEventListener('click', () => retryPlayback());
-  audio.addEventListener('click', () => {
-    muted = !muted;
-    syncSound();
-    retryPlayback();
-  });
   film.addEventListener('playing', () => { void prepareLogo(); });
   logo.addEventListener('loadeddata', () => { logo.dataset.ready = 'true'; });
   logo.addEventListener('playing', () => {
@@ -270,7 +247,7 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     if (dialog.open) return;
     sequence++;
     preparing = undefined;
-    rendered = skipped = muted = false;
+    rendered = false;
     film.hidden = false;
     film.style.opacity = '';
     release(reveal);
@@ -297,6 +274,7 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     failed() {
       if (!dialog.open) return;
       sequence++;
+      hold.close();
       window.clearTimeout(slowLoadTimer);
       stopWatching();
       banks?.release();

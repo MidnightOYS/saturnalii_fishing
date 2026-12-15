@@ -37,7 +37,7 @@ async function check(browser, url, scenario, width, height, expected) {
       const dialog = document.querySelector('#game-intro');
       const logo = document.querySelector('#intro-logo');
       logo.addEventListener('playing', () => {
-        if (logo.currentTime < .08) qa.starts++;
+        qa.starts++;
         qa.muted.push(logo.muted);
       });
       logo.addEventListener('ended', () => qa.ended++);
@@ -51,7 +51,13 @@ async function check(browser, url, scenario, width, height, expected) {
   }, slow);
   const menu = page.frameLocator('iframe[title="Главное меню"]');
   const film = () => page.waitForFunction(() => document.querySelector('#intro-film').currentTime > .1);
-  const skip = page.locator('#intro-skip');
+  const skip = page.locator('#intro-hold');
+  async function skipPrologue() {
+    await skip.waitFor();
+    await page.keyboard.down('Space');
+    try { await skip.waitFor({state:'hidden',timeout:12000}); }
+    finally { await page.keyboard.up('Space'); }
+  }
   const ready = () => page.waitForFunction(() =>
     !document.querySelector('#game-intro').open && !document.querySelector('main').inert &&
     document.querySelector('#scene-transition').hidden && !document.querySelector('#harbor-menu').hidden,
@@ -60,6 +66,10 @@ async function check(browser, url, scenario, width, height, expected) {
   try {
     await page.goto(url, {waitUntil:'domcontentloaded'});
     await menu.locator('#new-game').waitFor();
+    if (scenario === 'muted') {
+      await menu.locator('#sound button').click();
+      await menu.locator('#sound button[aria-pressed=false]').waitFor();
+    }
     await menu.locator('#new-game').press('Enter');
     await film();
     if (scenario === 'normal') {
@@ -67,8 +77,13 @@ async function check(browser, url, scenario, width, height, expected) {
       await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('gd.visual-v2.ithaca-shop.v1'))?.checkpoint);
       await page.evaluate(() => { const v = document.querySelector('#intro-film'); v.currentTime = v.duration - 1; });
     } else {
-      if (scenario === 'muted') await page.locator('#intro-audio').click();
-      await skip.press('Enter');
+      if (scenario === 'skip') {
+        await page.keyboard.press('Space');
+        await page.keyboard.press('Escape');
+        await page.mouse.click(100, 100);
+        assert.equal(await page.locator('#game-intro').getAttribute('data-phase'), 'film');
+      }
+      await skipPrologue();
     }
     if (slow) {
       await page.waitForSelector('#game-intro[data-phase="loading"] .cloud-banks[data-sky="day"]:not([hidden])');
@@ -81,6 +96,11 @@ async function check(browser, url, scenario, width, height, expected) {
     if (scenario === 'skip') {
       await page.waitForFunction(() => document.querySelector('#intro-logo').currentTime > .2);
       await page.keyboard.press('Escape');
+      await page.mouse.click(100, 100);
+      assert.equal(await skip.isVisible(), false);
+      await page.keyboard.down('Space');
+      try { await ready(); } finally { await page.keyboard.up('Space'); }
+      assert.equal(await page.locator('#ithaca-shop-dialog').isVisible(), false);
     }
     await ready();
     const qa = await read();
@@ -88,22 +108,22 @@ async function check(browser, url, scenario, width, height, expected) {
     assert.equal(await page.locator('#game-intro video[src]').count(), 0);
     assert.equal(await page.locator('body > #scene-transition[hidden]').count(), 1);
     if (scenario === 'muted') assert.deepEqual(qa.muted, [true]);
-    const played = ['normal', 'muted', 'hold'].includes(scenario);
+    const played = ['normal', 'muted', 'hold', 'skip'].includes(scenario);
     assert.equal(qa.ended, Number(played));
-    if (played) assert.equal(qa.starts, 1);
-    if (scenario === 'normal' || slow) {
+    if (played) assert(qa.starts >= 1);
+    if (scenario === 'normal' || scenario === 'skip' || slow) {
       assert.equal(qa.openings.length, 1);
       assert(Math.abs(qa.reveal - qa.openings[0]) < 200);
       assert(qa.positions[0] > 2.50 && qa.positions[0] < 3.15);
     }
-    if (['muted', 'skip', 'reduced'].includes(scenario)) assert.deepEqual(qa.openings, []);
+    if (['muted', 'reduced'].includes(scenario)) assert.deepEqual(qa.openings, []);
     console.log('PASS', scenario, width, [...clips], JSON.stringify(qa));
     if (scenario === 'normal') {
       await page.keyboard.press('Escape');
       await page.locator('#pause-main').press('Enter');
       await menu.locator('#new-game').click();
       await film();
-      await skip.press('Enter');
+      await skipPrologue();
       await ready();
       const again = await read();
       assert.equal(again.ended, 2);

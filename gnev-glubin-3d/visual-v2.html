@@ -211,11 +211,45 @@
   <dialog id="game-intro" aria-label="Вступление «Гнева глубин»">
     <video id="intro-film" class="intro__film" playsinline muted aria-label="Сюжетное вступление"></video>
     <video id="intro-logo" class="intro__logo" playsinline muted aria-hidden="true"></video>
+    <div id="intro-hold" data-phase="idle" hidden>
+      <button type="button" class="ik-hit" autofocus aria-keyshortcuts="Space" aria-label="Удерживайте пробел или сам кадр 1,2 секунды, чтобы пропустить пролог">
+        <span class="ik-hint" aria-hidden="true">
+          <span class="ik-keys">Удерживайте пробел для пропуска</span>
+          <span class="ik-tap">Удерживайте для пропуска</span>
+        </span>
+        <span class="ik-stamp" aria-hidden="true">
+          <span class="ik-inside"></span>
+          <span class="ik-word">Пропуск</span>
+          <svg class="ik-lines" viewBox="0 0 180 62" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="ik-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop stop-color="#fff5c3"/>
+                <stop offset="0.28" stop-color="#ffdc8a"/>
+                <stop offset="0.66" stop-color="#efac49"/>
+                <stop offset="1" stop-color="#ffe8aa"/>
+              </linearGradient>
+              <radialGradient id="ik-spark">
+                <stop stop-color="#fffef0"/>
+                <stop offset=".18" stop-color="#ffe9ad" stop-opacity=".85"/>
+                <stop offset=".49" stop-color="#efaf43" stop-opacity=".38"/>
+                <stop offset="1" stop-color="#ffb143" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect x="7" y="7" width="166" height="48" rx="24" stroke="#f9dda2" stroke-opacity=".46" stroke-width="1.25"/>
+            <path class="ik-arc" d="M90 7 H149 A24 24 0 0 1 149 55 H90" pathLength="1"/>
+            <path class="ik-arc" d="M90 7 H31 A24 24 0 0 0 31 55 H90" pathLength="1"/>
+            <g class="ik-star"><circle r="11" fill="url(#ik-spark)"/><circle r="2" fill="#ffffec"/></g>
+            <g class="ik-star"><circle r="11" fill="url(#ik-spark)"/><circle r="2" fill="#ffffec"/></g>
+            <path d="M85 7 90 2.8 95 7 90 11.2Z" fill="#ffe4a3"/>
+            <path d="M88 7 90 4.7 92 7 90 9.3Z" fill="#fffbeb"/>
+            <ellipse class="ik-seal" cx="90" cy="55" rx="42" ry="7" fill="url(#ik-spark)"/>
+          </svg>
+        </span>
+      </button>
+    </div>
     <p id="intro-status" role="status" tabindex="-1"></p>
     <div class="intro__controls">
-      <button id="intro-audio" type="button" aria-pressed="false" hidden>Звук</button>
       <button id="intro-play" type="button" hidden>Воспроизвести</button>
-      <button id="intro-skip" type="button" autofocus>Пропустить видео</button>
       <button id="intro-reload" type="button" hidden>Обновить страницу</button>
     </div>
   </dialog>
