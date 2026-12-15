@@ -186,10 +186,27 @@ button:focus-visible { outline: none; }
 #bow-target::before {
   clip-path: path("M0 220 C64 208 126 188 186 165 L189 149 L224 134 Q242 109 254 52 Q258 31 263 28 L306 11 H321 V39 L311 57 L309 107 L325 104.5 L324 187 L310 196 C305 297 264 405 195 517 H0 Z");
 }
-/* Same two shadows as the oar at the room's native 3840px width. Apply
-   them after the time-of-day grade so the warm edge remains legible. */
+/* A restrained breathing rim marks the actual return-to-map hit shape.
+   These sizes are in native 3840px scene coordinates, after the light grade. */
+#shop #bow:has(#bow-target:enabled) {
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--gd-focus-outer) 55%, transparent))
+          drop-shadow(0 0 9px color-mix(in srgb, var(--gd-currency) 32%, transparent));
+  animation: bow-return-glow 3.6s ease-in-out infinite alternate;
+}
+#shop:not([data-scene-active]) #bow { animation-play-state: paused; }
+@keyframes bow-return-glow {
+  from { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--gd-focus-outer) 38%, transparent))
+                 drop-shadow(0 0 7px color-mix(in srgb, var(--gd-currency) 18%, transparent)); }
+  to { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--gd-focus-outer) 76%, transparent))
+               drop-shadow(0 0 12px color-mix(in srgb, var(--gd-currency) 46%, transparent)); }
+}
+/* Keep the existing stronger feedback immediate for mouse and keyboard. */
 #shop #bow:has(#bow-target:enabled:is(:hover,:active,:focus-visible)) {
-  filter: drop-shadow(0 0 2px #fff4bf) drop-shadow(0 0 11.52px #ffd88c);
+  animation: none;
+  filter: drop-shadow(0 0 2px var(--gd-focus-outer)) drop-shadow(0 0 11.52px var(--gd-currency));
+}
+@media (prefers-reduced-motion: reduce) {
+  #shop #bow:has(#bow-target:enabled) { animation: none; transition: none; }
 }
 #prow { clip-path: polygon(0 0,322px 0,321px 39px,311px 57px,309px 105px,100% 105px,100% 100%,0 100%); }
 #mooring-eye, #bow-target::after { transform-origin: 0 0; transform: translate(565px,6px) scaleX(-1);

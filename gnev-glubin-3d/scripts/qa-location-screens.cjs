@@ -38,6 +38,15 @@ async function run() {
       await leave.waitFor({ timeout: 65_000 });
       assert.equal(await shop.locator('#leave').count(), 0);
       await page.locator('#scene-transition').waitFor({state:'hidden'});
+      // Reduced motion still leaves a visible return cue; ordinary motion breathes.
+      const rim = shop.locator('#bow');
+      await shop.locator('#bow-target:enabled').waitFor();
+      assert.notEqual(await rim.evaluate(el => getComputedStyle(el).filter), 'none');
+      assert.equal(await rim.evaluate(el => getComputedStyle(el).animationName), 'none');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      assert.equal(await rim.evaluate(el => getComputedStyle(el).animationName), 'bow-return-glow');
+      await page.emulateMedia({reducedMotion:'reduce'});
+
       if (viewport.width < viewport.height) {
         const scroll = shop.locator('#shop-scroll');
         const canPan = await scroll.evaluate(el => {

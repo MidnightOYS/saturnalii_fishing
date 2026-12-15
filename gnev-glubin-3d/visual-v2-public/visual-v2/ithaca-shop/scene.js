@@ -199,6 +199,7 @@ function frame(now) {
 }
 
 function setSceneActive(active) {
+  byId("shop").toggleAttribute("data-scene-active",active);
   if (active && !frameRequest) {
     size();
     frameRequest=requestAnimationFrame(frame);

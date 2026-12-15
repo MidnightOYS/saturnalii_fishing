@@ -71,6 +71,29 @@ for (const {phase,name,changes} of lighthouse) {
  else assert.equal(changes, 0, phase + ' water shader reached the lighthouse ' + name);
 }
 console.log(JSON.stringify({lighthouse}));
+// Sample the previously exposed painted fragments, not just the old cutout.
+// Compare full water strength (including glints/foam) with the undistorted art.
+const trident = await p.evaluate(() => {
+  const areas = {
+    head: [1821,648,2,2], shaft: [1852,728,2,2],
+    hangingChain: [1895.6,717,1.5,2], lowerChain: [1891.8,770,1.5,2],
+    wrappedChain: [1835,788,2,2], shaftFoot: [1799,824,2,2],
+    anchorStone: [1938,726,2,2], adjacentWater: [1913,744,8,7],
+  };
+  return ['day','evening','night'].flatMap(phase => [0,1].flatMap(variant =>
+    Object.entries(areas).map(([name,rect]) => {
+      const still = qaWater(...rect, phase, 2, variant, 7, 0, 1.3);
+      const moving = qaWater(...rect, phase, 2, variant, 7, 1, 1.3);
+      const changes = still.reduce((count,value,index) => count + (Math.abs(value-moving[index]) > 3), 0);
+      return {phase,variant,name,changes};
+    })));
+});
+for (const {phase,variant,name,changes} of trident) {
+  if (name === 'adjacentWater') assert(changes > 100, phase + ' water stopped beside the chain');
+  else assert.equal(changes, 0, `${phase}/${variant}: water reached ${name}`);
+}
+console.log(JSON.stringify({trident}));
+
 const foam = await p.evaluate(() => {
  const areas = {
   paintedBank: [1312,119,84,29],
