@@ -1,8 +1,8 @@
 import type { FishingLocation } from './fishing-spots/locations';
 import { currentNetwork } from './graphics';
 
-export function idle(callback: () => void) {
-  if ('requestIdleCallback' in window) window.requestIdleCallback(callback, { timeout: 500 });
+export function idle(callback: () => void, timeout = 500) {
+  if ('requestIdleCallback' in window) window.requestIdleCallback(callback, { timeout });
   else setTimeout(callback, 40);
 }
 
@@ -28,17 +28,20 @@ export function scenePreload() {
     scheduled = false;
     queue = queue.filter(job => !job.signal.aborted);
     if (!queue.length || shouldWait()) return;
-    if (running >= (shopActive ? 6 : currentNetwork().shopSlots)) return;
-    const job = queue.shift()!;
-    running++;
-    void job.run().finally(() => { running--; resume(); });
-    resume();
+    // Fill the available slots in one idle turn. On a busy GPU an idle
+    // callback for every individual image used to cost up to half a second.
+    const slots = shopActive ? 6 : currentNetwork().shopSlots;
+    while (queue.length && running < slots) {
+      const job = queue.shift()!;
+      running++;
+      void job.run().finally(() => { running--; resume(); });
+    }
   }
   function resume() {
     if (!queue.length || scheduled) return;
     scheduled = true;
     if (shopActive) queueMicrotask(pump);
-    else idle(pump);
+    else idle(pump, 125);
   }
   function sync() {
     onThrottle?.(shouldWait());
@@ -62,7 +65,12 @@ export function scenePreload() {
       queue.sort((a, b) => a.rank - b.rank);
       resume();
     },
-    shop(open: boolean) { shopActive = open; sync(); },
+    shop(open: boolean) {
+      shopActive = open;
+      sync();
+      // A pending idle callback must not delay an explicit visit.
+      if (open && queue.length) pump();
+    },
     suspend(value: boolean) { interrupted = value; sync(); },
     common() { if (!common) { common = true; sync(); } },
     approach(target?: FishingLocation) {

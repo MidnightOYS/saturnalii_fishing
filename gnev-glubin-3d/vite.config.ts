@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -21,7 +21,22 @@ const waterEntries: Record<string, string> = {
   'water-collection': 'water-collection',
 };
 
-export default defineConfig(({ mode }) => {
+// Version by content, including equal-size edits. Stream the public files once
+// in the build process. The player never hashes a large video on its main thread.
+async function openingFiles() {
+  const files = ['ithaca-menu/tide-1080.mp4', 'ithaca-menu/tide-4k.mp4',
+    'visual-v2/intro/prologue.mp4', 'visual-v2/intro/prologue-720.mp4'];
+  const manifest: Record<string, { bytes: number; version: string }> = {};
+  for (const file of files) {
+    const hash = createHash('sha256');
+    const stream = createReadStream(resolve('visual-v2-public', file));
+    for await (const chunk of stream) hash.update(chunk);
+    manifest[file] = { bytes: stream.bytesRead, version: hash.digest('hex').slice(0, 20) };
+  }
+  return JSON.stringify(manifest);
+}
+
+export default defineConfig(async ({ mode }) => {
   const demo = waterEntries[mode];
   const visual = mode === 'visual-v2';
   let preparingScene: Promise<string> | undefined;
@@ -35,12 +50,7 @@ export default defineConfig(({ mode }) => {
   }
   return {
     base: './',
-    define: visual ? {
-      __ITHACA_MOVIE_BYTES__: JSON.stringify(Object.fromEntries([
-        'ithaca-menu/tide-1080.mp4', 'ithaca-menu/tide-4k.mp4',
-        'visual-v2/intro/prologue.mp4', 'visual-v2/intro/prologue-720.mp4',
-      ].map(file => [file, statSync(resolve('visual-v2-public', file)).size]))),
-    } : {},
+    define: visual ? { __ITHACA_MOVIES__: await openingFiles() } : {},
     plugins: visual ? [{
       name: 'priliv',
       transformIndexHtml(html, context) {

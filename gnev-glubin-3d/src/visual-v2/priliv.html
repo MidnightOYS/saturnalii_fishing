@@ -38,12 +38,8 @@
 }
 #gem{animation:priliv-glow 10s ease-in-out infinite}
 @keyframes priliv-glow{0%,12%,22%,100%{opacity:0}15%{opacity:.95}17.5%{opacity:.48}}
-#priliv button{background:#002d33e8;color:#fff2c9;cursor:pointer;font:inherit;border:1px solid #f2bf6796;border-radius:99px;padding:.65em 1.3em}
-#priliv button:is(:hover,:focus-visible){background:#08535b;color:white;border-color:#fff2c9}
 #menu-retry{position:fixed;bottom:7%;left:50%;transform:translateX(-50%);text-align:center;z-index:3}
 #menu-retry{width:min(94vw,560px);text-wrap:balance}
-#menu-retry p{margin:0 0 .75em}
-#menu-retry button{margin:4px}
 @media(prefers-reduced-motion:reduce){
   #priliv-water,#priliv,#priliv.full #priliv-water{transition:none}
   #priliv-water .swell,#light,#priliv .facet,#priliv .jewel,#gem{animation:none}
@@ -338,5 +334,5 @@
     </g>
     <g transform="translate(2115 307) rotate(-20)"><g class="facet point"><use href="#glint"/></g></g>
   </svg>
-  <section id="menu-retry" role="alert" hidden><p></p><button type="button">Повторить</button></section>
+  <p id="menu-retry" role="status" hidden></p>
 </div>

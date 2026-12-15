@@ -230,6 +230,27 @@ const gestures=artImages.filter(img=>img.id.startsWith("keeper-"));
 const marketImages=artImages.filter(img=>!workshopImages.includes(img) && !gestures.includes(img) && img.id!=="work-dust-art");
 let batch=0;
 
+// Chromium can defer the decode promise of an occluded frame. Prefer the
+// decoded pixels, but a completed load with real dimensions is also drawable.
+// A timeout alone must never turn a missing or broken image into a success.
+async function decodeArt(image) {
+  let timer;
+  const events=new AbortController();
+  const loaded=new Promise((resolve,reject)=>{
+    const done=()=>{
+      timer=setTimeout(()=>{
+        if (image.complete && image.naturalWidth && image.naturalHeight) resolve();
+        else reject(new Error("Не удалось открыть "+image.dataset.art));
+      },1200);
+    };
+    if (image.complete && image.naturalWidth) done();
+    else image.addEventListener("load",done,{once:true,signal:events.signal});
+    image.addEventListener("error",reject,{once:true,signal:events.signal});
+  });
+  try { await Promise.race([image.decode(),loaded]); }
+  finally { events.abort(); clearTimeout(timer); }
+}
+
 async function loadArt(port,images,rank=0) {
   const pending=images.filter(image=>!image.naturalWidth);
   if (!pending.length) return;
@@ -264,7 +285,7 @@ async function loadArt(port,images,rank=0) {
         try {
           if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
           image.src=URL.createObjectURL(data.blob);
-          await image.decode();
+          await decodeArt(image);
           waiting.delete(data.name);
           if (!waiting.size) resolve();
         } catch (error) {

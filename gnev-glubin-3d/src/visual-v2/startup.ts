@@ -1,9 +1,7 @@
 import { pageGraphics } from './graphics';
 import { createMenuFrame } from './menu';
+import { openingFile, savedMovie, storeMovie, forgetMovie } from './opening-cache';
 
-// These are generated from the same public files Vite ships. No HEAD requests
-// or guesses when Content-Length is missing on a cache hit.
-declare const __ITHACA_MOVIE_BYTES__: Record<string, number>;
 const cover = document.getElementById('priliv')!;
 const water = document.getElementById('priliv-water')!;
 const notice = document.getElementById('menu-retry')!;
@@ -15,13 +13,14 @@ addEventListener('pagehide', event => {
   if (!event.persisted) for (const url of urls) URL.revokeObjectURL(url);
 });
 
-type Movie = {
-  path: string; total: number; loaded: number;
-  url?: string; ready?: boolean; retry?: boolean;
+type Movie = ReturnType<typeof openingFile> & {
+  total: number; loaded: number;
+  blob?: Blob; fromCache?: boolean; ready?: boolean; retry?: boolean;
 };
 
 function movie(path: string): Movie {
-  return { path, loaded: 0, total: __ITHACA_MOVIE_BYTES__[path.split('?')[0]] };
+  const file = openingFile(path);
+  return { ...file, loaded: 0, total: file.bytes };
 }
 
 async function background() {
@@ -40,7 +39,7 @@ async function background() {
 }
 
 function fetchMovie(item: Movie, progress: () => void) {
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<Blob>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let timer: number;
     const touch = () => {
@@ -67,34 +66,29 @@ function fetchMovie(item: Movie, progress: () => void) {
       clearTimeout(timer);
       if (xhr.status !== 200 || !xhr.response?.size || xhr.response.size !== item.total) return fail();
       item.loaded = xhr.response.size;
-      item.url = URL.createObjectURL(xhr.response);
-      urls.add(item.url!);
       progress();
-      resolve();
+      resolve(xhr.response);
     };
     xhr.send();
   });
 }
 
-function firstFrame(item: Movie, video: HTMLVideoElement) {
+function firstFrame(blob: Blob, video: HTMLVideoElement) {
   return new Promise<void>((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
     const timer = window.setTimeout(() => finish(false), 20000);
     const events = new AbortController();
     function finish(ok: boolean) {
       events.abort();
       clearTimeout(timer);
       if (ok && video.readyState >= 2) {
-        video.dataset.prepared = item.url;
-        item.ready = true;
+        video.dataset.prepared = url;
+        urls.add(url);
         resolve();
       } else {
         video.removeAttribute('src');
         video.load();
-        URL.revokeObjectURL(item.url!);
-        urls.delete(item.url!);
-        item.url = undefined;
-        item.loaded = 0;
-        item.retry = true;
+        URL.revokeObjectURL(url);
         reject(new Error('Не удалось открыть видео.'));
       }
     }
@@ -102,8 +96,40 @@ function firstFrame(item: Movie, video: HTMLVideoElement) {
     video.addEventListener('error', () => finish(false), { signal: events.signal });
     video.muted = true;
     video.preload = 'auto';
-    video.src = item.url!;
+    video.src = url;
   });
+}
+
+async function prepareMovie(item: Movie, progress: () => void, target: () => Promise<HTMLVideoElement>) {
+  if (item.ready) return;
+  if (!item.blob && !item.retry) {
+    item.blob = await savedMovie(item);
+    if (item.blob) {
+      item.fromCache = true;
+      item.loaded = item.blob.size;
+      progress();
+    }
+  }
+  // A failed iframe can be retried without losing downloaded video data.
+  for (;;) {
+    const blob = item.blob ??= await fetchMovie(item, progress);
+    const video = await target();
+    item.blob = undefined;
+    try {
+      await firstFrame(blob, video);
+      item.ready = true;
+      if (!item.fromCache) void storeMovie(item, blob);
+      return;
+    } catch (error) {
+      item.loaded = 0;
+      item.retry = true;
+      // Even a full-size local copy can be corrupt. Only that case gets one
+      // automatic network attempt. Network failures use the manual retry UI.
+      if (!item.fromCache) throw error;
+      item.fromCache = false;
+      void forgetMovie(item);
+    }
+  }
 }
 
 function prepareMenu() {
@@ -136,21 +162,23 @@ function prepareMenu() {
       events.abort();
       resolve(frame);
     }, { signal: events.signal });
+    frame.addEventListener('load', () => {
+      // A 404 response in an iframe fires load rather than error.
+      if (!frame.contentDocument?.querySelector('#tide')) fail();
+    }, { signal: events.signal });
     frame.addEventListener('error', fail, { signal: events.signal });
     document.body.append(frame);
   });
 }
 
-function retry(message: string, action: () => void) {
-  notice.querySelector('p')!.textContent = message;
-  const button = notice.querySelector('button')!;
+// No demo controls. On a transient error retry only incomplete items. In
+// offline mode a single online listener resumes the same batch, without polling.
+async function waitForConnection() {
+  if (navigator.onLine) return;
+  notice.textContent = 'Ждём подключения к интернету…';
   notice.hidden = false;
-  button.onclick = () => {
-    button.onclick = null;
-    notice.hidden = true;
-    action();
-  };
-  button.focus({ preventScroll: true });
+  await new Promise<void>(resolve => window.addEventListener('online', () => resolve(), { once: true }));
+  notice.hidden = true;
 }
 
 async function start() {
@@ -163,7 +191,7 @@ async function start() {
     return;
   }
   const compact = profile.slow || matchMedia('(max-width:760px), (max-height:500px)').matches;
-  const film = movie('visual-v2/intro/' + (compact ? 'prologue-720.mp4' : 'prologue.mp4') + '?v=sonilo');
+  const film = movie('visual-v2/intro/' + (compact ? 'prologue-720.mp4' : 'prologue.mp4'));
   const tide = await background();
   const items = tide ? [tide, film] : [film];
   let frame: HTMLIFrameElement | undefined;
@@ -177,31 +205,41 @@ async function start() {
     const loaded = items.reduce((sum, item) => sum + Math.min(item.total, item.loaded), 0);
     fill(.925 * loaded / items.reduce((sum, item) => sum + item.total, 0));
   }
-  async function attempt() {
+  const backoff = [700, 2500];
+  let failures = 0;
+  for (;;) {
     const menu = frame ? Promise.resolve(frame) : prepareMenu().then(value => frame = value);
-    const results = await Promise.allSettled([menu, ...items.map(async item => {
-      if (item.ready) return;
-      if (!item.url) await fetchMovie(item, progress);
+    const results = await Promise.allSettled([menu, ...items.map(item => prepareMovie(item, progress, async () => {
       const doc = item === film ? document : (await menu).contentDocument!;
-      await firstFrame(item, doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!);
-    })]);
+      return doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!;
+    }))]);
     const failed = results.find(result => result.status === 'rejected');
-    if (failed) return retry(failed.reason.message, () => { void attempt().catch(loadError); });
-    performance.mark('ithaca:opening-ready');
-    fonts.media = 'all';
-    // Keep game code and GPU work out of the movie downloads. The menu takes
-    // ownership of the already prepared iframe and reveals it when it's ready.
-    await import('./main');
-    cover.classList.add('full');
-    fill(1);
-    if (!reduced.matches) await new Promise(resolve => setTimeout(resolve, 590));
-    frame!.dispatchEvent(new Event('ithaca:open-menu'));
+    if (failed) {
+      if (!navigator.onLine) {
+        failures = 0;
+        await waitForConnection();
+        continue;
+      }
+      if (failures === backoff.length) throw failed.reason;
+      await new Promise(resolve => setTimeout(resolve, backoff[failures++]));
+      continue;
+    }
+    break;
   }
-  await attempt();
+  performance.mark('ithaca:opening-ready');
+  fonts.media = 'all';
+  // Keep game code and GPU work out of the movie downloads. The menu takes
+  // ownership of the already prepared iframe and reveals it when it's ready.
+  await import('./main');
+  cover.classList.add('full');
+  fill(1);
+  if (!reduced.matches) await new Promise(resolve => setTimeout(resolve, 590));
+  frame!.dispatchEvent(new Event('ithaca:open-menu'));
 }
 
 function loadError(error: unknown) {
   console.error(error);
-  retry('Не удалось открыть игру.', () => location.reload());
+  notice.textContent = 'Не удалось открыть игру. Проверьте соединение и обновите страницу.';
+  notice.hidden = false;
 }
 void start().catch(loadError);
