@@ -1,10 +1,10 @@
 import type { ScenePreload } from '../scene-preload';
-import { pageGraphics } from '../graphics';
+import { currentNetwork, pageGraphics } from '../graphics';
 import adaptive from './adaptive.json';
 import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
 import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
-import type { SceneTransition } from '../scene-transition';
+import { waitUnderClouds, type SceneTransition } from '../scene-transition';
 import type { ShopCommand } from './contract';
 import './host.css';
 
@@ -19,16 +19,7 @@ export function mountIthacaShop(
   dialog.setAttribute('aria-modal', 'true');
   dialog.innerHTML = `
     <div class="ithaca-shop-screen">
-      <div class="ithaca-shop-loading" hidden>
-        <span role="status">Открываем лавку…</span>
-        <button type="button" class="ithaca-shop-cancel">Вернуться на карту</button>
-      </div>
       <p class="ithaca-shop-save-status" role="status"></p>
-      <div class="ithaca-shop-error" hidden>
-        <p role="status">Лавка не загрузилась.</p>
-        <button type="button" class="ithaca-shop-retry">Повторить</button>
-        <button type="button" class="ithaca-shop-back">Покинуть лавку</button>
-      </div>
     </div>`;
   document.body.append(dialog);
   trigger.setAttribute('aria-controls', dialog.id);
@@ -36,11 +27,13 @@ export function mountIthacaShop(
   trigger.setAttribute('aria-expanded', 'false');
 
   const screen = dialog.querySelector<HTMLElement>('.ithaca-shop-screen')!;
-  const opening = dialog.querySelector<HTMLElement>('.ithaca-shop-loading')!;
-  const cancel = opening.querySelector('button')!;
-  const error = dialog.querySelector<HTMLElement>('.ithaca-shop-error')!;
-  const retry = dialog.querySelector<HTMLButtonElement>('.ithaca-shop-retry')!;
-  const exit = dialog.querySelector<HTMLButtonElement>('.ithaca-shop-back')!;
+  const caption = trigger.querySelector('span')!;
+  const shopName = caption.textContent;
+  const shopLabel = trigger.getAttribute('aria-label')!;
+  function retryPrompt(retry: boolean) {
+    caption.textContent = retry ? 'ПОВТОРИТЬ' : shopName;
+    trigger.setAttribute('aria-label', retry ? 'Повторить вход в лавку' : shopLabel);
+  }
   const saveStatus = dialog.querySelector<HTMLElement>('.ithaca-shop-save-status')!;
   let frame: HTMLIFrameElement | undefined;
   let port: MessagePort | undefined;
@@ -104,22 +97,25 @@ export function mountIthacaShop(
     finish?.();
   }
 
-  function failLoad() {
-    if (!settleOpen) { if (!dialog.open) resetFrame(); return; }
-    opening.hidden = true;
+  function abortEntry(failed: boolean) {
     resetFrame();
-    error.hidden = false;
+    if (!settleOpen) return;
+    dialog.close();
+    preload.shop(false);
+    trigger.setAttribute('aria-expanded', 'false');
+    if (failed) retryPrompt(true);
     finishOpen();
+  }
+
+  function failLoad() {
+    if (settleOpen || !dialog.open) abortEntry(true);
   }
 
   function recoverLeave() {
     if (!finishLeave) return;
     finishLeave(false);
     finishLeave = undefined;
-    resetFrame();
-    error.querySelector('p')!.textContent = 'Лавка не ответила. Доступно последнее сохранение.';
-    error.hidden = false;
-    retry.focus();
+    void closeShop(true);
   }
 
   async function fetchArt(name: string, signal: AbortSignal) {
@@ -149,7 +145,10 @@ export function mountIthacaShop(
     for (const name of new Set<string>(names)) {
       preload.add(async () => {
         if (signal.aborted || channel !== port) return;
-        const task = files.get(name) ?? fetchArt(name, signal);
+        const task = files.get(name) ?? fetchArt(name, signal).catch(error => {
+          if (rank !== 0 || !dialog.open || signal.aborted) throw error;
+          return fetchArt(name, signal);
+        });
         files.set(name, task);
         let blob;
         try { blob = await task; }
@@ -170,23 +169,22 @@ export function mountIthacaShop(
     frame.referrerPolicy = 'no-referrer';
     frame.style.visibility = 'hidden';
     frame.src = shopUrl.href;
-    frame.addEventListener('error', failLoad, { once: true });
+    const owner = frame;
+    frame.addEventListener('error', () => { if (frame === owner) failLoad(); }, { once: true });
     screen.prepend(frame);
   }
 
   async function showShop() {
     if (transition.active) return;
     clearTimeout(evictionTimer);
+    retryPrompt(false);
     onEnter();
     preload.shop(true);
     if (!frame) loadShop();
     await transition.run(async () => {
       if (!dialog.open) dialog.show();
       trigger.setAttribute('aria-expanded', 'true');
-      error.querySelector('p')!.textContent = 'Лавка не загрузилась.';
-      error.hidden = true;
       sendingTime = undefined;
-      opening.hidden = ready;
       if (!frame) loadShop();
       const opened = new Promise<void>(resolve => {
         settleOpen = resolve;
@@ -194,18 +192,16 @@ export function mountIthacaShop(
         if (ready) enterShop();
         else syncViewport();
       });
-      // A late download must never hold the clouds indefinitely. Keep a
-      // working way back while the real inventory and offers become ready.
-      if (ready) await opened;
+      // The market can open independently of the adjacent workshop.
+      await waitUnderClouds(opened, () => abortEntry(false));
     });
-    if (ready && frame) {
+    if (dialog.open && ready && frame) {
       frame.focus();
       send({ type: 'focus' });
-    } else if (!error.hidden) retry.focus();
-    else if (!opening.hidden) cancel.focus();
+    } else trigger.focus({ preventScroll: true });
   }
 
-  async function closeShop() {
+  async function closeShop(discard = false) {
     if (!dialog.open || closing) return;
     closing = true;
     try {
@@ -214,8 +210,7 @@ export function mountIthacaShop(
       await transition.run(() => {
         send({ type: 'covered' });
         if (frame) frame.style.visibility = 'hidden';
-        if (settleOpen) { finishOpen(); resetFrame(); }
-        opening.hidden = true;
+        if (settleOpen || discard) { finishOpen(); resetFrame(); }
         dialog.close();
         preload.shop(false);
         evictionTimer = window.setTimeout(() => { if (!dialog.open) resetFrame(); }, 60000);
@@ -263,7 +258,6 @@ export function mountIthacaShop(
       }
       if (!dialog.open) return;
       if (data?.type === 'opened') {
-        opening.hidden = true;
         frame?.style.removeProperty('visibility');
         finishOpen();
         if (!transition.active && !closing) { frame?.focus(); send({ type: 'focus' }); }
@@ -285,19 +279,17 @@ export function mountIthacaShop(
     syncViewport();
     // On a slow connection the frame is only created on explicit entry.
     // Once there, prepare both rooms unless the player is saving data.
-    send({ type: 'prepare', background: !pageGraphics().posterOnly && import.meta.env.VITE_STUDIO !== '1' });
+    send({ type: 'prepare', background: !currentNetwork().posterOnly && import.meta.env.VITE_STUDIO !== '1' });
     send({ type: 'throttle', wait: preload.waiting });
   });
 
-  cancel.addEventListener('click', () => { void closeShop(); });
+  trigger.addEventListener('blur', () => { if (trigger.hidden) retryPrompt(false); });
   trigger.addEventListener('click', () => { if (!dialog.open) void showShop(); });
-  retry.addEventListener('click', () => { void showShop(); });
-  exit.addEventListener('click', () => { void closeShop(); });
   dialog.addEventListener('cancel', event => event.preventDefault());
 
   return {
     prepare() {
-      if (!preload.enabled || frame || dialog.open) return;
+      if (!preload.shopEnabled || frame || dialog.open) return;
       loadShop();
       // A full prologue lasts longer than the ordinary one-minute revisit window.
       evictionTimer = window.setTimeout(() => { if (!dialog.open) resetFrame(); }, 180000);

@@ -141,13 +141,11 @@ async function packScene(index) {
   const dayBytes = commonBytes + sizeOf('trident');
   assert(dayBytes < 54000000, 'First daytime entry exceeded the artwork budget: '+dayBytes);
   const boot = '(' + openScene + ')(' + assembleBay + ');';
-  const loader = '(' + serveArt + ')(' + JSON.stringify(manifest) + ');';
-  write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js?v=' +
-    sha(boot).slice(0,16) + '"></script></html>');
+  const art = '(' + serveArt + ')(' + JSON.stringify(manifest) + ');';
+  write(scene, '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Итака</title><script defer src="./boot.js?v=' + sha(boot).slice(0,16) + '"></script></html>');
   write('visual-v2/acoustic-fishing/boot.js', boot);
-  write('fishing-art.js', loader);
-  return { refs:refs.length, unique:manifest.length, shared, dayBytes,
-    loaderVersion:sha(loader).slice(0,16),
+  write('fishing-art.js', art);
+  return { manifestVersion:sha(art).slice(0,16), refs:refs.length, unique:manifest.length, shared, dayBytes,
     commonBytes, tridentBytes:sizeOf('trident'), shipwreckBytes:sizeOf('shipwreck'), nightBytes:sizeOf('night'),
     artBytes:manifest.reduce((n,[,s])=>n+s,0),
     optimized, saved };
@@ -242,7 +240,7 @@ async function build() {
     let source = bytes.toString('utf8');
     if (file === 'index.html' || file === 'visual-v2.html') {
       assert(source.includes('</head>'));
-      source = source.replace('</head>', '<script defer src="./fishing-art.js?v=' + pack.loaderVersion + '"></script></head>');
+      source = source.replace('</head>', '<script defer src="./fishing-art.js?v=' + pack.manifestVersion + '"></script></head>');
     }
     if (/^assets\/visual-v2-.*\.js$/.test(file)) {
       source = source.replace(/(tiles\/\$\{\w+\}-\$\{\w+\})\.png/g, (_, stem) => {

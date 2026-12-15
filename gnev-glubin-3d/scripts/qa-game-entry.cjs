@@ -14,13 +14,13 @@ const STARTER_SAVE = {
 };
 
 /** Seed only a fresh isolated test context; a legitimate save survives reloads. */
-async function seedSaveOnFirstLoad(target) {
+async function seedSaveOnFirstLoad(target, overrides = {}) {
   await target.addInitScript(({ key, save }) => {
     if (window !== window.top) return;
     try {
       if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(save));
     } catch { /* Opaque-origin child frames do not need the host test save. */ }
-  }, { key: SAVE_KEY, save: STARTER_SAVE });
+  }, { key: SAVE_KEY, save: { ...STARTER_SAVE, ...overrides } });
 }
 
 async function continueGame(page) {

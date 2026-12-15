@@ -4,7 +4,7 @@ import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
 import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
-import type { SceneTransition } from '../scene-transition';
+import { waitUnderClouds, type SceneTransition } from '../scene-transition';
 import { readFirstCasts } from './inventory-state';
 import './prototype-host.css';
 
@@ -19,7 +19,7 @@ export interface AcousticPrototypeOptions {
   location: FishingLocation;
   onState?: (state: ShopState, progress: { firstCasts?: number; nightSeen: boolean; idle: boolean }) => void;
   onDeath?: () => void;
-  onClose?: () => void;
+  onClose?: (failed?: boolean) => void;
 }
 
 /** Full-screen host for the original illustrated Ithaca prototype. */
@@ -30,15 +30,11 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   dialog.setAttribute('aria-label', 'Акустическая рыбалка на Итаке');
   dialog.setAttribute('aria-modal', 'true');
   dialog.innerHTML = `<div class="acoustic-prototype-screen">
-    <div class="acoustic-prototype-error" hidden><p role="status"></p><button type="button">Повторить</button></div>
     <button type="button" class="acoustic-prototype-close" hidden>На карту <span aria-hidden="true">×</span></button>
     <p class="acoustic-prototype-notice" role="status" hidden></p>
   </div>`;
   document.body.append(dialog);
   const screen = dialog.querySelector<HTMLElement>('.acoustic-prototype-screen')!;
-  const errorPanel = dialog.querySelector<HTMLElement>('.acoustic-prototype-error')!;
-  const status = errorPanel.querySelector<HTMLElement>('p')!;
-  const retry = errorPanel.querySelector<HTMLButtonElement>('button')!;
   const closeButton = dialog.querySelector<HTMLButtonElement>('.acoustic-prototype-close')!;
   const notice = dialog.querySelector<HTMLParagraphElement>('.acoustic-prototype-notice')!;
   let frame: HTMLIFrameElement | undefined;
@@ -47,6 +43,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   let focusBefore: HTMLElement | null = null;
   let opening: Promise<void> | undefined;
   let exiting = false;
+  let entryFailed = false;
   let finishLeave: ((success: boolean) => void) | undefined;
   let completeLoad: (() => void) | undefined;
   let lastTime: PhaseBlend | undefined;
@@ -112,13 +109,15 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     closeTimer = window.setTimeout(() => finish(), 3000);
   }
   function fail(message: string) {
+    if (message) console.warn(message);
+    if (!completeLoad) { finish(); return; }
+    // Return under this same cover. The map already has a usable Space key.
+    entryFailed = !!message;
     cleanFrame();
-    errorPanel.hidden = false;
-    status.textContent = message;
+    dialog.close();
   }
   function load() {
     if (!dialog.open || !options || frame) return;
-    errorPanel.hidden = true;
     closeButton.hidden = true;
     notice.hidden = true;
     frame = document.createElement('iframe');
@@ -138,35 +137,43 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       nightRetry = offerRetry('fishing-night-retry', 'Ночные рисунки не загрузились.',
         () => frame?.dispatchEvent(new Event('retry-night-art')));
     });
+    const owner = frame;
     frame.src = source.href;
-    frame.addEventListener('error', () => fail('Не удалось открыть рыбалку. Попробуй ещё раз.'), { once: true });
+    frame.addEventListener('error', () => {
+      if (frame === owner) fail('Не удалось открыть рыбалку.');
+    }, { once: true });
+    const ready = new Promise<void>(resolve => { completeLoad = resolve; });
     screen.prepend(frame);
     function progress() {
-      if (!completeLoad && port) return;
+      if (frame !== owner || !completeLoad) return;
       clearTimeout(loadTimer);
       loadTimer = window.setTimeout(() => fail('Рыбалка не загрузилась. Попробуй ещё раз.'), 60_000);
     }
     frame.addEventListener('fishing-progress', progress);
     progress();
-    return new Promise<void>(resolve => { completeLoad = resolve; });
+    return ready;
   }
   function openUnderCover() {
     if (transition.active || opening || !options || frame || exiting) return;
-    opening = transition.run(() => {
-      if (!dialog.open) {
-        closeButton.hidden = true;
-        errorPanel.hidden = true;
-        dialog.show();
-      }
-      return load();
+    entryFailed = false;
+    opening = transition.run(async () => {
+      closeButton.hidden = true;
+      dialog.show();
+      const ready = load();
+      if (ready) await waitUnderClouds(ready, () => fail(''));
     });
     void opening.then(() => {
       opening = undefined;
       if (exiting) return;
-      // Only previews and a failed load need the separate exit control.
-      closeButton.hidden = options?.mode === 'deck' && errorPanel.hidden;
-      if (frame) frame.focus();
-      else retry.focus({ preventScroll: true });
+      if (!frame) {
+        const previous = options;
+        options = undefined;
+        focusBefore?.focus({ preventScroll: true });
+        previous?.onClose?.(entryFailed);
+        return;
+      }
+      closeButton.hidden = options?.mode === 'deck';
+      frame.focus();
     }, error => {
       opening = undefined;
       console.error(error);
@@ -225,7 +232,6 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     port.postMessage({ type: 'controls', value: bridge.controls() });
     port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
   });
-  retry.addEventListener('click', openUnderCover);
   closeButton.addEventListener('click', close);
   dialog.addEventListener('keydown', event => {
     if (event.code !== 'Escape') return;

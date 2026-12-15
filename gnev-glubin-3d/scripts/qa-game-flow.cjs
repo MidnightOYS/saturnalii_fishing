@@ -250,11 +250,13 @@ async function musicCycle(page) {
   await menu(page).locator('#continue').press('Enter');
   await mapReady(page);
   assert((await musicTime(page)) >= 296);
+  // Four simulated seconds can take longer on software rendering.
+  // Keep the five-second audio window and the matching daylight assertion.
   await page.waitForFunction(() => {
     const track = document.querySelector('#game-music');
     return track.currentTime > 0 && track.currentTime < 5 && !track.seeking && !track.paused
       && document.querySelector('#day-cycle-phase').textContent === 'День';
-  }, undefined, { timeout: 10000 });
+  }, undefined, { timeout });
   console.log('PASS first cast starts music with the clock, pause, muted progress, menu, restore and dawn loop');
 }
 
@@ -654,6 +656,7 @@ async function fishing(page, location, checkpoint) {
     await stage.waitFor({ timeout });
     await clouds(page).waitFor({ state: 'hidden', timeout });
     await stage.press('KeyP');
+    await page.locator('#pause-menu').waitFor({ timeout });
     await page.locator('#pause-main').press('Enter');
     await menu(page).locator('#continue').waitFor({timeout});
     assert.equal((await readSave(page)).items[0].count, 2);

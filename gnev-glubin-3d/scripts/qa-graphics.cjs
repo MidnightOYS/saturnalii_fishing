@@ -26,6 +26,8 @@ async function check(browser, height, density, connection) {
     assert.equal(await menu.locator('#tide').getAttribute('src'), null);
     const tiles = () => requests.filter(path => /\/(tiles|day|evening|night)\/\d-\d\.(png|webp)$/.test(path));
     assert.equal(tiles().length, 0);
+    // The initial resolution stays 1080p even if the estimate improves.
+    if (connection.effectiveType === '4g') await page.evaluate(() => { navigator.connection.downlink = 10; });
     await continueGame(page);
     assert.equal(await page.locator('#scene').evaluate(c => c.height), height);
     const prefix = height === 2160 ? '/tiles/' : '/adaptive/' + height + '/';
@@ -34,7 +36,7 @@ async function check(browser, height, density, connection) {
     assert(tiles().every(path => path.includes(prefix)), tiles().join(', '));
     // One profile waits on the map. The other opens at once, before the
     // preparation has necessarily finished. Save-Data never warms the room.
-    const warmed = height === 1440;
+    const warmed = height === 1440 || connection.effectiveType === '4g';
     if (warmed) {
       await page.waitForFunction(() => ['market','workshop'].every(section =>
         performance.getEntriesByName('ithaca:shop-' + section).length), null, {timeout: 60000});
@@ -128,6 +130,7 @@ async function checkPortraitWorkshop(page, shop) {
   });
   try {
     await check(browser, 1080, 2, {saveData:true});
+    await check(browser, 1080, 2, {effectiveType:'4g',downlink:1.55});
     await check(browser, 1440, 2, {downlink:6});
     await check(browser, 2160, 2, {downlink:10});
   } finally { await browser.close(); }
