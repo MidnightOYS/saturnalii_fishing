@@ -1,4 +1,4 @@
-// Pack only generated files. The artist's originals and the raw Vite build remain intact.
+// Pack the generated Vite output without editing the source assets.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -284,6 +284,14 @@ async function build() {
   }
   console.log(release ? 'dist' : output, stats);
   fs.writeFileSync(folder + '/results.json', JSON.stringify({ ...stats, changed, fullSize: Object.fromEntries(fullSize) }, null, 2));
+  if (release) {
+    // Drop the intermediate copy after publishing dist, retaining the rollback backup.
+    for (const entry of fs.readdirSync(input)) {
+      if (entry !== '.previous-release') {
+        fs.rmSync(path.join(input, entry), { recursive: true, force: true });
+      }
+    }
+  }
 }
 sharp.cache(false);
 sharp.concurrency(2);
