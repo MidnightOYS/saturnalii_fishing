@@ -8,8 +8,10 @@ import { simulationSeconds } from './simulation';
 import { mapResolution, pageGraphics, pixelRatio } from './graphics';
 import { createCloudShadows, type CloudShadowSettings } from './cloud-shadows';
 import { BoatNavigation, type Point } from './navigation';
-import { harborObstacles, inletHintAt } from './harbor-navigation';
+import { harborObstacles, inletHintAt, shopPier, shopPromptAt } from './harbor-navigation';
 import { createPoseidonBoat, createRowingAudio } from './poseidon-boat';
+import dockWater from '../../art/visual-v2/dock-water.json';
+import { createSpotJumps } from './spot-jumps';
 import { createWater, type WaterSettings, type WaterVariant } from './water';
 import { createStormSprites } from './storm-sprites/render';
 import { mountStormSpriteSettings } from './storm-sprites/settings';
@@ -59,9 +61,6 @@ const SPAWN = { x: 1035, y: 272 };
 // The open channel above the arena, west of the statue.
 const NEW_GAME = { x: 117, y: 103 };
 const preload = scenePreload();
-const SHOP_WORLD_POINT = { x: 1008, y: 238 };
-const PIER = { x: 955, y: 151 }; // The stone end of the pier, above the water approach.
-const SHOP_REACH = 96; // Map coordinates, independent of camera zoom.
 const BOAT_LENGTH = 62;
 const PROJECT_Z = Math.sin(Math.atan2(1100, 850));
 
@@ -134,7 +133,7 @@ async function readTiles(phase: Phase, maxTexture: number, submerged: SpriteArt[
 
 interface SpriteArt {
   sprite: HarborSprite;
-  image: HTMLImageElement;
+  image: HTMLImageElement | HTMLCanvasElement;
 }
 
 async function withMapRetry<T>(phase: Phase, load: () => Promise<T>): Promise<T> {
@@ -164,6 +163,22 @@ async function readSprites(phase: Phase) {
   const spriteObstacles = metadata.filter(sprite => sprite.collision.length >= 3)
     .map(sprite => sprite.collision.map(([x, y]) => ({ x, y })));
   return { spriteArt, spriteObstacles };
+}
+
+// The original cutout includes some sea, while the tile contains the ends
+// of the beams. Restore the complete painting below the animated water and
+// leave only the wood and quay in the high-resolution foreground sprite.
+const dockOpenings = new Path2D(Object.values(dockWater).map(points => 'M' + points + 'Z').join(' '));
+
+function splitDock(atlas: CanvasTexture, dock: HarborSprite, image: HTMLImageElement | HTMLCanvasElement) {
+  const underlay: HTMLCanvasElement = atlas.image;
+  const scale = underlay.width / WIDTH;
+  underlay.getContext('2d')!.drawImage(image, dock.x * scale, dock.y * scale, dock.width * scale, dock.height * scale);
+  const overlay = canvas2d(image.width, image.height);
+  overlay.drawImage(image, 0, 0);
+  overlay.globalCompositeOperation = 'destination-out';
+  overlay.fill(dockOpenings);
+  return overlay.canvas;
 }
 
 function makeOverlaySprites(art: SpriteArt[]) {
@@ -460,10 +475,12 @@ async function start(initialTime: number) {
       const { spriteArt, spriteObstacles } = await readSprites(initialPhase);
       const submerged = initialPhase === 'day' ? spriteArt.filter(({sprite}) => sprite.submerged) : [];
       const atlas = await readTiles(initialPhase, renderer.capabilities.maxTextureSize, submerged);
+      const dock = spriteArt.find(item => item.sprite.id === 'dock');
+      if (dock) dock.image = splitDock(atlas, dock.sprite, dock.image);
       return { spriteArt, spriteObstacles, atlas };
     }),
     readImage('coast.png'),
-    readImage('water-mask.png'),
+    readImage('water-mask.png?v=dock-2'),
     loadFishingInventory(ASSET_ROOT),
   ]);
   const sprites = makeOverlaySprites(spriteArt.filter(({ sprite }) => !sprite.submerged));
@@ -531,7 +548,10 @@ async function start(initialTime: number) {
         const overlays = await Promise.all(sprites.map(sprite => readImage(overlayFile(sprite, phase))));
         // Publish the full phase together. A failed layer must never show a mixed map.
         mapArt[phase] = map;
-        sprites.forEach((sprite, i) => { sprite.art[phase] = pictureTexture(overlays[i]); });
+        sprites.forEach((sprite, i) => {
+          const image = sprite.id === 'dock' ? splitDock(map, sprite, overlays[i]) : overlays[i];
+          sprite.art[phase] = pictureTexture(image);
+        });
         installed.add(phase);
         previousBlend = undefined;
       } catch (error) {
@@ -553,23 +573,27 @@ async function start(initialTime: number) {
   let boatScale = sizeInput.valueAsNumber / 100;
   let navigation: BoatNavigation;
   let audioContext: AudioContext | undefined;
-  let rowingGain: GainNode | undefined;
+  let effectsGain: GainNode | undefined;
   let rowingAudio: ReturnType<typeof createRowingAudio> | undefined;
   let rowingLoad: Promise<void> | undefined;
-  function enableRowingAudio() {
+  function enableEffects() {
     if (!window.AudioContext) return;
     if (!audioContext) {
       audioContext = new AudioContext();
-      rowingGain = audioContext.createGain();
-      rowingGain.gain.value = mixer.sound / 100;
-      rowingGain.connect(audioContext.destination);
-      rowingAudio = createRowingAudio(audioContext, rowingGain);
+      effectsGain = audioContext.createGain();
+      effectsGain.gain.value = mixer.sound / 100;
+      effectsGain.connect(audioContext.destination);
     }
+    if (audioContext.state === 'suspended') void audioContext.resume().catch(() => {});
+  }
+  function enableRowingAudio() {
+    enableEffects();
+    if (!audioContext || !effectsGain) return;
+    rowingAudio ??= createRowingAudio(audioContext, effectsGain);
     rowingLoad ??= rowingAudio?.load().catch(error => {
       rowingLoad = undefined;
       console.warn('Звук гребли', error);
     });
-    if (audioContext.state === 'suspended') void audioContext.resume().catch(() => {});
   }
 
   const boat = createPoseidonBoat({
@@ -604,6 +628,7 @@ async function start(initialTime: number) {
     night: { direct: .56, ambient: .83, tint: new Color(.37, .49, .68), sun: new Color(0x9cc7ff) },
   };
   const sceneTint = new Color();
+  const spotJumps = createSpotJumps(ASSET_ROOT, sceneTint, () => effectsGain);
   // The wood's fill reads the same mutable phase colour as the map.
   // Crew loading has already resolved; bind once, no new clock or per-frame traversal.
   boat.crew.traverse(object => {
@@ -833,6 +858,7 @@ async function start(initialTime: number) {
 
   const shopTrigger = element<HTMLButtonElement>('ithaca-shop-trigger');
   const clearSceneInput = () => {
+    spotJumps.pause();
     keys.clear();
     boat.stop();
     touchPointers.clear();
@@ -872,7 +898,7 @@ async function start(initialTime: number) {
   });
   const menuBridge = { open: pause.open, controls };
   syncMixer = () => {
-    if (rowingGain) rowingGain.gain.value = mixer.sound / 100;
+    if (effectsGain) effectsGain.gain.value = mixer.sound / 100;
     gameMusic.setVolume(mixer.music);
     gameMusic.setSound(mixer.sound);
     pause.setAudio('music', mixer.music);
@@ -968,6 +994,7 @@ async function start(initialTime: number) {
   let stopWatchingCloak: (() => void) | undefined;
   let deathNotice = 0;
   function resetRun(afterDeath: boolean) {
+    enableEffects();
     clearTimeout(deathNotice);
     status.hidden = true;
     if (!settings.hidden) showSettings(false);
@@ -976,7 +1003,7 @@ async function start(initialTime: number) {
     inputDirection = 0;
     pendingReverse = 0;
     if (afterDeath) placeBoat(SPAWN);
-    else placeBoat(NEW_GAME, PIER);
+    else placeBoat(NEW_GAME, shopPier);
     applyGoalImmediately();
     if (afterDeath) {
       gameMusic.stop();
@@ -993,6 +1020,7 @@ async function start(initialTime: number) {
     acousticFishingSettings.syncEquipment();
   }
   function restoreRun() {
+    enableEffects();
     const save = readHarborCheckpoint();
     if (save && save.x < WIDTH && save.y < HEIGHT) placeBoat(save);
     firstCasts = save?.firstCasts;
@@ -1075,6 +1103,7 @@ async function start(initialTime: number) {
     syncMapInput();
     const showPause = canPause();
     if (menuButton.hidden === showPause) menuButton.hidden = !showPause;
+    if (sceneBlocked() || document.hidden || reducedMotion.matches || !liveFishingSpots) spotJumps.pause();
     if (pause.paused || harborFishing.screening) {
       if (harborFishing.screening) gameMusic.pause();
       requestAnimationFrame(frame);
@@ -1157,8 +1186,7 @@ async function start(initialTime: number) {
     const { y } = navigation.position;
     mapView.centerOn(navigation.position);
     harborFishing.update(navigation.position, blend.from, blocked);
-    const dockDistance = Math.hypot(navigation.position.x - SHOP_WORLD_POINT.x, navigation.position.y - SHOP_WORLD_POINT.y);
-    const dock = dockDistance <= SHOP_REACH && settings.hidden && editorPanel.hidden ? PIER : undefined;
+    const dock = settings.hidden && editorPanel.hidden ? shopPromptAt(navigation.position) : undefined;
     const passage = blocked ? undefined : inletHintAt(navigation.position);
     prompts(mapView, dock, harborFishing.activeSpot, passage, reducedMotion.matches ? 0 : now / 1000);
     if (liveFishingSpots !== acousticFishingSettings.value.liveSpots) {
@@ -1192,6 +1220,9 @@ async function start(initialTime: number) {
     water.updateFishingSpots(fishingSpotSettings.value, reducedMotion.matches ? 0 : dt, darkness);
     renderer.clear();
     water.render(renderer, waterTime, waterView, waterSettings);
+    if (!blocked && liveFishingSpots && !reducedMotion.matches) {
+      spotJumps.render(renderer, mapView, harborFishing.spots, navigation, elapsed);
+    }
     if (studioEnabled && stormSpriteSettings) {
       stormSprites?.render(renderer, waterView, dt, blend, stormSpriteSettings.values, reducedMotion.matches);
       storm?.renderWater(renderer, waterView, !stormSprites?.replacesOpenWater);

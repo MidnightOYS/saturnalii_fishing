@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { BoatNavigation } from '../src/visual-v2/navigation.ts';
-import { harborObstacles, inletHintAt } from '../src/visual-v2/harbor-navigation.ts';
+import { harborObstacles, inletHintAt, shopPromptAt } from '../src/visual-v2/harbor-navigation.ts';
 import { stepCoastMotion } from '../src/visual-v2/poseidon-boat/coast-motion.ts';
 
 const require = createRequire(import.meta.url);
@@ -103,4 +103,15 @@ test('the closed inlet stops the hull from several angles and allows retreat', a
     assert(nav.canManeuver(nav.position));
   }
   assert(!nav.isWater({ x: 1938, y: 726 }), 'the small stone in the trident bay has a footprint');
+});
+
+test('the shop is reachable along both sides of the pier with a fixed prompt', async () => {
+  const nav = await loadHarbor();
+  for (const [x, y] of [[807, 213], [864, 232], [948, 274], [1035, 272], [1127, 221]]) {
+    assert(nav.canManeuver({ x, y }), 'passable approach at ' + x);
+    assert.deepEqual(shopPromptAt({ x, y }), { x: 955, y: 151 });
+  }
+  for (const [x, y] of [[740, 238], [1160, 238], [955, 335], [117, 103]]) {
+    assert.equal(shopPromptAt({ x, y }), undefined);
+  }
 });

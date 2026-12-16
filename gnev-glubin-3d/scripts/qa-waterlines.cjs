@@ -57,6 +57,22 @@ for(let i=0;i<a.length;i+=4){let d=0; for(let j=0;j<3;j++)d+=Math.abs(a[i+j]-b[i
 out.push({name,phase,variant,pct:+(changed*400/a.length).toFixed(2),MAE:+(avg*4/a.length).toFixed(2)});}
 }return out});console.log(JSON.stringify(reps));
 for(const r of reps){if (['face','wreck'].includes(r.name)&&r.pct<55)throw Error('Weak refraction '+JSON.stringify(r));if(r.name.startsWith('dry'))assert.equal(r.pct,0,'Dry control distorted: '+JSON.stringify(r));}
+// Probe both sides of the old sprite seam in the dock's native 461x371 coordinates.
+await p.evaluate(() => {
+  const wood = [[110,260],[132,230],[160,227],[203,338],[260,272],[310,245],[355,251],[384,237],[423,290]];
+  const gaps = [[83,221],[143,215],[154,265],[245,260],[310,230],[362,240],[373,286]];
+  for (const phase of ['day','evening','night']) for (const variant of [0,1]) {
+    for (const [x,y] of [...wood, ...gaps]) {
+      const sample = (t, distortion) => qaWater((3332+x-1)/3.75, (527+y-1)/3.75, 2/3.75, 2/3.75, phase, distortion, variant, t);
+      // A large displacement can cross a brace and be clamped in both frames.
+      const a = sample(1, 2), b = sample(6, 2), c = sample(3.2, .28);
+      if (a.some((v,i) => v !== b[i] || v !== c[i]) !== gaps.some(([gx,gy]) => gx===x && gy===y)) {
+        throw Error('Pier refraction at ' + [phase,variant,x,y].join('/'));
+      }
+    }
+  }
+});
+console.log('PASS stationary dock supports and moving water gaps');
 const lighthouse = await p.evaluate(() => {
  const areas = {steps:[1054.5,422.5,10,7],wall:[1068.5,443,5,12],sea:[1083,423,13,16]};
  return ['day','evening','night'].flatMap(phase => Object.entries(areas).map(([name, rect]) => {

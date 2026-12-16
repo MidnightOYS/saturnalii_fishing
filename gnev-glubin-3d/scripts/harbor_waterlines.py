@@ -60,6 +60,36 @@ def apply_sprite_silhouettes(dry, sprites, output):
         np.maximum(target, coverage, out=target)
 
 
+def refine_dock(dry, sprites):
+    """Trace the same water openings as the foreground, in native dock coordinates."""
+    dock = next(s for s in sprites if s["id"] == "dock")
+    gaps = json.loads((APP / "art/visual-v2/dock-water.json").read_text())
+    scale = dry.shape[1] / 2048
+    origin = np.array([dock["x"], dock["y"]]) * scale
+    step = np.array([dock["width"] / 461, dock["height"] / 371]) * scale
+    start = np.floor(origin).astype(int)
+    width, height = np.ceil(step * [461, 371]).astype(int) + 1
+    # Subpixel coverage and a narrow guard against refraction sampling a beam edge.
+    supersample = 8
+    ranges = np.zeros((height * supersample, width * supersample), np.uint8)
+
+    def coordinates(points):
+        return np.rint((origin - start + step * points) * supersample).astype(np.int32)
+
+    for trace in gaps.values():
+        points = np.array([[float(n) for n in pair.split(",")] for pair in trace.split()])
+        cv2.fillPoly(ranges, [coordinates(points)], 255)
+    safe = cv2.erode(ranges, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    coverage = cv2.resize(safe, (width, height), interpolation=cv2.INTER_AREA)
+    # Restrict the replacement to the lower pier. Leave the stone quay intact.
+    bounds = [[17, 162], [36, 155], [96, 142], [246, 165], [365, 116], [404, 116], [430, 150],
+              [442, 110], [454, 110], [454, 362], [17, 362]]
+    region = np.zeros_like(coverage)
+    cv2.fillPoly(region, [coordinates(bounds)], 1, shift=3)
+    x, y = start
+    patch = dry[y:y + height, x:x + width]
+    patch[region != 0] = 255 - coverage[region != 0]
+
 def rebuild_visual_water(outlines, output=OUT):
     """R is distance to visible surf, G is submerged art, B is above-water art."""
     mask_path = output / "water-mask.png"
@@ -75,6 +105,7 @@ def rebuild_visual_water(outlines, output=OUT):
         dry = np.maximum(dry, cv2.GaussianBlur(solid, (5, 5), .7))
     sprites = json.loads((output / "sprites.json").read_text())
     apply_sprite_silhouettes(dry, sprites, output)
+    refine_dock(dry, sprites)
     mask[..., 2] = dry
 
     # Locate shallow surf in the day painting; all three times of day use

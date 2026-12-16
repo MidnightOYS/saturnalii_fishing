@@ -3,7 +3,7 @@ import type { Phase, PhaseBlend } from './day-cycle';
 
 export type PhaseTextures = Record<Phase, Texture>;
 
-export function pictureTexture(image: HTMLImageElement) {
+export function pictureTexture(image: HTMLImageElement | HTMLCanvasElement) {
   const texture = new Texture(image);
   texture.colorSpace = NoColorSpace;
   texture.minFilter = LinearFilter;
