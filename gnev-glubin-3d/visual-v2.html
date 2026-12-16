@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/bitaka-favicon.png">
   <title>Битака</title>
   <link rel="stylesheet" media="print" id="game-fonts" href="/visual-v2/ithaca-shop/assets/caesar-dressing-cyrillic.css">
-  <script defer src="/visual-v2/ithaca-shop/trade.js"></script>
+  <script defer src="/visual-v2/ithaca-shop/trade.js?v=moon-1"></script>
   <script defer src="/visual-v2/ithaca-shop/stone.js"></script>
   <link rel="stylesheet" href="/ithaca-menu/mixer-cursors.css">
   <script defer src="/ithaca-menu/mixer.js"></script>
@@ -258,6 +258,12 @@
           aria-controls="pause-menu" aria-keyshortcuts="Escape P" title="Пауза (Esc, P)" hidden>
     <span class="pause-mark" aria-hidden="true"><span></span><span></span></span>
   </button>
+  <div id="fish-counter" role="group" aria-label="Волшебные рыбы" aria-live="polite" data-moon="empty" hidden>
+    <img class="moon-empty" src="/visual-v2/fish-counter/moon-empty.svg" alt="Лунная рыба не поймана">
+    <img class="moon-caught" src="/visual-v2/fish-counter/moon-caught.svg" alt="Лунная рыба поймана">
+    <img src="/visual-v2/fish-counter/fire-empty.svg" alt="Огненная рыба не поймана">
+    <img src="/visual-v2/fish-counter/cosmic-empty.svg" alt="Космическая рыба не поймана">
+  </div>
   <dialog id="pause-menu" aria-label="Меню игры">
     <div class="pause-card">
       <svg aria-hidden="true" width="0" height="0">

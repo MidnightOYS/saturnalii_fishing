@@ -38,7 +38,7 @@ import { initStudioSettings } from './studio-settings';
 import { mountFishingSpotSettings } from './fishing-spots/settings';
 import { mountAcousticFishingSettings } from './fishing/settings';
 import { mountHarborFishing } from './fishing/harbor';
-import { damagedSave, loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, watchArgosCloak, writeIthacaSave } from './fishing/inventory-state';
+import { damagedSave, loadFishingInventory, readHarborCheckpoint, readIthacaSave, saveHarborCheckpoint, watchVoyage, writeIthacaSave } from './fishing/inventory-state';
 import { mountMapPrompts } from './map-prompts';
 import { mountPauseMenu, type AudioChannel, type SceneControls } from './pause-menu';
 import { mountGameMenu } from './menu';
@@ -576,6 +576,19 @@ async function start(initialTime: number) {
   let effectsGain: GainNode | undefined;
   let rowingAudio: ReturnType<typeof createRowingAudio> | undefined;
   let rowingLoad: Promise<void> | undefined;
+  let moonCue: AudioBuffer | undefined;
+  function playMoonCue() {
+    const output = effectsGain;
+    if (!moonCue || !output || output.context.state !== 'running' || !output.gain.value || document.hidden) return;
+    const source = output.context.createBufferSource();
+    const level = output.context.createGain();
+    level.gain.value = .62;
+    source.buffer = moonCue;
+    source.connect(level).connect(output);
+    source.onended = () => { source.disconnect(); level.disconnect(); };
+    source.start();
+  }
+
   function enableEffects() {
     if (!window.AudioContext) return;
     if (!audioContext) {
@@ -583,6 +596,12 @@ async function start(initialTime: number) {
       effectsGain = audioContext.createGain();
       effectsGain.gain.value = mixer.sound / 100;
       effectsGain.connect(audioContext.destination);
+      // Decode once off the critical path. Never play a delayed cue on restore.
+      const ctx = audioContext;
+      void fetch(new URL('fish-counter/moonlit.m4a', ASSET_ROOT), { priority: 'low' })
+        .then(async response => {
+          if (response.ok) moonCue = await ctx.decodeAudioData(await response.arrayBuffer());
+        }).catch(() => { /* An optional effect must not block a catch. */ });
     }
     if (audioContext.state === 'suspended') void audioContext.resume().catch(() => {});
   }
@@ -935,7 +954,9 @@ async function start(initialTime: number) {
           gameMusic.playAt(musicAt(dayCycle.elapsed), true);
         }
       }
+      const firstMoon = state.moonSecured && !moonCaught;
       writeIthacaSave(state, checkpoint());
+      if (firstMoon && moonCaught) playMoonCue();
     },
     onDeath() {
       resetRun(true);
@@ -991,7 +1012,13 @@ async function start(initialTime: number) {
   }
   window.addEventListener('pagehide', persistProgress);
   // Start watching after choosing a voyage so menu preloading does not fetch an old outfit.
-  let stopWatchingCloak: (() => void) | undefined;
+  const counter = element('fish-counter');
+  let moonCaught = false;
+  function showMoon(caught: boolean) {
+    moonCaught = caught;
+    counter.dataset.moon = caught ? 'caught' : 'empty';
+  }
+  let stopWatchingVoyage: (() => void) | undefined;
   let deathNotice = 0;
   function resetRun(afterDeath: boolean) {
     enableEffects();
@@ -1015,7 +1042,7 @@ async function start(initialTime: number) {
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
     inventory.startRun(checkpoint(), afterDeath);
-    stopWatchingCloak ??= watchArgosCloak(boat.setDogCloak);
+    stopWatchingVoyage ??= watchVoyage(boat.setDogCloak, showMoon);
     firstFramePending = !afterDeath;
     acousticFishingSettings.syncEquipment();
   }
@@ -1029,7 +1056,7 @@ async function start(initialTime: number) {
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
     persistProgress();
-    stopWatchingCloak ??= watchArgosCloak(boat.setDogCloak);
+    stopWatchingVoyage ??= watchVoyage(boat.setDogCloak, showMoon);
     acousticFishingSettings.syncEquipment();
   }
   async function exitToMenu() {
@@ -1042,8 +1069,8 @@ async function start(initialTime: number) {
       clearSceneInput();
       persistProgress();
       gameMusic.stop();
-      stopWatchingCloak?.();
-      stopWatchingCloak = undefined;
+      stopWatchingVoyage?.();
+      stopWatchingVoyage = undefined;
       void boat.setDogCloak(false);
       menuVisible = true;
       preload.approach();
@@ -1102,7 +1129,10 @@ async function start(initialTime: number) {
     lastTime = now;
     syncMapInput();
     const showPause = canPause();
-    if (menuButton.hidden === showPause) menuButton.hidden = !showPause;
+    if (menuButton.hidden === showPause) {
+      menuButton.hidden = !showPause;
+      counter.hidden = !showPause;
+    }
     if (sceneBlocked() || document.hidden || reducedMotion.matches || !liveFishingSpots) spotJumps.pause();
     if (pause.paused || harborFishing.screening) {
       if (harborFishing.screening) gameMusic.pause();

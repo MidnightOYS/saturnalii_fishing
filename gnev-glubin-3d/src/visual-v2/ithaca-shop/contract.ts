@@ -55,6 +55,7 @@ export function readShopState(value: unknown): ShopState | undefined {
   if (items.length > cells * cells) return;
   const ids = new Set<number>();
   const inventory: ShopItem[] = [];
+  let secured = moonSecured === true;
   for (const item of items) {
     if (!item || typeof item !== 'object') return;
     const { id, kind, x, y, turns, count } = item as Partial<Record<keyof ShopItem, unknown>>;
@@ -62,9 +63,11 @@ export function readShopState(value: unknown): ShopState | undefined {
       || !isInteger(x, 0, cells - 1) || !isInteger(y, 0, cells - 1)
       || !isInteger(turns, 0, 3) || !isInteger(count, 1)) return;
     ids.add(id);
-    inventory.push({ id, kind, x, y, turns, count });
+    // Legacy baskets are validated before converting the catch into voyage progress.
+    if (kind === 'ocean-sunfish') secured = true;
+    else inventory.push({ id, kind, x, y, turns, count });
   }
-  return { version, basket, coins, instrument, activeBait, nextId, moonSecured: moonSecured === true,
+  return { version, basket, coins, instrument, activeBait, nextId, moonSecured: secured,
     freeWormId: isInteger(freeWormId, 1, nextId) && inventory.some(item =>
       item.id === freeWormId && item.kind === 'bait-worm') ? freeWormId : undefined,
     ownsCloak: ownsCloak === true,

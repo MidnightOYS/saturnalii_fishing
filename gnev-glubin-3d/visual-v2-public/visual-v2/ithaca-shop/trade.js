@@ -84,6 +84,14 @@ for (const fish of IthacaCatches) {
   ].map(([cx,cy]) => [cx, cy, fish.scale]);
 }
 
+// A legacy 3×3 catch is proof of the quest, never merchandise. Keep its shape
+// above to validate old saves before freeing the occupied cells.
+const isMoonFish = item => item.kind === "ocean-sunfish";
+function separateMoonFish(items, moonSecured) {
+  if (!items.some(isMoonFish)) return {items, moonSecured:moonSecured === true};
+  return {items:items.filter(item => !isMoonFish(item)), moonSecured:true};
+}
+
 // Shared harbor and shop prices in drachmas. Stock is for the standalone demo only.
 const IthacaTrade = (() => {
   const baits = {
@@ -94,7 +102,7 @@ const IthacaTrade = (() => {
   const harp = {kind:"golden-harp", name:"Золотая арфа", price:60, effect:"Пять сердец при вываживании"};
   const prices = {"brown-meagre":12, "painted-comber":16, "red-mullet":10, "tub-gurnard":14,
     "pilotfish":12, "john-dory":14, "mediterranean-moray":18, "long-snouted-seahorse":10,
-    "european-anglerfish":14, "atlantic-lizardfish":14, "ocean-sunfish":40, "common-stingray":16};
+    "european-anglerfish":14, "atlantic-lizardfish":14, "common-stingray":16};
   for (const fish of IthacaCatches) {
     const cells = fish.shape.flatMap((row,y) => Array.from(row,(mark,x) => mark === "#" ? [x,y] : null).filter(Boolean));
     Items[fish.kind] = {name:fish.name, type:"fish", basketFish:fish, cells, value:prices[fish.kind]};
@@ -110,10 +118,11 @@ const IthacaTrade = (() => {
   // This is the location boundary. It only carries settled cargo, never pointer or animation state.
   function snapshot(run) {
     if (run.pending || run.fallen.length || run.held) throw Error("Сначала завершите укладку улова.");
+    const {items,moonSecured} = separateMoonFish(run.items,run.moonSecured);
     return {version:1, basket:run.basket, coins:run.coins, instrument:run.instrument,
-      activeBait:run.availableBait ?? run.activeBait ?? "bait-worm", nextId:run.nextId, moonSecured:!!run.moonSecured, ownsCloak:run.ownsCloak,
+      activeBait:run.availableBait ?? run.activeBait ?? "bait-worm", nextId:run.nextId, moonSecured, ownsCloak:run.ownsCloak,
       cloakEquipped:run.ownsCloak && run.cloakEquipped, freeWormId:run.freeWormId,
-      items:run.items.map(({id,kind,x,y,turns,count}) => ({id,kind,x,y,turns,count}))};
+      items:items.map(({id,kind,x,y,turns,count}) => ({id,kind,x,y,turns,count}))};
   }
 
   function restore(run, state) {
@@ -127,9 +136,9 @@ const IthacaTrade = (() => {
     if (state.items.length > size * size) throw Error("Слишком много предметов в корзине.");
     const ids = new Set(), occupied = new Set();
     const items = state.items.map(({id,kind,x,y,turns=0,count=1}) => {
-      if (!Number.isSafeInteger(id) || id<1 || ids.has(id) || !(Object.hasOwn(prices,kind) || Object.hasOwn(baits,kind)) ||
+      if (!Number.isSafeInteger(id) || id<1 || ids.has(id) || !Object.hasOwn(Items,kind) ||
           !Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(turns) || turns<0 || turns>3 ||
-          !Number.isSafeInteger(count) || count<1 || (Object.hasOwn(prices,kind) && count!==1)) throw Error("Некорректный предмет в корзине.");
+          !Number.isSafeInteger(count) || count<1 || (Items[kind].type==="fish" && count!==1)) throw Error("Некорректный предмет в корзине.");
       ids.add(id);
       for (const [dx,dy] of shapeOf(kind,turns)) {
         const col=x+dx, row=y+dy, at=row*size+col;
@@ -140,8 +149,8 @@ const IthacaTrade = (() => {
     });
     const nextId = state.nextId ?? Math.max(0,...ids);
     if (!Number.isSafeInteger(nextId) || nextId < Math.max(0,...ids)) throw Error("Некорректный счётчик предметов.");
-    Object.assign(run,{items,coins,instrument,activeBait,nextId,basket:state.basket,
-      moonSecured:!!state.moonSecured,ownsCloak:state.ownsCloak ?? false,
+    Object.assign(run,separateMoonFish(items,state.moonSecured),{
+      coins,instrument,activeBait,nextId,basket:state.basket,ownsCloak:state.ownsCloak ?? false,
       cloakEquipped:state.ownsCloak === true && (state.cloakEquipped === undefined || state.cloakEquipped === true),
       freeWormId:items.find(item => item.kind==="bait-worm" && item.id===state.freeWormId)?.id,
       offer:null,pending:null,fallen:[]});
@@ -373,8 +382,10 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     if (!super.place(x,y,pointerCell)) return false;
     // The displaced piece under the pointer stays in hand. Settle the rest
     // before showing the sale, so leaving during the animation keeps the coins.
-    const sold = this.fallen.filter(item => item.id!==this.freeWormId);
-    this.fallen = this.fallen.filter(item => item.id===this.freeWormId);
+    const {items,moonSecured} = separateMoonFish(this.fallen,this.moonSecured);
+    this.moonSecured = moonSecured;
+    const sold = items.filter(item => item.id!==this.freeWormId);
+    this.fallen = items.filter(item => item.id===this.freeWormId);
     if (sold.length) {
       for (const item of sold)
         this.coins += (baitResale[item.kind] ?? IthacaTrade.prices[item.kind]) * item.count;
@@ -411,10 +422,11 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
     if (!this.bag) return {count:0,coins:0};
     const hand = this.offer ? null : this.held;
     const loose = [...new Set([hand,...this.fallen,this.pending].filter(Boolean))];
+    const cargo = separateMoonFish(loose,this.moonSecured);
     const plan = Object.create(this);
     plan.items = this.items.map(item => ({...item}));
     let count = 0, coins = 0;
-    for (const item of loose) {
+    for (const item of cargo.items) {
       if (plan.items.some(stored => stored.id === item.id)) continue;
       const bait = IthacaTrade.baits[item.kind];
       if (bait) {
@@ -429,7 +441,7 @@ class IthacaShopRun extends withIthacaBasket(BasketRun) {
       count++;
       coins += IthacaTrade.prices[item.kind];
     }
-    this.items = plan.items;
+    Object.assign(this,separateMoonFish(plan.items,cargo.moonSecured));
     this.coins += coins;
     this.offer = this.pending = null;
     this.fallen = [];
@@ -487,7 +499,7 @@ function chooseFishingBasket(run, basket) {
 function fillFishingBasket(run) {
   const w = run.gridWidth, h = run.gridHeight;
   const choices = Array.from({length: w * h}, () => []);
-  for (const {kind} of IthacaCatches) for (let turns = 0; turns < 4; turns++) {
+  for (const kind of Object.keys(IthacaTrade.prices)) for (let turns = 0; turns < 4; turns++) {
     const shape = shapeOf(kind, turns);
     const width = Math.max(...shape.map(([x]) => x)) + 1;
     const height = Math.max(...shape.map(([, y]) => y)) + 1;

@@ -1,3 +1,22 @@
+/* One HUD across the map, both frames and the native pause dialog. */
+#fish-counter {
+  position: fixed;
+  z-index: 40;
+  top: max(24px, env(safe-area-inset-top));
+  right: max(24px, env(safe-area-inset-right));
+  gap: 16px;
+  pointer-events: none;
+  user-select: none;
+}
+#fish-counter:not([hidden]) { display: flex; }
+#fish-counter img { width: 80px; height: auto; }
+#fish-counter[data-moon="caught"] .moon-empty,
+#fish-counter[data-moon="empty"] .moon-caught { display: none; }
+@media (max-width: 860px), (max-height: 520px) {
+  #fish-counter { top: 12px; right: 12px; gap: 1.8vw; }
+  #fish-counter img { width: min(80px, 9vw, 14vh); }
+}
+
 /* The same control stays above the map and both embedded locations. */
 #harbor-menu {
   position: fixed;

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="66.666667" viewBox="0 0 240 200" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="cosmic-empty-depth" gradientUnits="userSpaceOnUse" x1="96" y1="45" x2="103" y2="158">
+      <stop offset="0" stop-color="#191B2A"/>
+      <stop offset="0.6" stop-color="#282439"/>
+      <stop offset="1" stop-color="#1C1C30"/>
+    </linearGradient>
+    <linearGradient id="cosmic-empty-rim" gradientUnits="userSpaceOnUse" x1="70" y1="36" x2="95" y2="172">
+      <stop offset="0" stop-color="#D7C8F6"/>
+      <stop offset="0.62" stop-color="#BAA4DA"/>
+      <stop offset="1" stop-color="#8C76B4"/>
+    </linearGradient>
+  </defs>
+  <path fill="#08181E" stroke="#08181E" stroke-width="13" d="M10 99 Q12 91 25 85 L30 70 36 76 Q43 73 53 60 L54 68 Q63 63 69 62 L80 42 80 51 103 21 Q97 47 115 36 Q110 54 124 52 Q121 65 134 64 L148 54 148 59 172 50 Q159 65 168 73 L160 81 Q176 95 191 80 L204 65 203 71 Q217 59 230 55 Q213 71 212 79 L218 78 Q209 89 202 102 L213 114 208 113 Q212 132 230 146 C214 144 205 139 199 134 L200 140 Q191 132 185 122 Q179 115 164 121 L168 136 162 134 Q163 145 173 154 Q154 151 145 146 L145 151 130 140 Q119 146 106 147 L115 158 111 158 Q115 169 123 176 Q108 172 98 164 L99 170 Q89 163 85 149 L66 147 69 168 Q61 163 56 144 C41 142 21 129 11 117 Q7 113 10 109 L23 111 12 103Z"/>
+  <path fill="url(#cosmic-empty-depth)" stroke="url(#cosmic-empty-rim)" stroke-width="5.5" d="M10 99 Q12 91 25 85 L30 70 36 76 Q43 73 53 60 L54 68 Q63 63 69 62 L80 42 80 51 103 21 Q97 47 115 36 Q110 54 124 52 Q121 65 134 64 L148 54 148 59 172 50 Q159 65 168 73 L160 81 Q176 95 191 80 L204 65 203 71 Q217 59 230 55 Q213 71 212 79 L218 78 Q209 89 202 102 L213 114 208 113 Q212 132 230 146 C214 144 205 139 199 134 L200 140 Q191 132 185 122 Q179 115 164 121 L168 136 162 134 Q163 145 173 154 Q154 151 145 146 L145 151 130 140 Q119 146 106 147 L115 158 111 158 Q115 169 123 176 Q108 172 98 164 L99 170 Q89 163 85 149 L66 147 69 168 Q61 163 56 144 C41 142 21 129 11 117 Q7 113 10 109 L23 111 12 103Z"/>
+</svg>

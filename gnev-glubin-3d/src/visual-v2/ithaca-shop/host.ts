@@ -12,7 +12,7 @@ export function mountIthacaShop(
   trigger: HTMLButtonElement, assetRoot: URL, transition: SceneTransition,
   getTime: () => PhaseBlend, onEnter: () => void, bridge: MenuBridge, preload: ScenePreload,
 ) {
-  const shopUrl = new URL('ithaca-shop/index.html', assetRoot);
+  const shopUrl = new URL('ithaca-shop/index.html?v=moon-1', assetRoot);
   const dialog = document.createElement('dialog');
   dialog.id = 'ithaca-shop-dialog';
   dialog.setAttribute('aria-label', 'Лавка Итаки');

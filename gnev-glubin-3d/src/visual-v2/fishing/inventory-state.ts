@@ -85,12 +85,18 @@ function readSave() {
   return memorySave;
 }
 
-const cloakListeners = new Set<(state?: ShopState) => void>();
+const voyageListeners = new Set<(state?: ShopState) => void>();
 
-/** One initial update and real equipment changes only; no storage reads in the render loop. */
-export function watchArgosCloak(apply: (equipped: boolean) => void) {
+/** One initial update and real equipment or goal changes only; no storage reads in the render loop. */
+export function watchVoyage(apply: (equipped: boolean) => void, showMoon: (caught: boolean) => void) {
+  let previousMoon: boolean | undefined;
   let previous: boolean | undefined;
   function sync(state?: ShopState) {
+    const caught = state?.moonSecured === true;
+    if (caught !== previousMoon) {
+      previousMoon = caught;
+      showMoon(caught);
+    }
     const equipped = state?.ownsCloak === true && state.cloakEquipped === true;
     if (equipped === previous) return;
     previous = equipped;
@@ -100,10 +106,10 @@ export function watchArgosCloak(apply: (equipped: boolean) => void) {
     if (event.key === ITHACA_SAVE_KEY || event.key === null) sync(readIthacaSave());
   }
   sync(readIthacaSave());
-  cloakListeners.add(sync);
+  voyageListeners.add(sync);
   window.addEventListener('storage', onStorage);
   return () => {
-    cloakListeners.delete(sync);
+    voyageListeners.delete(sync);
     window.removeEventListener('storage', onStorage);
   };
 }
@@ -115,7 +121,7 @@ function writeSave(state: ShopState, checkpoint?: HarborCheckpoint) {
     try { localStorage.setItem(ITHACA_SAVE_KEY, JSON.stringify(memorySave)); }
     catch { storageAvailable = false; }
   }
-  for (const sync of cloakListeners) sync(state);
+  for (const sync of voyageListeners) sync(state);
   return storageAvailable ? 'saved' : 'memory';
 }
 
@@ -129,7 +135,10 @@ export function readHarborCheckpoint() {
 
 export function writeIthacaSave(raw: unknown, checkpoint = readHarborCheckpoint()) {
   const state = readShopState(raw);
-  return state && !damaged ? writeSave(state, checkpoint) : 'invalid';
+  if (!state || damaged) return 'invalid';
+  // A stale frame must not undo the catch. Only startRun writes a fresh voyage.
+  state.moonSecured ||= memorySave?.moonSecured === true;
+  return writeSave(state, checkpoint);
 }
 
 export function saveHarborCheckpoint(checkpoint: HarborCheckpoint) {
@@ -206,7 +215,7 @@ export function loadFishingInventory(assetRoot: URL) {
       return;
     }
     const script = document.createElement('script');
-    script.src = new URL('ithaca-shop/trade.js', assetRoot).href;
+    script.src = new URL('ithaca-shop/trade.js?v=moon-1', assetRoot).href;
     script.onload = () => {
       if (host.VisualV2IthacaInventory) resolve(createFishingInventory(host.VisualV2IthacaInventory));
       else reject(new Error('Каталог корзины недоступен.'));

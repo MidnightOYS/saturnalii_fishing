@@ -56,7 +56,8 @@ export function mountHarborFishing({ preload, host, bridge, assetRoot, width, he
 
   function moonUnavailable() {
     const { track, moonAtNight } = settings.value;
-    return moonAtNight && phase !== 'night' && FISHING_CATCH_CHARTS.find(chart => chart.id === track)?.fish === 'ocean-sunfish';
+    return moonAtNight && phase !== 'night' && FISHING_CATCH_CHARTS.find(chart => chart.id === track)?.fish === 'ocean-sunfish'
+      && !inventory?.getState().moonSecured;
   }
 
   function refresh() {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="66.666667" viewBox="0 0 240 200" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="moon-empty-depth" gradientUnits="userSpaceOnUse" x1="96" y1="45" x2="103" y2="158">
+      <stop offset="0" stop-color="#102125"/>
+      <stop offset="0.6" stop-color="#1A3338"/>
+      <stop offset="1" stop-color="#14272D"/>
+    </linearGradient>
+    <linearGradient id="moon-empty-rim" gradientUnits="userSpaceOnUse" x1="70" y1="36" x2="95" y2="172">
+      <stop offset="0" stop-color="#C4E4DF"/>
+      <stop offset="0.62" stop-color="#98C6C9"/>
+      <stop offset="1" stop-color="#628F99"/>
+    </linearGradient>
+  </defs>
+  <path fill="#08181E" stroke="#08181E" stroke-width="13" d="M10 100 Q10 91 22 82 L29 76 C19 63 22 48 34 38 C28 56 33 67 45 60 Q57 52 57 32 Q68 44 62 60 C74 52 86 50 98 50 C114 48 120 14 157 10 Q139 28 146 51 Q150 58 144 62 Q143 67 154 65 Q164 67 168 79 L165 86 Q170 90 177 86 C193 77 195 52 230 43 Q215 59 216 69 Q213 88 201 102 Q211 112 212 129 Q213 145 227 160 C196 155 189 132 174 119 Q167 114 161 120 L166 125 Q163 139 151 143 Q138 145 145 154 Q140 173 155 190 C124 187 119 161 108 157 Q94 159 81 155 Q82 167 92 176 Q77 173 71 163 L72 173 Q61 168 57 150 Q34 143 13 118 Q8 112 11 109 L21 108 Q17 102 10 100Z"/>
+  <path fill="url(#moon-empty-depth)" stroke="url(#moon-empty-rim)" stroke-width="5.5" d="M10 100 Q10 91 22 82 L29 76 C19 63 22 48 34 38 C28 56 33 67 45 60 Q57 52 57 32 Q68 44 62 60 C74 52 86 50 98 50 C114 48 120 14 157 10 Q139 28 146 51 Q150 58 144 62 Q143 67 154 65 Q164 67 168 79 L165 86 Q170 90 177 86 C193 77 195 52 230 43 Q215 59 216 69 Q213 88 201 102 Q211 112 212 129 Q213 145 227 160 C196 155 189 132 174 119 Q167 114 161 120 L166 125 Q163 139 151 143 Q138 145 145 154 Q140 173 155 190 C124 187 119 161 108 157 Q94 159 81 155 Q82 167 92 176 Q77 173 71 163 L72 173 Q61 168 57 150 Q34 143 13 118 Q8 112 11 109 L21 108 Q17 102 10 100Z"/>
+</svg>

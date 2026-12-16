@@ -116,6 +116,32 @@ module.exports = function patchScene(edit) {
     pen.clearRect(0, 0, pen.canvas.width, pen.canvas.height);
   }`);
 
+  // The standalone deck embeds a second copy of the old trade table.
+  edit(' "ocean-sunfish":40,', '');
+  // A landed moon fish is a story flag in either bay, never a basket item.
+  // Practice and failed fights are handled by resolveFight before land().
+  edit('  get pinnedCatch() {',
+    `  land() {
+    if (this.fish !== "ocean-sunfish") return super.land();
+    this.fish = null;
+    this.enter("idle");
+    if (this.moonSecured) return;
+    this.moonSecured = true;
+    this.caught++;
+    this.inventoryVersion++;
+    window.GDFishingScene?.publish?.();
+  }
+
+  get pinnedCatch() {
+    if (this.moonSecured && this.rhythmFishAt(this.rhythmIndex) === "ocean-sunfish") return false;`);
+  edit('kind !== "ocean-sunfish" || this.isNight()',
+    'kind !== "ocean-sunfish" || (!this.moonSecured && this.isNight())');
+  // Studio basket autofill must not manufacture a quest item either.
+  edit('for (const {kind} of IthacaCatches) for (let turns=0; turns<4; turns++) {',
+    'for (const {kind} of IthacaCatches) if (kind !== "ocean-sunfish") for (let turns=0; turns<4; turns++) {');
+  edit('      if (item.kind === "ocean-sunfish") this.moonSecured = true;\n', '');
+  edit('        if (this.phase === "catch" && item.kind === "ocean-sunfish") this.moonSecured = true;\n', '');
+
   // A shop gift lasts until the next cast. The basket cannot discard it on the boat.
   edit('  discard() {\n    const item = this.held;\n    if (!this.bag || !item) return;\n    this.items = this.items.filter(other => other !== item);',
     `  discard() {

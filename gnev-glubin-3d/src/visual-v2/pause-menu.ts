@@ -19,6 +19,7 @@ export function mountPauseMenu(options: {
   onExit: () => void;
 }) {
   const trigger = document.querySelector<HTMLButtonElement>('#harbor-menu')!;
+  const counter = document.querySelector<HTMLElement>('#fish-counter')!;
   const dialog = document.querySelector<HTMLDialogElement>('#pause-menu')!;
   const audio = dialog.querySelector<HTMLElement>('.pause-audio')!;
   const card = dialog.querySelector<HTMLElement>('.pause-card')!;
@@ -61,8 +62,8 @@ export function mountPauseMenu(options: {
 
   // Bring the same painted button into the native modal's focus scope.
   function moveButton(open: boolean) {
-    if (open) dialog.append(trigger);
-    else dialog.before(trigger);
+    if (open) dialog.append(trigger, counter);
+    else dialog.before(trigger, counter);
     // Resolve the previous rotation after moving between rendering layers.
     trigger.getBoundingClientRect();
     trigger.setAttribute('aria-expanded', String(open));

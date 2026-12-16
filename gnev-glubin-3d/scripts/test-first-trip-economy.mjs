@@ -83,3 +83,32 @@ test('Argos: purchase once, then change the outfit for free across visits and ol
   trade.restore(visit, { ...saved, ownsCloak:false, cloakEquipped:true });
   assert.equal(visit.cloakEquipped, false);
 });
+
+test('The legacy moon fish becomes permanent progress, never a sale or a demo catch', () => {
+  const moon = { id: 8, kind: 'ocean-sunfish', x: 0, y: 0, turns: 0, count: 1 };
+  const ordinary = { id: 1, kind: 'red-mullet', x: 0, y: 3, turns: 0, count: 1 };
+  const run = giftRun(5);
+  const old = { ...trade.snapshot(run), items: [ordinary, moon], nextId: 8 };
+  assert(trade.accepts(old));
+  assert(!trade.accepts({ ...old, items: [{ ...moon, count: 2 }] }));
+  assert(!trade.accepts({ ...old, items: [{ ...moon, x: 4 }] }));
+  trade.restore(run, old);
+  assert.deepEqual(run.items, [ordinary]);
+  assert.equal(run.nextId, 8);
+  assert.equal(run.coins, 5);
+  assert.equal(run.moonSecured, true);
+  assert.equal(run.sell(run.items[0]), 10);
+  assert.deepEqual(run.leave(), { count: 0, coins: 0 });
+  const visit = giftRun();
+  trade.restore(visit, JSON.parse(JSON.stringify(trade.snapshot(run))));
+  assert.equal(visit.moonSecured, true);
+  assert.equal(visit.coins, 15);
+  assert(trade.fillBasket(visit));
+  assert(!visit.items.some(item => item.kind === moon.kind));
+  const loose = giftRun(2);
+  loose.fallen.push(moon);
+  assert.equal(loose.sell(moon), 0);
+  assert.deepEqual(loose.leave(), { count: 0, coins: 0 });
+  assert.equal(loose.coins, 2);
+  assert.equal(loose.moonSecured, true);
+});
