@@ -1,5 +1,7 @@
 import { prepareShoreFilm } from './fishing/shore-film';
 import { pageGraphics } from './graphics';
+import { primeMarket } from './ithaca-shop/market-art';
+import { prologuePath, selectPrologue, smallerPrologue } from './prologue';
 import { createMenuFrame } from './menu';
 import { openingFile, savedMovie, storeMovie, forgetMovie } from './opening-cache';
 
@@ -74,6 +76,8 @@ function fetchMovie(item: Movie, progress: () => void) {
   });
 }
 
+class FrameError extends Error {}
+
 function firstFrame(blob: Blob, target?: HTMLVideoElement) {
   const video = target ?? document.createElement('video');
   return new Promise<void>((resolve, reject) => {
@@ -93,7 +97,7 @@ function firstFrame(blob: Blob, target?: HTMLVideoElement) {
         video.load();
         URL.revokeObjectURL(url);
         if (decoded) resolve(); // Validate the cove, but keep no idle decoder.
-        else reject(new Error('Не удалось открыть видео.'));
+        else reject(new FrameError('Не удалось открыть видео.'));
       }
     }
     video.addEventListener('loadeddata', () => finish(true), { signal: events.signal });
@@ -196,10 +200,10 @@ async function start() {
     await import('./main');
     return;
   }
-  const compact = profile.slow || matchMedia('(max-width:760px), (max-height:500px)').matches;
-  const film = movie('visual-v2/intro/' + (compact ? 'prologue-720.mp4' : 'prologue.mp4'));
   void prepareShoreFilm();
-  const tide = await background();
+  const [tide, selected] = await Promise.all([background(), selectPrologue()]);
+  let filmHeight = selected;
+  let film = movie(prologuePath(filmHeight));
   // One profile for both silent backgrounds. Save-Data and reduced motion
   // use the poster instead of downloading either video.
   const cove = tide && movie(tide.path.includes('tide-4k.') ?
@@ -213,9 +217,17 @@ async function start() {
     water.style.transform = 'translate3d(0,calc(' + ((1 - shown) * 100).toFixed(4) + '% - var(--band)),0)';
     water.setAttribute('aria-valuenow', String(Math.floor(shown * 100)));
   }
+  let primed = false;
+  window.addEventListener('ithaca:prime-art', () => { void primeMarket().catch(() => {}); }, { once: true });
   function progress() {
     const loaded = items.reduce((sum, item) => sum + Math.min(item.total, item.loaded), 0);
-    fill(.925 * loaded / items.reduce((sum, item) => sum + item.total, 0));
+    const fraction = loaded / items.reduce((sum, item) => sum + item.total, 0);
+    fill(.925 * fraction);
+    // Speculative transfers are deliberately outside the menu readiness barrier.
+    if (!primed && fraction >= 1 && !profile.slow && !document.hidden && import.meta.env.VITE_STUDIO !== '1') {
+      primed = true;
+      window.dispatchEvent(new Event('ithaca:prime-art'));
+    }
   }
   const backoff = [700, 2500];
   let failures = 0;
@@ -238,6 +250,18 @@ async function start() {
         return doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!;
       });
     })]);
+    // Retry a transient transfer fault once at the same resolution. A failed
+    // decoder cannot use another copy of the same file. Keep all other movies.
+    const filmIndex = items.indexOf(film);
+    const result = results[filmIndex + 1];
+    const smaller = smallerPrologue(filmHeight);
+    if (result.status === 'rejected' && smaller && navigator.onLine &&
+        (result.reason instanceof FrameError || (film.retry && failures > 0))) {
+      filmHeight = smaller;
+      film = items[filmIndex] = movie(prologuePath(filmHeight));
+      failures = 0;
+      continue;
+    }
     const failed = results.find(result => result.status === 'rejected');
     if (failed) {
       if (!navigator.onLine) {

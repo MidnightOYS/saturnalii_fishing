@@ -1,4 +1,6 @@
 import { pageGraphics } from './graphics';
+import { openingFile } from './opening-cache';
+import { preferredPrologue, prologuePath } from './prologue';
 import type { SceneTransition } from './scene-transition';
 import { mountIntroHold } from './intro-hold';
 import './intro.css';
@@ -252,9 +254,8 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     show('film');
     dialog.showModal();
     film.preload = 'auto';
-    const compact = pageGraphics().slow || matchMedia('(max-width: 760px), (max-height: 500px)').matches;
     if (!film.hasAttribute('src')) {
-      film.src = film.dataset.prepared ?? source(compact ? 'prologue-720.mp4?v=sonilo' : 'prologue.mp4?v=sonilo');
+      film.src = film.dataset.prepared ?? openingFile(prologuePath(preferredPrologue())).path;
     }
     watch(film, () => { void enterLogo(); }, 25000);
   }

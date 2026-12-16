@@ -25,6 +25,9 @@ async function checkOpeningCache(browser) {
   const cacheReady = () => page.waitForFunction(async () =>
     (await (await caches.open('ithaca-opening-v1')).keys()).length === 4, null, {polling:100});
   await cacheReady();
+  const film = page.locator('#intro-film');
+  assert(await film.evaluate(v => v.videoHeight === 1080 && v.readyState >= 2 &&
+    Math.abs(v.duration - 2213 / 24) < .05 && v.paused && v.currentTime === 0));
   files.length = 0;
   await page.reload({waitUntil:'domcontentloaded'});
   await button.waitFor();

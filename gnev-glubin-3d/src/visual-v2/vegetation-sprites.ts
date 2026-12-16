@@ -177,21 +177,41 @@ export class VegetationSprites {
       }
     `,
   });
-  private materials = new Map<VegetationSpecies, ReturnType<typeof makeSpriteMaterial>>();
+  private readonly materials = new Map<VegetationSpecies, ReturnType<typeof makeSpriteMaterial>>();
   private readonly plants = new Map<string, Plant>();
   private activeFrom?: Phase;
   private activeTo?: Phase;
 
-  constructor(private readonly mapHeight: number, maxTextureSize = 4096) {
+  private readonly palettes = new Map<Phase, Promise<void>>();
+
+  constructor(private readonly mapHeight: number, private readonly maxTextureSize = 4096,
+    initialPhase: Phase = 'day') {
+    this.ready = this.prepare(initialPhase);
+  }
+
+  // Load each 24-frame palette with its own map. The shader never samples
+  // a future palette until the entire phase has been installed.
+  prepare(phase: Phase) {
+    const current = this.palettes.get(phase);
+    if (current) return current;
     const assets = new URL('visual-v2/vegetation/compositions/', document.baseURI);
     const species = Object.keys(art) as VegetationSpecies[];
-    this.ready = Promise.all(species.map(async kind => {
-      const load = (phase: Phase) => loadAtlas(new URL(`${kind}-${phase}-wind.webp`, assets), art[kind], maxTextureSize);
-      const [day, evening, night] = await Promise.all([load('day'), load('evening'), load('night')]);
-      return [kind, makeSpriteMaterial({ day, evening, night })] as const;
+    const pending = Promise.all(species.map(async kind => {
+      const url = new URL(`${kind}-${phase}-wind.webp`, assets);
+      const texture = await loadAtlas(url, art[kind], this.maxTextureSize);
+      return [kind, texture] as const;
     })).then(entries => {
-      this.materials = new Map(entries);
+      for (const [kind, texture] of entries) {
+        const existing = this.materials.get(kind);
+        if (existing) existing.textures[phase] = texture;
+        else this.materials.set(kind, makeSpriteMaterial({ day: texture, evening: texture, night: texture }));
+      }
+    }).catch(error => {
+      this.palettes.delete(phase);
+      throw error;
     });
+    this.palettes.set(phase, pending);
+    return pending;
   }
 
   setPlant(id: string, species: VegetationSpecies, placement: PlantPlacement) {

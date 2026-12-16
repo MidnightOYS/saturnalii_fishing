@@ -40,6 +40,19 @@ function serveArt(manifest) {
       return request(entry, detail.background, true);
     });
   });
+  // A bounded head start for both destinations. Reuse the same promises as
+  // the shop and each bay, without parsing the engine or decoding any images.
+  window.addEventListener('ithaca:prime-art', async () => {
+    const water = [...shared.values()].filter(([file])=>/\/bay-(depth|light)-art\.webp$/.test(file));
+    const engine = manifest.find(([file,,,group])=>!group && /\/engine-[a-f0-9]+\.json$/.test(file));
+    let budget = 4600000;
+    for (const entry of [...water,engine]) {
+      if (!entry || active || target || document.hidden || entry[1]>budget) break;
+      budget -= entry[1];
+      try { await request(entry,true); }
+      catch { break; } // The interactive path can retry just this item.
+    }
+  }, {once:true});
   function evictLater() {
     clearTimeout(idle);
     idle = setTimeout(()=>{ if (!active && !target) cache.clear(); },60000);

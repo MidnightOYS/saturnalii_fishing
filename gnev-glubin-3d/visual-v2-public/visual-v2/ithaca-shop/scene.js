@@ -359,20 +359,29 @@ async function start() {
       if (data?.type==="viewport") setShopViewport(data);
       if (data?.type==="prepare") background=data.background;
     };
-    await Promise.all([document.fonts.ready,loadArt(port,marketImages)]);
-    if (background) {
-      // Start fetching the adjacent room while the market lighting bakes.
-      // Entering the market never waits for the workshop.
-      void prepareWorkshop(port).then(()=>{
-        port.postMessage({type:"warm",section:"workshop"});
-      },()=>port.postMessage({type:"warm",section:"unavailable"}));
-      // Share the menu/prologue queue and its throttle with the workshop.
-      // Failure here never blocks entering the market. A visit can retry.
-      void loadDealerArt(port).catch(()=>{});
-    }
-    await yieldLighting();
-    paintPavement(byId("market-pavement").getContext("2d"),0);
-    const maps=await StoaLight.lightMaps();
+    // Only the masonry and paving contribute to the precomputed light maps.
+    // Compute the same four samples while the other market images arrive.
+    const plate = [byId("frame"),byId("column-volutes"),byId("column-palmettes"),byId("unlit"),byId("common-pavement")];
+    const plateReady = loadArt(port,plate);
+    const lighting = plateReady.then(async ()=>{
+      await yieldLighting();
+      paintPavement(byId("market-pavement").getContext("2d"),0);
+      return StoaLight.lightMaps();
+    });
+    const room = Promise.all([plateReady,document.fonts.ready,
+      loadArt(port,marketImages.filter(image=>!plate.includes(image)))]);
+    const [maps] = await Promise.all([lighting,room.then(()=>{
+      if (background) {
+        // Start fetching the adjacent room while the market lighting bakes.
+        // Entering the market never waits for the workshop.
+        void prepareWorkshop(port).then(()=>{
+          port.postMessage({type:"warm",section:"workshop"});
+        },()=>port.postMessage({type:"warm",section:"unavailable"}));
+        // Share the menu/prologue queue and its throttle with the workshop.
+        // Failure here never blocks entering the market. A visit can retry.
+        void loadDealerArt(port).catch(()=>{});
+      }
+    })]);
     await yieldLighting();
     water=new BayWater(byId("bay-water"));
     water.resize(576,565);

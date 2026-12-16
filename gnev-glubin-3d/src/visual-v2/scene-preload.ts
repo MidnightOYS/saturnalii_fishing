@@ -34,7 +34,11 @@ export function scenePreload() {
     while (queue.length && running < slots) {
       const job = queue.shift()!;
       running++;
-      void job.run().finally(() => { running--; resume(); });
+      void job.run().finally(() => {
+        running--;
+        if (shopActive && common && !running && !queue.length) sync();
+        else resume();
+      });
     }
   }
   function resume() {
@@ -45,7 +49,10 @@ export function scenePreload() {
   }
   function sync() {
     onThrottle?.(shouldWait());
-    const next = enabled() && !shopActive && !interrupted && !document.hidden
+    // An idle open shop has no more foreground artwork to compete with.
+    // Continue warming the bays while the player trades or reads upgrades.
+    const shopBusy = shopActive && (!common || running > 0 || queue.length > 0);
+    const next = enabled() && !shopBusy && !interrupted && !document.hidden
       ? nearby ?? (common ? (warmBays ? 'both' : 'common') : null) : null;
     if (next !== sent) {
       sent = next;
@@ -63,7 +70,8 @@ export function scenePreload() {
     add(run: () => Promise<void>, signal: AbortSignal, rank: number) {
       queue.push({ run, signal, rank });
       queue.sort((a, b) => a.rank - b.rank);
-      resume();
+      if (shopActive && sent) sync();
+      else resume();
     },
     shop(open: boolean) {
       shopActive = open;

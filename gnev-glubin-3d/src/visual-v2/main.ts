@@ -545,7 +545,10 @@ async function start(initialTime: number) {
       const submerged = phase === 'day' ? spriteArt.filter(({sprite}) => sprite.submerged) : [];
       const map = await readTiles(phase, renderer.capabilities.maxTextureSize, submerged);
       try {
-        const overlays = await Promise.all(sprites.map(sprite => readImage(overlayFile(sprite, phase))));
+        const [overlays] = await Promise.all([
+          Promise.all(sprites.map(sprite => readImage(overlayFile(sprite, phase)))),
+          vegetationSprites.prepare(phase),
+        ]);
         // Publish the full phase together. A failed layer must never show a mixed map.
         mapArt[phase] = map;
         sprites.forEach((sprite, i) => {
@@ -686,7 +689,7 @@ async function start(initialTime: number) {
     const rect = viewport.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  const vegetationSprites = new VegetationSprites(HEIGHT, renderer.capabilities.maxTextureSize);
+  const vegetationSprites = new VegetationSprites(HEIGHT, renderer.capabilities.maxTextureSize, initialPhase);
   const vegetation = new VegetationEditor({
     panel: element<HTMLElement>('vegetation-editor'),
     toggle: element<HTMLButtonElement>('vegetation-toggle'),

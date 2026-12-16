@@ -1,6 +1,6 @@
 import type { ScenePreload } from '../scene-preload';
-import { currentNetwork, pageGraphics } from '../graphics';
-import adaptive from './adaptive.json';
+import { currentNetwork } from '../graphics';
+import { marketSource, takeMarketImage } from './market-art';
 import { readIthacaSave, writeIthacaSave } from '../fishing/inventory-state';
 import type { MenuBridge, SceneControls } from '../pause-menu';
 import type { PhaseBlend } from '../day-cycle';
@@ -12,7 +12,7 @@ export function mountIthacaShop(
   trigger: HTMLButtonElement, assetRoot: URL, transition: SceneTransition,
   getTime: () => PhaseBlend, onEnter: () => void, bridge: MenuBridge, preload: ScenePreload,
 ) {
-  const shopUrl = new URL('ithaca-shop/index.html?v=moon-1', assetRoot);
+  const shopUrl = new URL('ithaca-shop/index.html?v=plate-1', assetRoot);
   const dialog = document.createElement('dialog');
   dialog.id = 'ithaca-shop-dialog';
   dialog.setAttribute('aria-label', 'Лавка Итаки');
@@ -42,7 +42,6 @@ export function mountIthacaShop(
   let finishLeave: ((success: boolean) => void) | undefined;
   let artRequest: AbortController | undefined;
   const files = new Map<string, Promise<Blob>>();
-  const variants = new Set(adaptive.map(name => name + '.webp'));
   let loadTimer = 0;
   let leaveTimer = 0;
   let settleOpen: (() => void) | undefined;
@@ -119,13 +118,15 @@ export function mountIthacaShop(
   }
 
   async function fetchArt(name: string, signal: AbortSignal) {
-    const height = pageGraphics().height;
-    const sources = [new URL('assets/' + name, shopUrl)];
-    if (name.startsWith('keeper-')) sources.unshift(new URL('adaptive/gestures/' + name, assetRoot));
-    else if (height < 2160 && variants.has(name)) sources.unshift(new URL('adaptive/' + height + '/shop/' + name, assetRoot));
+    const native = new URL('assets/' + name, shopUrl);
+    const selected = marketSource(name, assetRoot);
+    const sources = selected.href === native.href ? [native] : [selected, native];
     for (const url of sources) {
       signal.throwIfAborted();
       try {
+        const early = await takeMarketImage(url);
+        if (early?.size) return early;
+        signal.throwIfAborted();
         const shared: { url: string; background: boolean; task?: Promise<Blob> } = {
           url: url.href, background: !dialog.open,
         };
