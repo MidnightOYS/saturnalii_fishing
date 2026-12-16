@@ -74,7 +74,8 @@ function fetchMovie(item: Movie, progress: () => void) {
   });
 }
 
-function firstFrame(blob: Blob, video: HTMLVideoElement) {
+function firstFrame(blob: Blob, target?: HTMLVideoElement) {
+  const video = target ?? document.createElement('video');
   return new Promise<void>((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const timer = window.setTimeout(() => finish(false), 20000);
@@ -82,7 +83,8 @@ function firstFrame(blob: Blob, video: HTMLVideoElement) {
     function finish(ok: boolean) {
       events.abort();
       clearTimeout(timer);
-      if (ok && video.readyState >= 2) {
+      const decoded = ok && video.readyState >= 2;
+      if (decoded && target) {
         video.dataset.prepared = url;
         urls.add(url);
         resolve();
@@ -90,7 +92,8 @@ function firstFrame(blob: Blob, video: HTMLVideoElement) {
         video.removeAttribute('src');
         video.load();
         URL.revokeObjectURL(url);
-        reject(new Error('Не удалось открыть видео.'));
+        if (decoded) resolve(); // Validate the cove, but keep no idle decoder.
+        else reject(new Error('Не удалось открыть видео.'));
       }
     }
     video.addEventListener('loadeddata', () => finish(true), { signal: events.signal });
@@ -101,7 +104,7 @@ function firstFrame(blob: Blob, video: HTMLVideoElement) {
   });
 }
 
-async function prepareMovie(item: Movie, progress: () => void, target: () => Promise<HTMLVideoElement>) {
+async function prepareMovie(item: Movie, progress: () => void, target?: () => Promise<HTMLVideoElement>) {
   if (item.ready) return;
   if (!item.blob && !item.retry) {
     item.blob = await savedMovie(item);
@@ -114,18 +117,19 @@ async function prepareMovie(item: Movie, progress: () => void, target: () => Pro
   // A failed iframe can be retried without losing downloaded video data.
   for (;;) {
     const blob = item.blob ??= await fetchMovie(item, progress);
-    const video = await target();
-    item.blob = undefined;
+    const video = await target?.();
     try {
       await firstFrame(blob, video);
+      if (target) item.blob = undefined;
       item.ready = true;
       if (!item.fromCache) void storeMovie(item, blob);
       return;
     } catch (error) {
+      item.blob = undefined;
       item.loaded = 0;
       item.retry = true;
       // Even a full-size local copy can be corrupt. Only that case gets one
-      // automatic network attempt. Network failures use the manual retry UI.
+      // automatic network attempt. Network failures use the batch backoff.
       if (!item.fromCache) throw error;
       item.fromCache = false;
       void forgetMovie(item);
@@ -156,7 +160,8 @@ function prepareMenu() {
       try {
         const song = doc.querySelector<HTMLAudioElement>('#song');
         if (song) song.preload = 'auto';
-        await Promise.all([doc.fonts.ready, ...Array.from(doc.images, image => image.decode())]);
+        await Promise.all([doc.fonts.ready, ...Array.from(doc.images, image =>
+          image.closest('#credits') ? image.decode().catch(() => {}) : image.decode())]);
       } catch { return fail(); }
       if (events.signal.aborted) return;
       clearTimeout(timer);
@@ -195,7 +200,12 @@ async function start() {
   const film = movie('visual-v2/intro/' + (compact ? 'prologue-720.mp4' : 'prologue.mp4'));
   void prepareShoreFilm();
   const tide = await background();
-  const items = tide ? [tide, film] : [film];
+  // One profile for both silent backgrounds. Save-Data and reduced motion
+  // use the poster instead of downloading either video.
+  const cove = tide && movie(tide.path.includes('tide-4k.') ?
+    'ithaca-menu/team/team-cove-4k.mp4' : 'ithaca-menu/team/team-cove-1080.mp4');
+  const items = tide && cove ? [tide, film, cove] : [film];
+  let coveFailures = 0;
   let frame: HTMLIFrameElement | undefined;
   let shown = 0;
   function fill(fraction: number) {
@@ -211,10 +221,23 @@ async function start() {
   let failures = 0;
   for (;;) {
     const menu = frame ? Promise.resolve(frame) : prepareMenu().then(value => frame = value);
-    const results = await Promise.allSettled([menu, ...items.map(item => prepareMovie(item, progress, async () => {
-      const doc = item === film ? document : (await menu).contentDocument!;
-      return doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!;
-    }))]);
+    const results = await Promise.allSettled([menu, ...items.map(async item => {
+      if (item === cove) {
+        try { await prepareMovie(item, progress); }
+        catch (error) {
+          // A broken optional background must not lock players out of the game.
+          if (!navigator.onLine || ++coveFailures < 2) throw error;
+          item.ready = true;
+          item.loaded = item.total;
+          progress();
+        }
+        return;
+      }
+      return prepareMovie(item, progress, async () => {
+        const doc = item === film ? document : (await menu).contentDocument!;
+        return doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!;
+      });
+    })]);
     const failed = results.find(result => result.status === 'rejected');
     if (failed) {
       if (!navigator.onLine) {
@@ -227,6 +250,10 @@ async function start() {
       continue;
     }
     break;
+  }
+  if (cove?.blob) {
+    frame!.contentWindow!.postMessage({ channel: 'ithaca-menu', type: 'teamVideo', blob: cove.blob }, location.origin);
+    cove.blob = undefined;
   }
   performance.mark('ithaca:opening-ready');
   fonts.media = 'all';

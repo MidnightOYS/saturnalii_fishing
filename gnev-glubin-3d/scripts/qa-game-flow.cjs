@@ -92,13 +92,20 @@ async function freshGame(page) {
     .contentDocument.querySelector('#tide').currentTime > 0);
   assert.equal(await mainMenu.locator('#tide').evaluate(video => video.videoWidth), 1920);
   await mainMenu.locator('#team').press('Enter');
-  await mainMenu.getByRole('link', { name: 'Проект на GitHub' }).waitFor();
+  await mainMenu.getByRole('link', { name: '@ivanuxxx' }).waitFor();
+  assert.equal(await mainMenu.locator('#credits a[href^="https://t.me/"]').count(), 6);
+  assert(await mainMenu.locator('#tide').evaluate(v => v.paused));
+  await page.waitForFunction(() => document.querySelector('iframe[title="Главное меню"]')
+    .contentDocument.querySelector('#team-cove').currentTime > 0);
   await mainMenu.locator('#credits').press('Escape');
+  await mainMenu.locator('#credits').waitFor({ state: 'hidden' });
   await mainMenu.locator('#new-game').press('Enter');
   await clouds(page).waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await page.locator('#game-intro').isVisible(), false);
   releaseHarbor();
   await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > 0);
+  assert.equal(await page.locator('#intro-film').evaluate(v => getComputedStyle(v).objectFit), 'cover');
+  assert(await page.locator('#intro-hold').evaluate(el => el.clientWidth === innerWidth && el.clientHeight === innerHeight));
   assert(await silent());
   await page.keyboard.down('Space');
   try {

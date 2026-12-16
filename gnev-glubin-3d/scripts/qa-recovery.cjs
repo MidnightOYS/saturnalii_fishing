@@ -21,14 +21,14 @@ async function checkOpeningCache(browser) {
   const button = page.frameLocator('iframe[title="Главное меню"]').locator('#new-game');
   await page.goto(url, {waitUntil:'domcontentloaded'});
   await button.waitFor();
-  assert.deepEqual(files.sort(), ['/ithaca-menu/tide-1080.mp4', '/visual-v2/acoustic-fishing/signal-v3-1080.mp4', '/visual-v2/intro/prologue.mp4']);
+  assert.deepEqual(files.sort(), ['/ithaca-menu/team/team-cove-1080.mp4', '/ithaca-menu/tide-1080.mp4', '/visual-v2/acoustic-fishing/signal-v3-1080.mp4', '/visual-v2/intro/prologue.mp4']);
   const cacheReady = () => page.waitForFunction(async () =>
-    (await (await caches.open('ithaca-opening-v1')).keys()).length === 3, null, {polling:100});
+    (await (await caches.open('ithaca-opening-v1')).keys()).length === 4, null, {polling:100});
   await cacheReady();
   files.length = 0;
   await page.reload({waitUntil:'domcontentloaded'});
   await button.waitFor();
-  assert.deepEqual(files, [], 'All three movies should survive reload');
+  assert.deepEqual(files, [], 'All four movies should survive reload');
   await page.evaluate(async () => {
     const cache = await caches.open('ithaca-opening-v1');
     const key = (await cache.keys()).find(entry => entry.url.includes('prologue.mp4'));

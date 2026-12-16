@@ -1,0 +1,97 @@
+/* Figma 218:2. One uniform scale keeps all six portraits circular. Extra
+   height on laptops reveals more of the shafts below the original crop. */
+#credits {
+  --unit: min(100vw / 1920, 100dvh / 1080);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--mint);
+  background: #012633;
+  line-height: 1;
+  cursor: inherit;
+}
+#credits::backdrop { background: #012633; }
+#team-cove {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.team-stage {
+  position: relative;
+  top: 50%;
+  translate: 0 -50%;
+  width: calc(1600 * var(--unit));
+  height: calc(1080 * var(--unit));
+  margin-inline: auto;
+  padding-top: calc(80 * var(--unit));
+}
+#credits-close {
+  display: flex;
+  align-items: center;
+  font-size: calc(64 * var(--unit));
+  gap: calc(15 * var(--unit));
+  white-space: nowrap;
+}
+#credits-close::before {
+  content: "";
+  background: currentColor;
+  mask: url("back.svg") center / contain no-repeat;
+  width: 1em;
+  height: 1em;
+}
+.team-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: calc(20 * var(--unit));
+  margin: calc(60 * var(--unit)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.team-member {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(20 * var(--unit));
+  white-space: nowrap;
+}
+/* Six extra units in the SVG keep the outer stroke clear of the crop. */
+.team-member .portrait {
+  width: calc(166 * var(--unit));
+  margin: calc(-3 * var(--unit)) 0 calc(7 * var(--unit));
+}
+.team-name {
+  /* The lowercase Cyrillic е is the angular glyph used in the design. */
+  text-transform: lowercase;
+  position: relative;
+  top: var(--unit);
+  font-size: calc(48 * var(--unit));
+  color: white;
+}
+.team-member a {
+  position: relative;
+  font-size: calc(24 * var(--unit));
+  color: inherit;
+  text-decoration: none;
+  transition: color .14s, filter .14s, translate .12s;
+}
+.team-member a::after {
+  content: "";
+  position: absolute;
+  inset: -.35em -.3em;
+}
+.team-member a:active { translate: 0 .035em; }
+.team-member a:focus-visible { outline: none; }
+.team-member .column { width: 88%; }
+@media (prefers-reduced-motion: reduce) {
+  .team-member a { transition: none; }
+}

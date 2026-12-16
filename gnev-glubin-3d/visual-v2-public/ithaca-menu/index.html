@@ -49,8 +49,11 @@ button {
   background: none;
   color: inherit;
   font: inherit;
-  cursor: var(--hand) 7 1, pointer;
   transition: color .14s, filter .14s, translate .12s;
+}
+button, #credits a {
+  cursor: url("hand.png") 7 1, pointer;
+  cursor: var(--hand) 7 1, pointer;
 }
 button:focus-visible { outline: none; }
 button:active { translate: 0 .035em; }
@@ -73,7 +76,8 @@ main {
 .actions, .mixer { display: flex; gap: .625em; }
 .actions { flex-direction: column; align-items: flex-start; }
 .actions button { white-space: nowrap; text-align: left; }
-.actions button:is(:hover, :focus-visible) {
+.actions button:is(:hover, :focus-visible),
+#credits :is(button, a):is(:hover, :focus-visible) {
   color: var(--lit);
   filter: drop-shadow(0 0 .16em #86fcdb52);
 }
@@ -146,7 +150,6 @@ main:has(#continue:not([hidden])) { --mixer-bottom: 4.375em; }
   height: 100%;
   margin: 0;
   opacity: 0;
-  cursor: ns-resize;
   writing-mode: vertical-lr;
   direction: rtl;
   touch-action: none;
@@ -157,13 +160,6 @@ main:has(#continue:not([hidden])) { --mixer-bottom: 4.375em; }
 }
 
 
-dialog { max-width: min(90vw, 560px); padding: 2rem; color: var(--mint); background: #071819f5; border: 1px solid #88ab98; font: 24px/1.35 "Caesar Dressing Cyrillic", Georgia, serif; text-align: center; }
-dialog::backdrop { background: #000a; }
-dialog h2 { margin: 0 0 1rem; font-size: 1.5em; }
-dialog p { margin: .5rem 0; }
-dialog a { color: var(--lit); }
-dialog button { margin-top: 1.5rem; }
-dialog :is(button, a):focus-visible { outline: none; color: var(--lit); text-shadow: 0 0 .16em var(--mint); }
 @media (max-width: 620px) {
   #tide { object-position: 57% center; }
   body::before {
@@ -179,6 +175,8 @@ dialog :is(button, a):focus-visible { outline: none; color: var(--lit); text-sha
   .channel button { display: grid; min-width: 44px; place-items: center; }
 }
 </style>
+<link rel="stylesheet" href="mixer-cursors.css">
+<link rel="stylesheet" href="team/team.css">
 </head>
 <body>
   <video id="tide" muted loop playsinline preload="none" aria-hidden="true" poster="tide-poster.webp"></video>
@@ -204,16 +202,54 @@ dialog :is(button, a):focus-visible { outline: none; color: var(--lit); text-sha
     </div>
   </main>
 
-  <dialog id="credits" aria-labelledby="credits-title">
-    <h2 id="credits-title">Команда</h2>
-    <p>Сатурн Рыбалка</p>
-    <p>Гнев глубин</p>
-    <p><a href="https://github.com/MidnightOYS/saturnalii_fishing" target="_blank" rel="noopener noreferrer">Проект на GitHub</a></p>
-    <button type="button" id="credits-close">Назад</button>
+  <dialog id="credits" aria-label="Команда">
+    <video id="team-cove" muted playsinline preload="none" aria-hidden="true" poster="team/cove-poster.webp?v=56ba4f0688c08071d710"></video>
+    <div class="team-stage">
+      <button type="button" id="credits-close" aria-label="Команда — вернуться в главное меню" autofocus>команда</button>
+      <ul class="team-row">
+        <li class="team-member">
+          <img class="portrait" src="team/ivan.svg" alt="" draggable="false">
+          <span class="team-name">Иван</span>
+          <a href="https://t.me/ivanuxxx" target="_blank" rel="noopener noreferrer">@ivanuxxx</a>
+          <img class="column" src="team/column-02.svg" alt="" draggable="false">
+        </li>
+        <li class="team-member">
+          <img class="portrait" src="team/mikhail.svg" alt="" draggable="false">
+          <span class="team-name">Михаил</span>
+          <a href="https://t.me/mikdices" target="_blank" rel="noopener noreferrer">@mikdices</a>
+          <img class="column" src="team/column-01.svg" alt="" draggable="false">
+        </li>
+        <li class="team-member">
+          <img class="portrait" src="team/elena.svg" alt="" draggable="false">
+          <span class="team-name">Елена</span>
+          <a href="https://t.me/kostenkodesigner" target="_blank" rel="noopener noreferrer">@kostenkodesigner</a>
+          <img class="column" src="team/column-03.svg" alt="" draggable="false">
+        </li>
+        <li class="team-member">
+          <img class="portrait" src="team/maksim.svg" alt="" draggable="false">
+          <span class="team-name">Максим</span>
+          <a href="https://t.me/Lyrist" target="_blank" rel="noopener noreferrer">@Lyrist</a>
+          <img class="column" src="team/column-04.svg" alt="" draggable="false">
+        </li>
+        <li class="team-member">
+          <img class="portrait" src="team/vyacheslav.svg" alt="" draggable="false">
+          <span class="team-name">Вячеслав</span>
+          <a href="https://t.me/Sokolov_k_doske" target="_blank" rel="noopener noreferrer">@Sokolov_k_doske</a>
+          <img class="column" src="team/column-06.svg" alt="" draggable="false">
+        </li>
+        <li class="team-member">
+          <img class="portrait" src="team/ekaterina.svg" alt="" draggable="false">
+          <span class="team-name">Екатерина</span>
+          <a href="https://t.me/keedenN" target="_blank" rel="noopener noreferrer">@keedenN</a>
+          <img class="column" src="team/column-05.svg" alt="" draggable="false">
+        </li>
+      </ul>
+    </div>
   </dialog>
   <audio id="brush" preload="auto" src="brush.wav"></audio>
   <audio id="song" loop preload="none" src="song.mp3"></audio>
   <script src="mixer.js"></script>
+  <script src="team/team-loop.js"></script>
   <script>
 "use strict";
 
@@ -267,14 +303,16 @@ async function chooseVideo() {
   }
   if (request !== videoRequest) return;
   checkingVideo = false;
-  if (visible && !starting && !document.hidden && !still.matches) useVideo(large);
+  if (visible && !starting && !document.hidden && !still.matches && !credits.open) useVideo(large);
 }
 
 function startMedia() {
   if (!visible || starting || document.hidden) return;
-  if (!still.matches && !graphics?.posterOnly) {
+  if (credits.open) syncCove();
+  else if (!still.matches && !graphics?.posterOnly) {
     if (!tide.hasAttribute("src")) {
-      if (!checkingVideo) void chooseVideo();
+      if (tide.dataset.prepared) { tide.src = tide.dataset.prepared; play(tide); }
+      else if (!checkingVideo) void chooseVideo();
     } else if (tide.paused) play(tide);
   }
   if (song.paused && song.volume) play(song);
@@ -298,7 +336,7 @@ function hoverSound() {
   play(brush);
 }
 
-for (const button of document.querySelectorAll("main button")) {
+for (const button of document.querySelectorAll("main button, #credits button, #credits a")) {
   button.addEventListener("pointerenter", hoverSound);
 }
 
@@ -313,9 +351,61 @@ const mixer = mountIthacaMixer(document.querySelector(".mixer"), {
   canToggle: (name, enabled) => !(name === "music" && song.paused && enabled),
   onStart: startMedia
 });
-still.addEventListener("change", () => { if (still.matches) stopTide(); else startMedia(); });
+const credits = byId("credits");
+const cove = byId("team-cove");
+let coveBlob, stopCove;
+function syncCove() {
+  if (!credits.open || !visible || still.matches || graphics?.posterOnly) {
+    stopCove?.();
+    stopCove = undefined;
+    return;
+  }
+  if (document.hidden) {
+    cove.pause();
+    return;
+  }
+  if (stopCove) {
+    if (cove.paused && cove.hasAttribute("src")) play(cove);
+    return;
+  }
+  if (coveBlob && window.playTeamCove) {
+    stopCove = window.playTeamCove(cove, coveBlob);
+  } else if (coveBlob || window === parent || !tide.dataset.prepared) {
+    // Standalone menu or streaming launch without the desktop preloader.
+    const url = coveBlob && URL.createObjectURL(coveBlob);
+    cove.loop = true;
+    cove.src = url || "team/team-cove-1080.mp4?v=28edaa4481e44f4837ca";
+    play(cove);
+    stopCove = () => {
+      cove.pause();
+      cove.removeAttribute("src");
+      cove.load();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }
+}
+byId("team").addEventListener("click", () => {
+  if (!visible || starting || credits.open) return;
+  mixer.close();
+  tide.pause();
+  credits.showModal();
+  syncCove();
+});
+byId("credits-close").addEventListener("click", () => credits.close());
+credits.addEventListener("close", () => {
+  syncCove();
+  if (visible && !credits.open) {
+    byId("team").focus({preventScroll:true});
+    startMedia();
+  }
+});
+still.addEventListener("change", () => {
+  if (still.matches) { stopTide(); syncCove(); }
+  else startMedia();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    cove.pause();
     tide.pause();
     song.pause();
   } else startMedia();
@@ -329,7 +419,9 @@ document.addEventListener("keydown", startMedia);
 // Messages are accepted only from the embedding game on this origin.
 window.addEventListener("message", event => {
   if (event.source !== parent || event.origin !== location.origin || !event.data || event.data.channel !== "ithaca-menu") return;
-  if (event.data.type === "audio") {
+  if (event.data.type === "teamVideo") {
+    coveBlob = event.data.blob;
+  } else if (event.data.type === "audio") {
     mixer.setLevel(event.data.name, event.data.level);
   } else if (event.data.type === "show") {
     graphics = event.data.graphics;
@@ -347,11 +439,10 @@ window.addEventListener("message", event => {
     stopTide();
     for (const media of [song, brush]) media.pause();
     mixer.close();
-    if (byId("credits").open) byId("credits").close();
+    if (credits.open) credits.close();
+    syncCove();
   }
 });
-byId("team").addEventListener("click", () => byId("credits").showModal());
-byId("credits-close").addEventListener("click", () => byId("credits").close());
 for (const [id, action] of [["new-game", "newGame"], ["continue", "continueGame"]]) {
   const button = byId(id);
   button.addEventListener("click", () => {

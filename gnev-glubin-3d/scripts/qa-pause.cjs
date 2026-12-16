@@ -25,11 +25,14 @@ async function run() {
         localStorage.setItem('gnev-glubin.visual-v2.fauna.v1', JSON.stringify({ version: 1, global: { enabled: true, opacity: 65 }, effects: {} }));
       }
       window.stoneSounds = [];
+      window.steelSounds = [];
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function (...args) {
         const playback = play.apply(this, args);
         const sample = this.src.match(/\/(stone-brush|stone-press|brush|press)\.wav/);
         if (sample) playback.then(() => window.stoneSounds.push(sample[1]), () => {});
+        const steel = this.src.match(/\/steel-(hover|open|close)\.wav/);
+        if (steel) playback.then(() => window.steelSounds.push(steel[1]), () => {});
         return playback;
       };
     });
@@ -199,6 +202,14 @@ async function run() {
       await page.keyboard.press('Escape');
       await panel.waitFor({state:'hidden'});
     }
+    await page.evaluate(() => { window.steelSounds.length = 0; });
+    await trigger.hover();
+    await page.waitForFunction(() => window.steelSounds.includes('hover'));
+    await trigger.click();
+    await page.waitForFunction(() => window.steelSounds.includes('open'));
+    await trigger.click();
+    await page.waitForFunction(() => window.steelSounds.includes('close'));
+    assert.deepEqual(await page.evaluate(() => window.steelSounds), ['hover', 'open', 'close']);
     const original = await shop.boundingBox();
     await page.mouse.move(770, 510);
     await page.mouse.wheel(0, -320);
@@ -240,6 +251,11 @@ async function run() {
     await noRing(menu.locator('#continue'));
     await menu.locator('#team').hover();
     await menu.locator('#team').click();
+    const handle = menu.locator('#credits a').first();
+    await handle.hover();
+    const hand = await handle.evaluate(el => getComputedStyle(el).cursor);
+    assert.match(hand, /ithaca-menu\/hand\.png/);
+    assert.equal(hand, await menu.locator('#credits-close').evaluate(el => getComputedStyle(el).cursor));
     await menu.locator('#credits-close').click();
     await menu.locator('#music button').hover();
     assert.deepEqual(await menu.locator('#music .amphora').evaluate(img=>[img.naturalWidth,img.naturalHeight]),[720,1100]);
@@ -248,7 +264,18 @@ async function run() {
     assert(sounds.includes('brush'));
     assert(!sounds.includes('press'));
     console.log('PASS main menu hover sound without click');
-    await menu.locator('#music-volume').press('End');
+    const vessel = menu.locator('#music-volume');
+    const cursor = () => vessel.evaluate(el => getComputedStyle(el).cursor);
+    await vessel.hover();
+    assert.match(await cursor(), /cursor-grab\.png/);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(20, 20);
+      assert.match(await cursor(), /cursor-grip\.png/);
+    } finally { await page.mouse.up(); }
+    assert.match(await cursor(), /cursor-grab\.png/);
+    await menu.locator('#music button').hover();
+    await vessel.press('End');
     await menu.locator('#continue').press('Enter');
     await page.locator('#scene-transition').waitFor({state:'hidden',timeout:30000});
     await trigger.click();

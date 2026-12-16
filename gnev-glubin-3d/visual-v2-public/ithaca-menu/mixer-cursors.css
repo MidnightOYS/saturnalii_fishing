@@ -1,0 +1,14 @@
+/* Same bronze hands and 32px hotspots as the shop's inventory. */
+:is(.mixer, .pause-audio) .track input {
+  cursor: url("../visual-v2/ithaca-shop/assets/cursor-grab.png") 16 17, grab;
+  cursor: image-set(url("../visual-v2/ithaca-shop/assets/cursor-grab.png") 1x,
+                    url("../visual-v2/ithaca-shop/assets/cursor-grab@2x.png") 2x) 16 17, grab;
+}
+
+/* Pointer capture keeps the slider moving outside the vessel. The cursor
+   must follow it even over the backdrop and other controls. */
+html.dragging-volume, html.dragging-volume * {
+  cursor: url("../visual-v2/ithaca-shop/assets/cursor-grip.png") 16 17, grabbing !important;
+  cursor: image-set(url("../visual-v2/ithaca-shop/assets/cursor-grip.png") 1x,
+                    url("../visual-v2/ithaca-shop/assets/cursor-grip@2x.png") 2x) 16 17, grabbing !important;
+}

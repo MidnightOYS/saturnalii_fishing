@@ -27,13 +27,17 @@ export function mountPauseMenu(options: {
   const samples = {
     brush: new Audio('./visual-v2/ithaca-shop/assets/stone-brush.wav'),
     press: new Audio('./visual-v2/ithaca-shop/assets/stone-press.wav'),
+    steelHover: new Audio('./visual-v2/pause/steel-hover.wav'),
+    steelOpen: new Audio('./visual-v2/pause/steel-open.wav'),
+    steelClose: new Audio('./visual-v2/pause/steel-close.wav'),
   };
   function play(kind: keyof typeof samples) {
     if (!volume) return;
     const voice = samples[kind].cloneNode() as HTMLAudioElement;
-    voice.volume = (kind === 'brush' ? .21 : .28) * volume / 100;
+    const hover = kind === 'brush' || kind === 'steelHover';
+    voice.volume = (hover ? .21 : .28) * volume / 100;
     voice.preservesPitch = false;
-    voice.playbackRate = kind === 'brush' ? .965 + Math.random() * .07 : .98 + Math.random() * .04;
+    voice.playbackRate = hover ? .965 + Math.random() * .07 : .98 + Math.random() * .04;
     void voice.play().catch(() => {});
   }
   for (const button of card.querySelectorAll('button')) {
@@ -80,7 +84,24 @@ export function mountPauseMenu(options: {
     moveButton(false);
     options.onPause(false);
   }
-  trigger.addEventListener('click', () => dialog.open ? close() : open());
+  // Moving the same icon into the dialog can fire a second pointerenter.
+  let overIcon = false;
+  trigger.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'touch' || overIcon) return;
+    overIcon = true;
+    play('steelHover');
+  });
+  trigger.addEventListener('pointerleave', event => {
+    const bounds = trigger.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX >= bounds.right ||
+        event.clientY < bounds.top || event.clientY >= bounds.bottom) overIcon = false;
+  });
+  trigger.addEventListener('click', () => {
+    const wasOpen = dialog.open;
+    if (wasOpen) close();
+    else open();
+    if (dialog.open !== wasOpen) play(wasOpen ? 'steelClose' : 'steelOpen');
+  });
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   dialog.querySelector('#pause-resume')!.addEventListener('click', close);

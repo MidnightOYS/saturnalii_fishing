@@ -199,7 +199,6 @@
 }
 .pause-audio .track input {
   opacity: 0;
-  cursor: ns-resize;
   writing-mode: vertical-lr;
   direction: rtl;
   pointer-events: auto;

@@ -243,6 +243,7 @@ const mountIthacaMixer = (() => {
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     let active = null;
     let dragging = null;
+    let pointerId;
     let hoverTimer;
 
     function show(channel) {
@@ -269,6 +270,16 @@ const mountIthacaMixer = (() => {
         if (active && !active.matches(":hover") && !active.querySelector(":focus-visible")) show(null);
       }, 300);
     }
+
+    function releaseDrag() {
+      if (!dragging) return;
+      const slider = dragging.querySelector("input");
+      dragging = null;
+      document.documentElement.classList.remove("dragging-volume");
+      if (slider.hasPointerCapture(pointerId)) slider.releasePointerCapture(pointerId);
+      delayClose();
+    }
+    window.addEventListener("blur", releaseDrag);
 
     function setupChannel(channel) {
       const name = channel.dataset.audio || channel.id;
@@ -320,7 +331,8 @@ const mountIthacaMixer = (() => {
         if (!channel.contains(event.relatedTarget) && active === channel && !dragging) show(null);
       });
       channel.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !dragging) {
+        if (event.key === "Escape") {
+          releaseDrag();
           button.focus({preventScroll: true});
           show(null);
         }
@@ -344,8 +356,10 @@ const mountIthacaMixer = (() => {
         if (!event.isPrimary || event.button !== 0 || dragging) return;
         event.preventDefault();
         show(channel);
-        dragging = channel;
         slider.setPointerCapture(event.pointerId);
+        pointerId = event.pointerId;
+        dragging = channel;
+        document.documentElement.classList.add("dragging-volume");
         slider.focus({preventScroll: true});
         follow(event);
         onStart();
@@ -359,9 +373,8 @@ const mountIthacaMixer = (() => {
         if (slider.hasPointerCapture(event.pointerId)
             && !channel.contains(document.elementFromPoint(event.clientX, event.clientY))) slider.blur();
       });
-      slider.addEventListener("lostpointercapture", () => {
-        dragging = null;
-        delayClose();
+      slider.addEventListener("lostpointercapture", event => {
+        if (dragging === channel && event.pointerId === pointerId) releaseDrag();
       });
       slider.addEventListener("input", () => {
         setLevel(slider.valueAsNumber);
@@ -378,7 +391,7 @@ const mountIthacaMixer = (() => {
     return {
       setLevel(name, value) { setters.get(name)?.(value); },
       close() {
-        dragging = null;
+        releaseDrag();
         show(null);
       }
     };

@@ -71,7 +71,13 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     completeLoad?.();
     completeLoad = undefined;
   }
+  // A sandboxed frame can keep a stale display mode after the host toggles F11.
+  const windowed = matchMedia('(display-mode: browser)');
+  function updateFilmFit() {
+    port?.postMessage({ type: 'shore-viewport', windowed: windowed.matches });
+  }
   function cleanFrame() {
+    windowed.removeEventListener('change', updateFilmFit);
     screening = false;
     onReeling(false);
     loaded();
@@ -272,7 +278,11 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     lastTime = getTime();
     port.postMessage({ type: 'controls', value: bridge.controls() });
     port.postMessage({ type: 'open', mode, state, settings, chartId, location, time: lastTime });
-    if (shore) void sendFilm();
+    if (shore) {
+      windowed.addEventListener('change', updateFilmFit);
+      updateFilmFit();
+      void sendFilm();
+    }
     if (mode === 'deck' && state.ownsCloak && state.cloakEquipped) {
       // Share the cached blob with the sandbox so its canvas stays origin-clean.
       // The cosmetic can finish loading after the deck opens.

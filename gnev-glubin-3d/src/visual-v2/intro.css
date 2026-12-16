@@ -40,6 +40,11 @@ body:has(#game-intro[open]) :is(#studio-dock, #ithaca-shop-trigger, #vignette, #
   background: var(--gd-bg-canvas);
 }
 
+@media (display-mode: browser) {
+  /* Some shots include 12px horizontal mattes in the 1080p source. */
+  .intro__film { object-fit: cover; scale: 1.026; }
+}
+
 .intro__logo { object-fit: cover; }
 .intro__logo:not([data-ready]) { visibility: hidden; }
 

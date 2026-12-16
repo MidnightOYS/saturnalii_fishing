@@ -209,6 +209,10 @@
       handleClose();
       return;
     }
+    if (type === 'shore-viewport') {
+      document.getElementById('shore-house-film')?.toggleAttribute('data-windowed', data.windowed === true);
+      return;
+    }
     if (type === 'shore-clip' && data.clip instanceof Blob) {
       api?.prepareShoreFilm?.(data.clip);
       return;

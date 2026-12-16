@@ -1,4 +1,4 @@
-/* Same contain rectangle as the prologue, including letterboxed screens. */
+/* Follow the visible film area, without scaling the skip controls. */
 #intro-hold {
   position: absolute;
   inset: 0;
@@ -8,6 +8,9 @@
   container-type: inline-size;
   isolation: isolate;
   z-index: 3;
+}
+@media (display-mode: browser) {
+  #intro-hold { width: 100%; height: 100%; }
 }
 #intro-hold[hidden] { display: none; }
 #intro-hold .ik-hit {
