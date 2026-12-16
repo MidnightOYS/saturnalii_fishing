@@ -1,4 +1,4 @@
-/* Figma 218:2. One uniform scale keeps all six portraits circular. Extra
+/* Figma 219:4605. One uniform scale keeps all six portraits circular. Extra
    height on laptops reveals more of the shafts below the original crop. */
 #credits {
   --unit: min(100vw / 1920, 100dvh / 1080);
@@ -92,6 +92,21 @@
 .team-member a:active { translate: 0 .035em; }
 .team-member a:focus-visible { outline: none; }
 .team-member .column { width: 88%; }
+.team-member--exiled .portrait {
+  margin: calc(-1 * var(--unit)) 0 calc(9 * var(--unit));
+}
+.team-verdict {
+  color: #d56161;
+  font-size: calc(32 * var(--unit));
+  line-height: calc(35 * var(--unit));
+  height: calc(92 * var(--unit));
+  text-align: center;
+  text-transform: lowercase;
+}
+/* Unlike the full shafts, the broken column ends at the frame edge. */
+.team-member--exiled .column {
+  translate: 0 max(0px, calc(50dvh - 540 * var(--unit)));
+}
 @media (prefers-reduced-motion: reduce) {
   .team-member a { transition: none; }
 }

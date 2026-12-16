@@ -93,7 +93,15 @@ async function freshGame(page) {
   assert.equal(await mainMenu.locator('#tide').evaluate(video => video.videoWidth), 1920);
   await mainMenu.locator('#team').press('Enter');
   await mainMenu.getByRole('link', { name: '@ivanuxxx' }).waitFor();
-  assert.equal(await mainMenu.locator('#credits a[href^="https://t.me/"]').count(), 6);
+  const members = mainMenu.locator("#credits .team-member");
+  assert.equal(await members.count(), 6);
+  assert.deepEqual(await members.locator(".team-name").allTextContents(),
+    ["Иван", "Михаил", "Елена", "Вячеслав", "Екатерина"]);
+  assert.equal(await mainMenu.locator('#credits a[href^="https://t.me/"]').count(), 5);
+  assert.equal(await members.last().locator("a, button").count(), 0);
+  assert.equal(await members.last().locator(".team-verdict").evaluate(el => el.innerHTML),
+    "С позором<br>изгнан из<br>полиса");
+  await members.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
   assert(await mainMenu.locator('#tide').evaluate(v => v.paused));
   await page.waitForFunction(() => document.querySelector('iframe[title="Главное меню"]')
     .contentDocument.querySelector('#team-cove').currentTime > 0);
