@@ -164,7 +164,7 @@ function createFishingInventory(model: TradeModel) {
     writeSave({
       version: 1, basket: 'wicker', coins: 0, instrument: 'wooden-harp', activeBait: 'bait-worm',
       nextId: 1, moonSecured: false, ownsCloak: false,
-      items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: afterDeath ? 1 : 7 }],
+      items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: afterDeath ? 1 : 9 }],
     }, checkpoint);
   }
 

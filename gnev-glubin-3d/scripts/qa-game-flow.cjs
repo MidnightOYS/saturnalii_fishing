@@ -128,7 +128,7 @@ async function freshGame(page) {
   assert.equal(await checkWaves(page), 2);
   assert.equal((await readSave(page)).checkpoint.time,0);
   const startingSave = await readSave(page);
-  assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 7 }]);
+  assert.deepEqual(startingSave.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 9 }]);
   assert.equal(startingSave.coins, 0);
   assert.equal(startingSave.instrument, 'wooden-harp');
   assert.equal(startingSave.basket, 'wicker');
