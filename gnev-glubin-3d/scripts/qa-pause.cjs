@@ -105,7 +105,7 @@ async function run() {
     for (const [width,height] of [[1920,1080],[1440,900]]) {
       await page.setViewportSize({width,height});
       const box = await card.boundingBox();
-      assert.deepEqual(await trigger.boundingBox(), {x:40, y:40, width:60, height:60});
+      assert.deepEqual(await trigger.boundingBox(), {x:24, y:24, width:60, height:60});
       assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
       assert(box.x > 0 && box.y > 0 && box.x + box.width <= width && box.y + box.height <= height);
       assert(box.x > 100 || box.y > 100);

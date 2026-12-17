@@ -1,9 +1,12 @@
 /* One HUD across the map, both frames and the native pause dialog. */
-#fish-counter {
+#harbor-menu, #fish-counter {
+  --hud-edge: 24px;
   position: fixed;
   z-index: 40;
   top: max(24px, env(safe-area-inset-top));
-  right: max(24px, env(safe-area-inset-right));
+}
+#fish-counter {
+  right: max(var(--hud-edge), env(safe-area-inset-right));
   gap: 16px;
   pointer-events: none;
   user-select: none;
@@ -13,20 +16,18 @@
 #fish-counter[data-moon="caught"] .moon-empty,
 #fish-counter[data-moon="empty"] .moon-caught { display: none; }
 @media (max-width: 1152px), (max-height: 600px) {
-  #fish-counter { right: max(12px, env(safe-area-inset-right)); gap: 12px; }
+  #harbor-menu, #fish-counter { --hud-edge: 12px; }
+  #fish-counter { gap: 12px; }
   #fish-counter img { width: 60px; }
 }
 /* With a full-width tab strip, keep the same row just below the shop controls. */
 @media (orientation: portrait), (max-width: 860px) {
-  body:has(> #ithaca-shop-dialog[open]) #fish-counter { top: max(54px, min(10vw, 9.5dvh)); }
+  body:has(> #ithaca-shop-dialog[open]) :is(#harbor-menu, #fish-counter) { top: max(54px, min(10vw, 9.5dvh)); }
 }
 
 /* The same control stays above the map and both embedded locations. */
 #harbor-menu {
-  position: fixed;
-  z-index: 40;
-  top: 40px;
-  left: 40px;
+  left: max(var(--hud-edge), env(safe-area-inset-left));
   width: 60px;
   height: 60px;
   container-type: inline-size;
@@ -38,6 +39,8 @@
 }
 #harbor-menu:focus-visible { outline: none; }
 .pause-mark {
+  /* Match visible edges despite the padding in the two strokes. Keep the 60px target. */
+  translate: -11px -2px;
   position: absolute;
   inset: 0;
   opacity: .76;

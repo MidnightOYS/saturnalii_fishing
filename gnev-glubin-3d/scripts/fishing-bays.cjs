@@ -24,14 +24,81 @@ module.exports = function splitBays(source) {
     '    this.foregroundEmpty = !!empty;\n    if (empty) return;');
   replace('    const ctx = this.overlay;\n    this.dolly = camera.dolly;',
     '    const ctx = this.overlay;\n    this.foregroundEmpty = false;\n    this.dolly = camera.dolly;');
+  // Use the same wake margin for both canvas invalidation and sprite culling.
+  // Keep the grab sequence visible even when the original swimmer left frame.
+  replace('  drawSchool(ctx,bow) {',
+    `  onScreen(e,camera) {
+    const radius = this.width(e) * camera.zoom;
+    return Math.abs(e.x * camera.zoom + camera.dx - 800) <= camera.frameWidth / 2 + radius;
+  }
+  drawSchool(ctx,bow) {`);
+  replace('    const camera=bow.camera, left=((1600-camera.frameWidth)/2-camera.dx)/camera.zoom;\n    const right=left+camera.frameWidth/camera.zoom;',
+    '    const camera=bow.camera;');
+  replace('      const margin=this.width(e);\n      if (e.x+margin<left || e.x-margin>right) continue;',
+    '      if (!this.onScreen(e,camera)) continue;');
+  // Keep the full pixel density and lighting, but only composite the strip of
+  // sea containing visible swimmers. Bite spray and the rescue use the full view.
   replace('    drawBiteSplash,\n    drawSwimmers(ctx)',
-    '    get hasSwimmers() { return !!(bow.enemies.length || biteSplash); },\n    drawBiteSplash,\n    drawSwimmers(ctx)');
+    `    swimmerBounds() {
+      if (biteSplash || bow.captor) return [0,900];
+      let top=900, bottom=0;
+      for (const e of bow.enemies) {
+        if (e===bow.pounce?.enemy || !actors.onScreen(e, painting)) continue;
+        const y=e.y*painting.zoom+painting.dy, r=actors.width(e)*painting.zoom;
+        // Allow for emergence, dodges, the impact burst and wake.
+        top=Math.min(top,y-1.10*r-4);
+        bottom=Math.max(bottom,y+.14*r+4);
+      }
+      return top<bottom ? [Math.max(0,top),Math.min(900,bottom)] : null;
+    },
+    drawBiteSplash,
+    drawSwimmers(ctx)`);
+  replace('    for (const ctx of [swimmers, ...(controls.effects?.contexts || [])]) {',
+    `    swimmerHeight = h;
+    swimmerWidth = w;
+    swimmerTop = -1;
+    swimmers.canvas.width = fullW;
+    // Allocate the usual strip over the approach before the first wave.
+    fitSwimmers([360,360]);
+    for (const ctx of controls.effects?.contexts || []) {`);
   replace('  function render(elapsed = 0, frameTime = performance.now()) {',
-    '  let swimmersDirty = false;\n  function render(elapsed = 0, frameTime = performance.now()) {');
+    `  let swimmerWidth, swimmerHeight, swimmerTop = -1, swimmersDirty = false;
+  function fitSwimmers(bounds) {
+    const canvas=swimmers.canvas, h=swimmerHeight;
+    const top=Math.floor(bounds[0]*h/900), bottom=Math.ceil(bounds[1]*h/900);
+    const span=(bottom-top)/h;
+    // Reuse a few fixed sizes. Move only by whole backing pixels, and only
+    // when the next drawing would cross an edge of the current window.
+    const small=Math.ceil(h*.40), medium=Math.ceil(h*.66);
+    // Leave room between the grow and shrink thresholds when aiming.
+    const fitsSmall=span<=(swimmersDirty && canvas.height>small ? .31 : .36);
+    const fitsMedium=span<=(swimmersDirty && canvas.height>medium ? .56 : .61);
+    const height=fitsSmall ? small : fitsMedium ? medium : h;
+    const resize=height!==canvas.height;
+    if (resize || swimmerTop<0 || top<swimmerTop || bottom>swimmerTop+height) {
+      swimmerTop=Math.max(0,Math.min(h-height,Math.round((top+bottom-height)/2)));
+      if (resize) canvas.height=height;
+      canvas.style.height=(100*height/h)+"%";
+      canvas.style.transform="translateY("+(100*swimmerTop/height)+"%)";
+      swimmers.setTransform(swimmerWidth/1600,0,0,h/900,(canvas.width-swimmerWidth)/2,-swimmerTop);
+    }
+    if (!resize && swimmersDirty) clearSwimmers();
+  }
+  function clearSwimmers() {
+    swimmers.save();
+    swimmers.resetTransform();
+    swimmers.clearRect(0,0,swimmers.canvas.width,swimmers.canvas.height);
+    swimmers.restore();
+  }
+  function render(elapsed = 0, frameTime = performance.now()) {`);
   replace('    swimmers.clearRect(screenLeft - 1, 0, camera.frameWidth + 2, 900);',
-    '    if (swimmersDirty) swimmers.clearRect(screenLeft - 1, 0, camera.frameWidth + 2, 900);\n' +
-    '    swimmersDirty = controls.hasSwimmers;\n    if (swimmersDirty) {');
-  replace('    swimmers.restore();', '    swimmers.restore();\n    }');
+    `    const bounds=controls.swimmerBounds();
+    if (bounds) fitSwimmers(bounds);
+    else if (swimmersDirty) clearSwimmers();
+    swimmersDirty=!!bounds;
+    if (bounds) {`);
+  replace('    controls.drawBiteSplash(swimmers, frameTime);\n    swimmers.restore();',
+    '    controls.drawBiteSplash(swimmers, frameTime);\n    swimmers.restore();\n    }');
   replace('    bowView.clearRect(screenLeft - 1, 0, camera.frameWidth + 2, 900);',
     '    if (controls.overlayDirty) bowView.clearRect(screenLeft - 1, 0, camera.frameWidth + 2, 900);');
   replace('      const waterTop = painting.project([0, painting.horizon])[1];',
@@ -61,6 +128,11 @@ module.exports = function splitBays(source) {
   });
   assert.equal(clouds, 2);
   between('<canvas id="bay-temple"', '<canvas id="bay-coast"', slot('temple'), trident, 'temple');
+  // A complex clip over animated SVG gradients can stall the first attack
+  // on Chromium. Keep the same eyelid path as an alpha mask at native size.
+  replace('<clipPath id="wreck-lids">\n                  <path ', '<mask id="wreck-lids" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="760" height="560">\n                  <path fill="white" ');
+  replace('</clipPath>\n                <radialGradient id="wreck-sclera"', '</mask>\n                <radialGradient id="wreck-sclera"');
+  replace('<g clip-path="url(#wreck-lids)">', '<g mask="url(#wreck-lids)">');
   between('<canvas id="wreck-sanctuary"', '<span id="wave-beacon"', slot('wrecks'), shipwreck, 'wrecks');
   between('<span id="wave-beacon"', '\n    </div>\n  </div>', slot('houses'), trident, 'houses');
   between('<div id="bay-switch"', '<img id="wreck-olives"', '');

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { continueGame } = require('./qa-game-entry.cjs');
+const nightArtCount = 28;
 const url = process.env.GG_QA_URL || 'http://127.0.0.1:4174/';
 assert.equal(new URL(url).hostname, '127.0.0.1');
 
@@ -22,7 +23,7 @@ async function run(width, height, reducedMotion = 'no-preference', instrument = 
       const file = require('node:fs').readFileSync('dist/fishing-art.js', 'utf8');
       const manifest = JSON.parse(file.slice(file.lastIndexOf('})([') + 3, file.lastIndexOf(');')));
       const night = manifest.filter(entry => entry[3] === 'night');
-      assert.equal(night.length, 28);
+      assert.equal(night.length, nightArtCount);
       const gate = new Promise(resolve => { releaseNight = resolve; });
       await page.route('**/' + night[0][0].split('/').pop(), async route => {
         requested = true;
@@ -116,7 +117,7 @@ async function run(width, height, reducedMotion = 'no-preference', instrument = 
       releaseNight();
       await page.locator(selector).waitFor({ state: 'detached', timeout: 30000 });
       assert.equal(await frame.evaluate(() => [...document.querySelectorAll('img[data-night-slot]')]
-        .filter(image => image.naturalWidth && image.naturalHeight).length), 28);
+        .filter(image => image.naturalWidth && image.naturalHeight).length), nightArtCount);
     }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ width, height, enter, ...result }));

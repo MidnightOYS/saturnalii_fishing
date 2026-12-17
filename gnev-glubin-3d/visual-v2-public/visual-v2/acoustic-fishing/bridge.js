@@ -174,6 +174,10 @@
 
   window.GDFishingScene = {
     leave: handleClose, died: emitDeath,
+    abyssFilm() {
+      this.screening = true;
+      send({ type: 'abyss-film' });
+    },
     shoreFilm(event) {
       this.screening = event === 'start';
       send({ type: 'shore-film', event });

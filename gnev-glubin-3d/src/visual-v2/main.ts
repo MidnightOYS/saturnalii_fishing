@@ -961,9 +961,13 @@ async function start(initialTime: number) {
       writeIthacaSave(state, checkpoint());
       if (firstMoon && moonCaught) playMoonCue();
     },
-    onDeath() {
-      resetRun(true);
-      status.textContent = 'Одиссей погиб. Новый поход начался с одной бесплатной наживкой.';
+    async onDeath() {
+      gameMusic.stop();
+      gameMusic.prepare('harbour');
+      resetRun();
+      // A voyage resumed at night may not have loaded the daylight map yet.
+      await prepareClock(0);
+      status.textContent = 'Одиссей погиб. Начался новый поход.';
       status.hidden = false;
       clearTimeout(deathNotice);
       deathNotice = window.setTimeout(() => { status.hidden = true; }, 7000);
@@ -1023,7 +1027,7 @@ async function start(initialTime: number) {
   }
   let stopWatchingVoyage: (() => void) | undefined;
   let deathNotice = 0;
-  function resetRun(afterDeath: boolean) {
+  function resetRun() {
     enableEffects();
     clearTimeout(deathNotice);
     status.hidden = true;
@@ -1032,21 +1036,18 @@ async function start(initialTime: number) {
     zoomGoal = initialZoom;
     inputDirection = 0;
     pendingReverse = 0;
-    if (afterDeath) placeBoat(SPAWN);
-    else placeBoat(NEW_GAME, shopPier);
+    placeBoat(NEW_GAME, shopPier);
     applyGoalImmediately();
-    if (afterDeath) {
-      gameMusic.stop();
-      gameMusic.prepare(0);
-    }
-    firstCasts = afterDeath ? undefined : 0;
-    if (!afterDeath) nightSeen = false;
+    firstCasts = 0;
+    nightSeen = false;
+    firstOuting = false;
     dayCycle.restoreTime(0, true);
     gameTime = dayCycle.advance(0, reducedMotion.matches);
     gameStarted = true;
-    inventory.startRun(checkpoint(), afterDeath);
+    transition.prepare(gameTime.from);
+    inventory.startRun(checkpoint());
     stopWatchingVoyage ??= watchVoyage(boat.setDogCloak, showMoon);
-    firstFramePending = !afterDeath;
+    firstFramePending = intro.active;
     acousticFishingSettings.syncEquipment();
   }
   function restoreRun() {
@@ -1385,7 +1386,7 @@ async function launch(newGame: boolean) {
       const game = await loading;
       if (!game) return;
       await game.prepareClock(0);
-      game.resetRun(false);
+      game.resetRun();
     } else {
       let restored = false;
       await transition.run(async () => {

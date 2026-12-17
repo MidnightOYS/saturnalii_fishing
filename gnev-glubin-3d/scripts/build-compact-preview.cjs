@@ -98,15 +98,12 @@ async function packScene(index) {
     pattern.lastIndex = last = end;
   }
   chunks.push(html.slice(last));
-  // This early script precedes the importer's editable tail. Wait for the
-  // actual image URL instead of fetching the page from inside the sandbox.
-  const wave = 'async function prepareWaveRows(image, side) {';
-  const template = chunks.join('').replace(wave, wave + `
-  if (!image.hasAttribute('src')) {
-    image.addEventListener('load', () => prepareWaveRows(image, side), {once:true});
-    return;
-  }`);
-  assert(template.includes("() => prepareWaveRows(image, side)"));
+  const template = chunks.join('');
+  assert(!template.includes('prepareWaveRows') && !template.includes('WaveSheets'));
+  for (const kind of ['shoal','abyss']) {
+    for (const id of ['', '-grab', '-carry', '-fangs'])
+      assert(template.includes('id="wave-' + kind + id + '"'), 'Missing swimmer layer: ' + kind + id);
+  }
   assert(refs.length > 0 && !/data:(image|font)\/[^;]+;base64,/.test(template));
   const {engine, trident, shipwreck, shared:base, a, b} = require('./fishing-bays.cjs')(template);
   const night = new Set();

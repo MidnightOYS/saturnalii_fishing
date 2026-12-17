@@ -9,3 +9,28 @@
 .acoustic-prototype-close { position: absolute; z-index: 1; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); box-shadow: 0 3px 15px var(--gd-bg-canvas); }
 .acoustic-prototype-close span { padding-left: 6px; font-size: 19px; }
 .acoustic-prototype-notice { position: absolute; z-index: 1; top: max(56px, calc(env(safe-area-inset-top) + 52px)); right: 8px; max-width: min(320px, calc(100% - 16px)); margin: 0; padding: 8px 12px; color: var(--gd-warning-fg); background: var(--gd-bg-hud); }
+
+.abyss-ending {
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; place-items: center;
+  outline: none; background: #000;
+  cursor: image-set(url("/ithaca-menu/arrow.png") 1x, url("/ithaca-menu/arrow@2x.png") 2x) 1 1, default;
+}
+#acoustic-prototype-dialog button.abyss-restart {
+  border: 0; padding: 0; outline: none; background: none;
+  color: #88ab98; white-space: nowrap; user-select: none;
+  font: 400 min(100vw / 12, 100dvh / 6.75)/1 "Caesar Dressing Cyrillic", Georgia, serif;
+  transition: color .14s, filter .14s, translate .12s;
+  cursor: image-set(url("/ithaca-menu/hand.png") 1x, url("/ithaca-menu/hand@2x.png") 2x) 7 1, pointer;
+}
+#acoustic-prototype-dialog .abyss-restart:disabled { pointer-events: none; }
+#acoustic-prototype-dialog .abyss-restart:enabled:is(:hover, :focus-visible) {
+  color: #d3f7de; filter: drop-shadow(0 0 .16em #86fcdb52);
+}
+#acoustic-prototype-dialog .abyss-restart:active { translate: 0 .035em; }
+@media (max-width: 620px) {
+  #acoustic-prototype-dialog button.abyss-restart { font-size: min(clamp(48px, 12vw, 80px), 17vw, 35dvh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #acoustic-prototype-dialog button.abyss-restart { transition: none; }
+}

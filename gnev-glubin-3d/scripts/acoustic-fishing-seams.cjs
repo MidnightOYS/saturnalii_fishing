@@ -1,7 +1,7 @@
 'use strict';
 
 /** Injects the host bridge into the original acoustic page's private control closure. */
-module.exports = function patchScene(edit) {
+module.exports = function patchScene(edit, source) {
   if (typeof edit !== 'function') throw new TypeError('patchScene expects an edit(marker, replacement) function.');
 
   // Keep the camera inside the panorama as the player aims closer to the boat.
@@ -9,10 +9,273 @@ module.exports = function patchScene(edit) {
   edit('const halfW = this.frameWidth / (2 * this.bowZoom), halfH = 450 / this.bowZoom;',
     'const halfW = this.frameWidth / (2 * zoom), halfH = 450 / zoom;');
   edit('    this.zoom = ithacaMix(1, ithacaMix(1.13, this.bowZoom, weapon), k);\n    const aim = this.bowAimBounds();',
-    `    const bowZoom = ithacaMix(this.bowZoom, 1.5, Math.max(0, this.pitch));
+    `    const nearZoom = 1.57;
+    const bowZoom = ithacaMix(this.bowZoom, nearZoom, Math.max(0, this.pitch));
     this.zoom = ithacaMix(1, ithacaMix(1.13, bowZoom, weapon), k);
     const aim = this.bowAimBounds(bowZoom);`);
-  edit('this.horizon + 230, top + h - halfH', 'this.horizon + 340, top + h - halfH');
+  edit('this.horizon + 230, top + h - halfH', 'this.horizon + 370, top + h - halfH');
+  // Use one lower endpoint. Interpolating projected distance keeps the same
+  // mouse motion equally responsive while the view zooms toward the water.
+  edit('    const bowY = ithacaMix(pitchCentre, this.pitch < 0 ? aim.top : aim.bottom, Math.abs(this.pitch));',
+    `    const bowY = this.pitch <= 0
+      ? ithacaMix(pitchCentre, aim.top, -this.pitch)
+      : ithacaMix(pitchCentre, this.bowAimBounds(nearZoom).bottom, this.pitch * nearZoom / bowZoom);`);
+
+  edit('    const surface=this.arrowSurface ||= this.perspective.ownerDocument.createElement("canvas");',
+    `    if(!this.arrowSurface) {
+      this.arrowSurface=this.perspective.ownerDocument.createElement("canvas");
+      this.arrowSurface.getContext("2d",{willReadFrequently:true});
+    }
+    const surface=this.arrowSurface;`);
+  // Sample a single native-resolution pose for all 32 projection strips.
+  // The hand returns after 0.6s. Don't upload the entire 3392 x 3165 atlas
+  // again on that frame. Use the same crop for registered poses, too.
+  edit('    if(Math.abs(draw-anchor)<1e-8) {',
+    `    if(!this.arrowCrop) {
+      this.arrowCrop=this.perspective.ownerDocument.createElement("canvas");
+      this.arrowCrop.width=width;
+      this.arrowCrop.height=Math.max(...regions.map(region=>region[3]));
+    }
+    const crop=this.arrowCrop;
+    if(this.arrowCropIndex!==index) {
+      const tile=crop.getContext("2d",{willReadFrequently:true});
+      tile.clearRect(0,0,crop.width,crop.height);
+      tile.drawImage(image,sx,sy,sw,sh,ox,0,sw,sh);
+      this.arrowCropIndex=index;
+    }
+    if(Math.abs(draw-anchor)<1e-8) {`);
+  edit('ctx.drawImage(image,sx,sy,sw,sh,distance*ox/width,',
+    'ctx.drawImage(crop,ox,0,sw,sh,distance*ox/width,');
+  edit('pen.drawImage(image,sx-ox+source,sy,end-source,sh,',
+    'pen.drawImage(crop,source,0,end-source,sh,');
+
+  // When the worker is still preparing the arm poses, only the fallback
+  // tile in use needs to reach the GPU. Keep the original atlas coordinates.
+  edit('      ctx.drawImage(this.readyAtlas.bowBitmap || this.readyAtlas,sx,sy,sw,sh,dx,dy,dw,dh);',
+    `      const atlas=this.readyAtlas.bowBitmap || this.readyAtlas;
+      if(part.y<1732) {
+        ctx.drawImage(atlas,sx,sy,sw,sh,dx,dy,dw,dh);
+        return;
+      }
+      const tile=this.armCrop ||= this.readyAtlas.ownerDocument.createElement("canvas");
+      if(this.armPart!==part) {
+        if(tile.width!==sw)tile.width=sw;
+        if(tile.height!==sh)tile.height=sh;
+        const pen=tile.getContext("2d",{willReadFrequently:true});
+        pen.clearRect(0,0,sw,sh);
+        pen.drawImage(atlas,sx,sy,sw,sh,0,0,sw,sh);
+        this.armPart=part;
+      }
+      ctx.drawImage(tile,0,0,sw,sh,dx,dy,dw,dh);`);
+
+  // Replace obsolete frame-based methods in the archive, without embedding a
+  // second copy of their full bodies here. edit() also checks uniqueness.
+  function replaceRange(first, after, replacement) {
+    const start = source.indexOf(first);
+    const end = source.indexOf(after, start + first.length);
+    if (start < 0 || end < 0) throw new Error('Missing combat section: ' + first);
+    edit(source.slice(start, end), replacement);
+  }
+
+  replaceRange('class WaveAtlas {', '  width(e) {', `const AbyssRig = ${require('./bays/abyss-rig.cjs').toString()};
+const ShoalRig = ${require('./bays/shoal-rig.cjs').toString()};
+const AbyssFilm = ${require('./bays/abyss-film.cjs').toString()};
+class BoatCombatArt {
+  constructor() {
+    this.deep = new AbyssRig(byId("wave-abyss"),byId("wave-abyss-grab"),byId("wave-abyss-carry"),byId("wave-abyss-fangs"));
+    this.shallow = new ShoalRig(byId("wave-shoal"),byId("wave-shoal-grab"),byId("wave-shoal-carry"),byId("wave-shoal-fangs"));
+    this.film = new AbyssFilm();
+    this.ripple = byId("bite-crest");
+  }
+  rig(e) { return e.kind === "shoal" ? this.shallow : this.deep; }
+`);
+  replaceRange('  pose(e) {\n    let atlas=this.atlas[e.kind];', '  surfaceY(x, center, water, width, time) {',
+    '  pose(e) { return this.rig(e).pose(e,this.width(e)); }\n');
+  replaceRange('  hitPoint(e,x,y) {', '  embeddedArrow(ctx,p,wound,impactAge,', `  hitPoint(e,x,y) {
+    const p=this.pose(e);
+    if (y>this.surfaceY(x,e.x,e.y,p.w,e.age)) return null;
+    const wound=p.atlas.hit(p,x,y);
+    if (wound) wound.atlas=e.kind;
+    return wound;
+  }
+  attachment(p,wound) { return p.atlas.anchor(p,wound); }
+`);
+  // The moving hands, wakes and arrow positions all use the same pose.
+  edit('      if (!diving && p.atlas.paddles) this.paddleWater(ctx,e,p);',
+    '      if (!diving && p.hands) this.paddleWater(ctx,e,p);');
+  replaceRange('    const hands=p.atlas.paddles, start=p.atlas.tracks.swim[0];', '    const w=p.w;',
+    '    if (e.age<1.34 || e.dodge || e.sinkAge!==null || e.hurtAge<.53) return;\n');
+  edit('      const force=ithacaMix(a[hand+2],b[hand+2],p.mix);\n      const x=p.left+w*ithacaMix(a[hand],b[hand],p.mix);',
+    '      const force=p.hands[hand+2], x=p.left+w*p.hands[hand];');
+  edit('      if (!diving && p.atlas.plant) this.dodgeWake(ctx,e,p);',
+    '      if (!diving && p.plantX!=null) this.dodgeWake(ctx,e,p);');
+  edit('    const hand=p.atlas.plant, x=p.left+p.w*ithacaMix(hand[p.key],hand[p.next],p.mix);',
+    '    const x=p.left+p.w*p.plantX;');
+  edit('      p.atlas.paint(ctx,p);\n      for (const hit of e.wounds) this.embeddedArrow(ctx,p,hit,bow.time-hit.at);',
+    '      p.atlas.paint(ctx,p,this,e,bow.time);');
+
+  // Both grips use the same Argos and the equipped cloak from this voyage.
+  edit('  const actors = new BoatCombatArt(stage);',
+    `  const actors = new BoatCombatArt(stage);
+  actors.deep.cloaked = actors.shallow.cloaked = () => !!run.cloakEquipped;
+  actors.deep.drawDog = actors.shallow.drawDog = artwork?.drawCapturedDog ?? (ctx=>{
+    const dog=byId("argos"), {center,top,height}=boatLayout.dog;
+    const w=height*dog.naturalWidth/dog.naturalHeight;
+    ctx.drawImage(dog,center-w/2,top,w,height);
+  });`);
+  replaceRange('  drawCapture(ctx,bow) {', '\n}\n\n</script>',
+    `  drawCapture(ctx,bow) {
+    if (!bow.captor || bow.rescueAge<boatGrabDive) return;
+    this.rig(bow.captor).capture(ctx,bow,this);
+  }`);
+  edit('  get standingDogOpacity() { return 1-ithacaEase((this.rescueAge-boatGrabDive)/boatGrabReveal); }',
+    '  get standingDogOpacity() { return this.rescueAge<boatGrabDive ? 1 : 0; }');
+
+  // Keep the lunge event for pointer release and music cleanup. Only the
+  // attacking swimmer's film supplies the image, audio and final frame.
+  edit('    effects: actors.effects?.(painting,bow),\n', '');
+  edit('const boatGrabReveal = .22;\nconst boatLungeTime = 1.08;\n', '');
+  edit('      this.events.push({type:enemy.kind + "-lunge", x:enemy.x});',
+    `      this.art.film.start(enemy.kind);
+      this.events.push({type:enemy.kind + "-lunge", x:enemy.x});`);
+  edit('      if (this.pounce.age >= boatLungeTime)', '      if (this.art.film.advance(dt))');
+  edit('          music.stop();\n          result.hidden = true;\n        }\n        const worldX = event.type === "rescue"',
+    '          music.stop();\n          result.hidden = true;\n          continue;\n        }\n        const worldX = event.type === "rescue"');
+  replaceRange('  "shoal-lunge": "UklG', '  "bark": "UklG', '');
+
+  // Match horizontal travel on both sides of the float, including on ultrawide
+  // windows where the panoramic image would otherwise clip only the right pan.
+  edit('    let lookX = ithacaMix(960 + 775 * this.yaw, bowX, weapon);',
+    `    const room = Math.max(0, (this.bounds.w - this.frameWidth / 1.13) / 2);
+    const rodTravel = Math.min(775, room);
+    const rodCentre = 800 + Math.min(160, room - rodTravel);
+    let lookX = ithacaMix(rodCentre + rodTravel * this.yaw, bowX, weapon);`);
+  // With pointer lock denied, a cast away from the centre used different
+  // horizontal gains for left and right. Use the same available travel for both.
+  edit('      return (value - start) / (value < start ? start : 1 - start);',
+    `      if (!bow.equipped && i === 0) return (value - start) / Math.min(start, 1 - start);
+      return (value - start) / (value < start ? start : 1 - start);`);
+
+  edit(`    const [x,y]=anchor, length=p.w*.23;
+    ctx.save(); ctx.translate(x,y);
+    ctx.rotate(wound.angle + .055*Math.exp(-15*impactAge)*Math.sin(65*impactAge));
+    ctx.lineCap="round";
+    for (const [color,width] of [["#15151b",.025],["#bd9062",.012]]) {
+      ctx.strokeStyle=color; ctx.lineWidth=Math.max(.65,p.w*width);
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(length,0); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(length*.7,0); ctx.lineTo(length*.88,-length*.12);
+    ctx.lineTo(length*1.04,-length*.11); ctx.lineTo(length,0); ctx.lineTo(length*1.01,length*.105);
+    ctx.lineTo(length*.86,length*.07); ctx.closePath();
+    ctx.fillStyle="#d6b985"; ctx.fill(); ctx.strokeStyle="#342a24"; ctx.lineWidth=Math.max(.5,p.w*.006); ctx.stroke();
+    ctx.restore();
+    if (impactAge<.24) {
+      const t=impactAge/.24;
+      ctx.save(); ctx.globalAlpha*=1-t; ctx.fillStyle="#badcd1";
+      for (let i=0;i<5;i++) {
+        const angle=(i-2)*.69, dist=p.w*(.018+.12*t);
+        ctx.beginPath(); ctx.ellipse(x+Math.sin(angle)*dist,y-Math.cos(angle)*dist+p.w*.095*t*t,
+          Math.max(.45,p.w*.009*(1-t)),Math.max(.7,p.w*.016*(1-t)),angle,0,2*Math.PI); ctx.fill();
+      }
+      ctx.restore();
+    }`,
+    `    const [x,y]=anchor;
+    // Foreshortened towards the viewer. Keep the end visible as the pose changes.
+    const size = p.w / 100, lift = 5.4 + 1.4 * Math.max(0, 1 - impactAge / .07) ** 2;
+    ctx.save(); ctx.translate(x,y); ctx.scale(size,size);
+    // The short burst follows the sprite's clock, lighting and waterline clip.
+    // Seed the uneven strands from the hit so a redraw never rerolls them.
+    if (impactAge < .46) {
+      const t = Math.max(0, impactAge / .46);
+      const bias = Math.sin(wound.at*23 + wound.u*9);
+      const opacity = ctx.globalAlpha;
+      const spread = 1 - (1 - Math.min(1,t*1.6))**4;
+      ctx.save();
+      ctx.rotate(.26*bias);
+      ctx.globalAlpha = opacity * (1-t*t);
+      ctx.beginPath(); ctx.moveTo(-3,-.6);
+      ctx.quadraticCurveTo(-7,-3,-5,-4); ctx.lineTo(-2,-2.5);
+      ctx.lineTo(1,-4); ctx.lineTo(4,-1); ctx.lineTo(6,-2);
+      ctx.quadraticCurveTo(3,.8,2,1.3);
+      ctx.quadraticCurveTo(1.7,3+6*t,1,2.1+3*t);
+      ctx.lineTo(-.7,1.5); ctx.lineTo(-3,2.7); ctx.closePath();
+      ctx.fillStyle="#315b17"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-4,-2.8); ctx.lineTo(.4,-1); ctx.lineTo(4.5,-1.6);
+      ctx.lineTo(1.4,.8); ctx.lineTo(1.2,2+4*t); ctx.lineTo(-1,.5); ctx.closePath();
+      ctx.fillStyle="#89ad25"; ctx.fill();
+      for (let i=0; i<7; i++) {
+        const seed = Math.sin(i*19.7+bias*3);
+        const life = t / (.64+.16*seed);
+        if (life >= 1) continue;
+        const a = (i-3)*.52 + .21*seed;
+        const reach = 14 + 5*Math.cos(i*4+bias) + (i%2 ? 3 : 0);
+        const vx = Math.sin(a)*reach, vy = -Math.cos(a)*reach;
+        const r = (i%2 ? 1.45 : .78) * (1+.28*seed) * (1-life**3);
+        const tail = Math.min(1+reach*spread, r*(1.65+14*(1-life)**5));
+        ctx.save();
+        ctx.translate(vx*spread, vy*spread + 14*t*t);
+        ctx.rotate(Math.atan2(vy*(1-t*1.6)**3+4.4*t,vx*(1-t*1.6)**3));
+        ctx.globalAlpha = opacity * (1-life**3);
+        if (i%2 && life<.58) {
+          ctx.beginPath(); ctx.moveTo(-tail,.1*r);
+          ctx.quadraticCurveTo(-tail*.55,seed*r,-.6*r,0);
+          ctx.strokeStyle="#72a51d"; ctx.lineWidth=.48*r; ctx.stroke();
+        }
+        ctx.beginPath(); ctx.moveTo(-tail,0);
+        ctx.quadraticCurveTo(-tail*.44,.2*r,-1.4*r,-.68*r);
+        ctx.lineTo(-.75*r,-1.2*r);
+        ctx.bezierCurveTo(.8*r,-1.4*r,1.6*r,.4*r,.45*r,r);
+        ctx.quadraticCurveTo(-.4*r,1.3*r,-tail*.4,.47*r);
+        ctx.closePath(); ctx.fillStyle="#315514"; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-tail*.92,0);
+        ctx.quadraticCurveTo(-1.4*r,.45*r,-.6*r,-1.02*r);
+        ctx.bezierCurveTo(.8*r,-1.2*r,1.22*r,.15*r,.52*r,.65*r);
+        ctx.lineTo(-.35*r,.42*r); ctx.closePath();
+        ctx.fillStyle = i%2 ? "#87bc24" : "#acd639"; ctx.fill();
+        if (i%2) {
+          ctx.beginPath(); ctx.moveTo(-tail*.55,-.16*r); ctx.lineTo(-.56*r,-.86*r);
+          ctx.lineTo(.35*r,-.61*r); ctx.lineTo(-.4*r,-.34*r); ctx.closePath();
+          ctx.fillStyle="#d8eb62"; ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.lineJoin="round"; ctx.lineCap="round";
+    ctx.beginPath(); ctx.ellipse(0,0,2.1,1.5,0,0,2*Math.PI);
+    ctx.fillStyle="#15151b"; ctx.fill();
+    const dx = -.95 + (0.5 - wound.u) * 3;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(dx,-lift);
+    ctx.lineWidth=2.3; ctx.strokeStyle="#181819"; ctx.stroke();
+    ctx.lineWidth=1.35; ctx.strokeStyle="#b88553"; ctx.stroke();
+    ctx.translate(dx,-lift);
+    ctx.rotate(-.16);
+    ctx.strokeStyle="#2a1c17"; ctx.lineWidth=.6;
+    for(const side of [-1,1]){
+      ctx.beginPath(); ctx.moveTo(0,3.8); ctx.lineTo(side*2.15,1.9);
+      ctx.lineTo(side*2.75,-1.15); ctx.lineTo(side*.55,-.25); ctx.closePath();
+      ctx.fillStyle=side<0?"#b47648":"#fae1ab"; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(side*.55,1.9); ctx.lineTo(side*2.55,-.12);
+      ctx.lineWidth=.5; ctx.stroke();
+    }
+    ctx.beginPath();ctx.moveTo(-.56,.62);ctx.lineTo(-.67,-2.4);ctx.lineTo(.64,-1.5);
+    ctx.lineTo(.68,.55);ctx.closePath();ctx.fillStyle="#f1c585";ctx.fill();ctx.stroke();
+    ctx.restore();`);
+
+  // Decode the opening cues one per idle slice after an audio gesture. The
+  // regular playback path remains the fallback if the wave starts sooner.
+  edit('      this.master.connect(this.context.destination);',
+    `      this.master.connect(this.context.destination);
+      if (window.requestIdleCallback && gdFishingVolume()) {
+        const cues = ["shoal-surface", "shoal-swim", "bark"];
+        const prepare = deadline => {
+          if (this.context.state === "closed" || !gdFishingVolume()) return;
+          if (deadline.timeRemaining() < 4 || document.hidden) return;
+          this.sample(cues.shift());
+          if (cues.length) requestIdleCallback(prepare);
+        };
+        requestIdleCallback(prepare);
+      }`);
 
   // Scale canvas backing stores only. Input, fishing positions and timers stay in design units.
   edit('const w = Math.max(2, Math.min(2560, Math.round(box.width * Math.min(devicePixelRatio, 2))));',
@@ -37,17 +300,20 @@ module.exports = function patchScene(edit) {
   edit('  useCanvas2D() {\n    this.gl = null;',
     '  useCanvas2D() {\n    if (this.fallback) return;\n    this.gl = null;');
   edit('  draw(view, shore, lighting, time) {',
-    '  draw(view, shore, lighting, time, casting = false) {');
+    '  draw(view, shore, lighting, time, casting = false, aiming = false) {');
   edit('    this.water.draw([left,top,width,900/c.zoom],this.shore,lighting,this.elapsedFlow);',
-    '    this.water.draw([left,top,width,900/c.zoom],this.shore,lighting,this.elapsedFlow,c.run.phase === "cast");');
+    '    this.water.draw([left,top,width,900/c.zoom],this.shore,lighting,this.elapsedFlow,c.run.phase === "cast",c.bow.equipped);');
   edit('    if (this.last && state.every((v,i) => v === this.last[i])) return;\n    this.last = state;',
     `    if (this.last && state.every((v,i) => v === this.last[i])) return;
-    const viewChanged = !this.last || view.some((value, i) => value !== this.last[i]);
+    // getError can wait for the GPU. Keep it off the moving bow's frame path.
+    // Test the first frame and recheck when leaving aim, even at the same view.
+    const checkWater = !this.last || casting ||
+      (!aiming && (this.wasAiming || view.some((value, i) => value !== this.last[i])));
+    this.wasAiming = aiming;
     this.last = state;`);
   edit('    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);',
     `    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    // Check during a cast even before the camera starts moving.
-    if (gl.isContextLost() || ((casting || viewChanged) && gl.getError() !== gl.NO_ERROR)) {
+    if (gl.isContextLost() || (checkWater && gl.getError() !== gl.NO_ERROR)) {
       this.useCanvas2D();
       this.draw(view, shore, lighting, time);
     }`);
@@ -99,7 +365,16 @@ module.exports = function patchScene(edit) {
     if (time === 0) { drawTile(ctx, tile); return; }`);
   edit('    drawPaintedBands(ctx, dog, 16,', '    drawPaintedBands(ctx, tile, 16,');
   edit('  return {\n    nativeStageWidth: Math.round(1600 / scale),',
-    '  return {\n    setArgosCloakArt,\n    nativeStageWidth: Math.round(1600 / scale),');
+    `  return {
+    setArgosCloakArt,
+    drawCapturedDog(ctx) {
+      ctx.save();
+      ctx.translate(left,top);
+      ctx.scale(scale,scale);
+      drawArgos(ctx,reduced.matches ? 0 : run.time);
+      ctx.restore();
+    },
+    nativeStageWidth: Math.round(1600 / scale),`);
 
   // Run once before the first render, outside gameplay and its clocks.
   edit('  if (set) controls.prepareNightView(bowView);',
@@ -366,6 +641,7 @@ module.exports = function patchScene(edit) {
       },
       prepareShoreFilm(clip) { house?.prepare(clip); },
       setPaused(paused) {
+        actors.film.suspend(paused);
         if (paused) {
           loseFocus();
           music.pause();
@@ -394,6 +670,7 @@ module.exports = function patchScene(edit) {
             return {ok:false, reason:error instanceof Error ? error.message : "Не удалось загрузить корзину."};
           }
         }
+        actors.film.reset();
         bow.liveDeck = payload.intent === "deck";
         bow.nightSeen = bow.liveDeck && settings.nightSeen === true;
         firstAttack = !bow.nightSeen;

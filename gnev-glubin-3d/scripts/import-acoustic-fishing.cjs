@@ -1,5 +1,5 @@
-const { constants, copyFileSync, createReadStream, createWriteStream, mkdirSync, mkdtempSync, rmSync, openSync, fstatSync, readSync, writeSync,
-  ftruncateSync, closeSync, renameSync, unlinkSync } = require('node:fs');
+const { constants, copyFileSync, createReadStream, createWriteStream, mkdirSync, mkdtempSync, rmSync, openSync, fstatSync, readSync,
+  closeSync, renameSync, unlinkSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const { execFileSync } = require('node:child_process');
 
@@ -22,8 +22,7 @@ function installFishingScene(source, output = defaultOutput) {
   let offset, tail;
   try {
     const size = fstatSync(sourceFile).size;
-    // All changed source code is near the end. Leave the embedded artwork and media
-    // on the original filesystem blocks when the filesystem supports copy-on-write.
+    // Edit only the script tail in memory. The art prefix is streamed separately.
     offset = Math.max(0, size - 5 * 1024 * 1024);
     const bytes = Buffer.alloc(size - offset);
     for (let read = 0; read < bytes.length;) {
@@ -67,9 +66,16 @@ function installFishingScene(source, output = defaultOutput) {
       'return this.ready && !this.site.hidden && !this.spent') + '}');
 
   const fishingAudioOverrides = require('./acoustic-fishing-tuning.cjs')(edit);
-  require('./acoustic-fishing-seams.cjs')(edit);
-  // The original embedded assignment contains the two samples being replaced.
+  require('./acoustic-fishing-seams.cjs')(edit, tail);
+  // The original embedded assignment contains the samples being replaced.
   // Remove those payloads while retaining the other fishing UI recordings.
+  for (const [name,source] of [['shoal-down','shoal-fall.wav'],['abyss-hit','abyss-wound.wav'],['abyss-down','abyss-fall.wav']]) {
+    const marker = new RegExp('"' + name + '": "([a-zA-Z0-9+/=]+)"');
+    const master = tail.match(marker)?.[1];
+    if (!master) throw Error('Missing recording ' + name);
+    const audio = require('node:fs').readFileSync(resolve(assetRoot, source));
+    tail = tail.replace(master, () => audio.toString('base64'));
+  }
   const recordingsScript = /<script>Object\.assign\(WaveRecordings,(\{[\s\S]*?\})\);<\/script>/;
   const recordingsMatch = tail.match(recordingsScript);
   if (!recordingsMatch) throw new Error('Не найдена таблица записей акустической рыбалки.');
@@ -82,22 +88,59 @@ function installFishingScene(source, output = defaultOutput) {
 
   mkdirSync(dirname(output), { recursive: true });
   try {
-    copyScene(source, temp);
-    const file = openSync(temp, 'r+');
-    try {
-      const bytes = Buffer.from(tail);
-      for (let written = 0; written < bytes.length;) {
-        const chunk = writeSync(file, bytes, written, bytes.length - written, offset + written);
-        if (!chunk) throw new Error('Не удалось записать сцену.');
-        written += chunk;
-      }
-      ftruncateSync(file, offset + bytes.length);
-    } finally { closeSync(file); }
+    writeScene(source, temp, offset, tail);
     renameSync(temp, output);
   } catch (error) {
     try { unlinkSync(temp); } catch {}
     throw error;
   }
+}
+
+// Replace the superseded swimmer sheets while copying the bundled
+// HTML. Use bounded chunks even for multi-megabyte data URLs. The source archives stay untouched.
+function writeScene(source, destination, end, tail) {
+  const {readFileSync,writeFileSync} = require('node:fs');
+  const input = openSync(source,'r');
+  try {
+    const output = openSync(destination,'wx');
+    try {
+      const buf = Buffer.allocUnsafe(1024*1024);
+      let cursor = 0;
+      function until(marker, copy=true) {
+        const token = marker && Buffer.from(marker);
+        while (cursor<end) {
+          const n=readSync(input,buf,0,Math.min(buf.length,end-cursor),cursor);
+          if (!n) throw Error('Truncated scene');
+          const match=token ? buf.subarray(0,n).indexOf(token) : -1;
+          const count=match>=0 ? match : token ? Math.max(1,n-token.length+1) : n;
+          if (copy && count) writeFileSync(output,buf.subarray(0,count));
+          cursor+=count;
+          if (match>=0) { cursor+=token.length; return; }
+        }
+        if (token) throw Error('Missing swimmer asset marker '+marker);
+      }
+      function pair(slot, id, art) {
+        for(const kind of ['shoal','abyss']){
+          until('<img id="wave-'+kind+slot+'" src="data:image/webp;base64,');
+          until('" alt="">',false);
+          const version = kind==='shoal'?1:art==='fangs'?4:3;
+          const file=resolve(assetRoot,kind+'-'+art+'-v'+version+'.webp');
+          writeFileSync(output,'<img id="wave-'+kind+id+'" src="data:image/webp;base64,'+
+            readFileSync(file).toString('base64')+'" alt="">');
+        }
+      }
+      pair('','','rig');
+      pair('-dodge','-carry','carry');
+      // Both swimmers use jointed art. Drop the atlas table and the eager row decoder.
+      until('const WaveSheets = {');
+      until('prepareWaveRows(document.getElementById("wave-" + name), WaveSheets[name].side);',false);
+      until('}',false);
+      pair('-grab','-grab','capture');
+      pair('-lunge','-fangs','fangs');
+      until(null);
+      writeFileSync(output,tail);
+    } finally { closeSync(output); }
+  } finally { closeSync(input); }
 }
 
 async function prepareBundledFishingScene(output) {

@@ -6,7 +6,7 @@ import type { PhaseBlend } from '../day-cycle';
 import type { FishingLocation } from '../fishing-spots/locations';
 import { readShopState, type ShopState } from '../ithaca-shop/contract';
 import { waitUnderClouds, type SceneTransition } from '../scene-transition';
-import { readFirstCasts } from './inventory-state';
+import { clearDefeatedVoyage, readFirstCasts } from './inventory-state';
 import argosCloakUrl from '../../../assets/acoustic-fishing/argos-cloak.webp?url&no-inline';
 import './prototype-host.css';
 
@@ -20,7 +20,7 @@ export interface AcousticPrototypeOptions {
   getTime: () => PhaseBlend;
   location: FishingLocation;
   onState?: (state: ShopState, progress: { firstCasts?: number; nightSeen: boolean; idle: boolean }) => void;
-  onDeath?: () => void;
+  onDeath?: () => Promise<void>;
   onClose?: (failed?: boolean) => void;
 }
 
@@ -34,11 +34,18 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   dialog.innerHTML = `<div class="acoustic-prototype-screen">
     <button type="button" class="acoustic-prototype-close" hidden>На карту <span aria-hidden="true">×</span></button>
     <p class="acoustic-prototype-notice" role="status" hidden></p>
+    <div class="abyss-ending" hidden tabindex="-1">
+      <button type="button" class="abyss-restart" disabled>Новая игра</button>
+    </div>
   </div>`;
   document.body.append(dialog);
   const screen = dialog.querySelector<HTMLElement>('.acoustic-prototype-screen')!;
   const closeButton = dialog.querySelector<HTMLButtonElement>('.acoustic-prototype-close')!;
   const notice = dialog.querySelector<HTMLParagraphElement>('.acoustic-prototype-notice')!;
+  const ending = dialog.querySelector<HTMLElement>('.abyss-ending')!;
+  const restartButton = ending.querySelector<HTMLButtonElement>('button')!;
+  let abyss = false;
+  let restartSounds: { brush: HTMLAudioElement; press: HTMLAudioElement } | undefined;
   let frame: HTMLIFrameElement | undefined;
   let port: MessagePort | undefined;
   let options: AcousticPrototypeOptions | undefined;
@@ -76,9 +83,11 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
   function updateFilmFit() {
     port?.postMessage({ type: 'shore-viewport', windowed: windowed.matches });
   }
-  function cleanFrame() {
+  function cleanFrame(holdEnding = false) {
     windowed.removeEventListener('change', updateFilmFit);
-    screening = false;
+    screening = holdEnding;
+    ending.hidden = !holdEnding;
+    abyss = false;
     onReeling(false);
     loaded();
     clearTimeout(closeTimer);
@@ -90,13 +99,53 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     frame = undefined;
     lastTime = undefined;
   }
+  function playRestartSound(name: 'brush' | 'press') {
+    const sound = restartSounds?.[name];
+    const volume = bridge.controls().sound / 100;
+    if (!sound || !volume || (name === 'brush' && !sound.paused && sound.currentTime < .10)) return;
+    sound.volume = volume;
+    sound.currentTime = 0;
+    void sound.play().catch(() => undefined);
+  }
+
+  let pressed = false;
+  function showRestart() {
+    notice.hidden = closeButton.hidden = true;
+    restartButton.disabled = true;
+    pressed = false;
+    // Keep the host open and the game suspended, release the entire combat frame.
+    cleanFrame(true);
+    ending.focus({ preventScroll: true });
+    const fade = restartButton.animate([{ opacity: 0 }, { opacity: 1 }], {
+      delay: 350, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200,
+      easing: 'ease-in-out', fill: 'backwards',
+    });
+    fade.onfinish = () => {
+      if (ending.hidden || exiting) return;
+      restartButton.disabled = false;
+      restartButton.focus({ preventScroll: true });
+    };
+  }
+  restartButton.addEventListener('pointerenter', () => playRestartSound('brush'));
+  restartButton.addEventListener('pointerdown', event => { pressed = event.isPrimary && event.button === 0; });
+  restartButton.addEventListener('pointercancel', () => { pressed = false; });
+  restartButton.addEventListener('keydown', event => {
+    if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+  });
+  restartButton.addEventListener('click', event => {
+    if (restartButton.disabled || document.hidden || (event.detail > 0 && !pressed)) return;
+    restartButton.disabled = true;
+    playRestartSound('press');
+    finish(true);
+  });
+
   function finish(fatal = false) {
     if (!options || exiting) return;
     exiting = true;
     onReeling(false);
     const { onDeath, onClose } = options;
     const returnFocus = focusBefore;
-    if (fatal) onDeath?.();
+    const restart = fatal ? onDeath?.() : undefined;
     clearTimeout(closeTimer);
     loaded();
     const swap = () => {
@@ -107,7 +156,10 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     void (async () => {
       try {
         await opening?.catch(() => undefined);
-        await transition.run(swap);
+        await transition.run(async () => {
+          swap();
+          await restart;
+        });
       } finally {
         if (options) swap();
         exiting = false;
@@ -187,7 +239,7 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     });
     void opening.then(() => {
       opening = undefined;
-      if (exiting) return;
+      if (exiting || !ending.hidden) return;
       if (!frame) {
         const previous = options;
         options = undefined;
@@ -222,6 +274,21 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
     }
     port.onmessage = ({ data }) => {
       if (!dialog.open || !options || exiting || port !== channel.port1) return;
+      // Ignore late snapshots and close requests once a lethal attack has begun.
+      if (abyss && data?.type !== 'died') return;
+      if (data?.type === 'abyss-film') {
+        screening = true;
+        clearTimeout(closeTimer);
+        if (options.mode === 'deck') {
+          abyss = true;
+          clearDefeatedVoyage();
+          restartSounds ??= {
+            brush: new Audio('./ithaca-menu/brush.wav'),
+            press: new Audio('./ithaca-menu/press.wav'),
+          };
+        }
+        return;
+      }
       if (data?.type === 'shore-film' && shore) {
         if (data.event === 'start') screening = true;
         if (data.event === 'ended' && screening) {
@@ -240,7 +307,8 @@ export function mountAcousticPrototype(assetRoot: URL, transition: SceneTransiti
       }
       if (data?.type === 'pause-menu') { bridge.open(); return; }
       if (data?.type === 'died') {
-        finish(true);
+        if (abyss) showRestart();
+        else finish(true);
         return;
       }
       if (data?.type === 'open-blocked') {

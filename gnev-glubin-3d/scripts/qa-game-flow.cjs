@@ -138,7 +138,7 @@ async function freshGame(page) {
   assert(Math.hypot(startingSave.checkpoint.x - 117, startingSave.checkpoint.y - 103) < 1);
   assert.equal(await prompt.isVisible(), false);
   assert.equal(await page.locator('#harbor-inventory').count(), 0);
-  assert.deepEqual(await pause.boundingBox(), {x:40, y:40, width:60, height:60});
+  assert.deepEqual(await pause.boundingBox(), {x:24, y:24, width:60, height:60});
   await page.keyboard.press('Escape');
   await page.locator('#pause-menu').waitFor();
   assert.equal(await page.locator('#pause-menu').getByRole('button', { name: 'Новая игра' }).count(), 0);
@@ -696,12 +696,19 @@ async function fishing(page, location, checkpoint) {
     assert.equal(after.instrument, 'wooden-harp');
     assert.equal(after.ownsCloak, false);
     assert.equal(after.moonSecured, false);
-    assert.deepEqual(after.items.map(({ kind, count }) => ({ kind, count })), [{ kind: 'bait-worm', count: 1 }]);
-    assert(after.checkpoint.time < 8);
-    assert((await musicTime(page)) < 8, 'The track must follow the reset clock');
-    assert(Math.abs(after.checkpoint.x - checkpoint.x) > 400);
-    assert.match(await page.locator('#status').innerText(), /бесплатной наживкой/);
-    console.log('PASS shipwreck routing, night persists in fishing, natural monster death, and one-bait restart');
+    assert.deepEqual(after.items, [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 9 }]);
+    assert.equal(after.nextId, 1);
+    assert.equal(after.freeWormId, undefined);
+    assert.equal(after.activeBait, 'bait-worm');
+    assert.equal(after.checkpoint.firstCasts, 0);
+    assert.equal(after.checkpoint.nightSeen, false);
+    assert.equal(after.checkpoint.time, 0);
+    assert(Math.hypot(after.checkpoint.x - 117, after.checkpoint.y - 103) < 1);
+    assert.equal(await page.locator('#fish-counter').getAttribute('data-moon'), 'empty');
+    assert.equal(await page.locator('#game-intro').isVisible(), false);
+    await musicTime(page, 'harbour');
+    assert.equal((await readSave(page)).checkpoint.time, 0);
+    console.log('PASS shipwreck routing, natural death, new voyage at dawn with nine worms and harbour music');
   } else {
     assert.equal(await stage.getAttribute('data-sky'), 'evening');
     await stage.press('KeyP');

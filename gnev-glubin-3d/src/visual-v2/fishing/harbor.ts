@@ -22,7 +22,7 @@ type Options = {
   onBegin: (playtest: boolean) => void;
   onReeling: (active: boolean) => void;
   onState: NonNullable<AcousticPrototypeOptions['onState']>;
-  onDeath: () => void;
+  onDeath: () => Promise<void>;
 };
 
 export function mountHarborFishing({ preload, host, bridge, assetRoot, width, height, settings, transition, getTime, onBegin, onDeath, onReeling, onState }: Options) {

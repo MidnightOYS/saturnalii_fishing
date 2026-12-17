@@ -6,7 +6,7 @@ export interface HarborCheckpoint {
   x: number;
   y: number;
   time: number;
-  /** Absent on old saves and post-death restarts. Zero keeps the harbor at dawn. */
+  /** Absent on legacy saves. Zero keeps the harbor at dawn. */
   firstCasts?: number;
   /** First night on the fishing deck in either bay. Nights elsewhere do not count. */
   nightSeen?: boolean;
@@ -87,6 +87,15 @@ function readSave() {
 
 const voyageListeners = new Set<(state?: ShopState) => void>();
 
+/** A fatal attack ends this voyage even if the player reloads before restarting. */
+export function clearDefeatedVoyage() {
+  memorySave = undefined;
+  damaged = false;
+  try { localStorage.removeItem(ITHACA_SAVE_KEY); }
+  catch { storageAvailable = false; }
+  for (const sync of voyageListeners) sync();
+}
+
 /** One initial update and real equipment or goal changes only; no storage reads in the render loop. */
 export function watchVoyage(apply: (equipped: boolean) => void, showMoon: (caught: boolean) => void) {
   let previousMoon: boolean | undefined;
@@ -159,12 +168,12 @@ function createFishingInventory(model: TradeModel) {
     return basket;
   }
 
-  function startRun(checkpoint: HarborCheckpoint, afterDeath: boolean) {
+  function startRun(checkpoint: HarborCheckpoint) {
     // The standalone shop has a demo inventory. A real voyage always starts empty except for bait.
     writeSave({
       version: 1, basket: 'wicker', coins: 0, instrument: 'wooden-harp', activeBait: 'bait-worm',
       nextId: 1, moonSecured: false, ownsCloak: false,
-      items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: afterDeath ? 1 : 9 }],
+      items: [{ id: 1, kind: 'bait-worm', x: 0, y: 4, turns: 0, count: 9 }],
     }, checkpoint);
   }
 
