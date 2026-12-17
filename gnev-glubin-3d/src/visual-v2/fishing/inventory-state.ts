@@ -1,6 +1,7 @@
+import { voyageStorageKey } from './voyage-storage';
 import { readShopState, type ShopItem, type ShopState } from '../ithaca-shop/contract';
 
-export const ITHACA_SAVE_KEY = 'gd.visual-v2.ithaca-shop.v1';
+export const ITHACA_SAVE_KEY = voyageStorageKey('gd.visual-v2.ithaca-shop.v1');
 
 export interface HarborCheckpoint {
   x: number;

@@ -100,7 +100,7 @@ class BoatRhythmFight {`);
     ['this.activeBait = this.availableBait;\n        this.inventoryVersion++;',
       'this.activeBait = this.availableBait;\n        this.inventoryVersion++;\n        window.GDFishingScene?.publish?.();'],
     ['return largeAndDifficult ? 4 : 1;', 'return largeAndDifficult ? gdFishingNumber("lureLargeWeight", 4, "harbor") : gdFishingNumber("lureCommonWeight", 1, "harbor");'],
-    ['run.isNight = () => bow.phase === "night";', 'run.isNight = () => bow.phase === "night" || window.GDFishingScene?.settings?.moonAtNight === false;'],
+    ['run.isNight = () => bow.phase === "night";', 'run.isNight = (kind = "ocean-sunfish") => bow.phase === "night" || (kind === "ocean-sunfish" && window.GDFishingScene?.settings?.moonAtNight === false);'],
     ['const snap=.055;', `const snap=${num('audioSnapSeconds', '.055')};`],
     ['this.audioClock && ahead>0\n', 'this.audioClock && ahead>0 && fight.earlyWindow>snap\n'],
     ['gain.gain.value=.71;', `gain.gain.value=gdFishingVolume("music")*${num('hitGain', '1.42')};`],

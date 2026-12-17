@@ -408,9 +408,26 @@ class BoatCombatArt {
   }
 
   get pinnedCatch() {
-    if (this.moonSecured && this.rhythmFishAt(this.rhythmIndex) === "ocean-sunfish") return false;`);
+    if (this.automaticCatch) return false;
+    const kind = this.rhythmFishAt(this.rhythmIndex);
+    if (this.moonSecured && kind === "ocean-sunfish") return false;
+    if (kind === "common-stingray" && !this.isNight(kind)) return false;`);
+  // Keep the original lure weights and rotation for all ordinary catches.
+  // Choose the two night fish separately so a second ray is possible even
+  // on consecutive casts and a secured moon cannot inflate the ray rate.
+  const sceneClass = 'class AcousticFishingRun extends withIthacaBasket(BoatRhythmRun) {';
+  edit(sceneClass, require('./bays/night-catch.cjs').toString() + '\n\n' + sceneClass);
+  edit('    if (this.pinnedCatch) return this.rhythmIndex;', `    if (this.pinnedCatch) return this.rhythmIndex;
+    const special = nightCatch(this);
+    if (special) {
+      const index = this.rhythmCharts.findIndex((_, i) => this.rhythmFishAt(i) === special);
+      if (index >= 0) {
+        this.lastWildCatch = index;
+        return index;
+      }
+    }`);
   edit('kind !== "ocean-sunfish" || this.isNight()',
-    'kind !== "ocean-sunfish" || (!this.moonSecured && this.isNight())');
+    'kind !== "ocean-sunfish" && kind !== "common-stingray"');
   // Studio basket autofill must not manufacture a quest item either.
   edit('for (const {kind} of IthacaCatches) for (let turns=0; turns<4; turns++) {',
     'for (const {kind} of IthacaCatches) if (kind !== "ocean-sunfish") for (let turns=0; turns<4; turns++) {');

@@ -1,9 +1,10 @@
+import { voyageStorageKey } from './voyage-storage';
 import { pageGraphics } from '../graphics';
 import { openingFile, savedMovie, storeMovie, forgetMovie } from '../opening-cache';
 
 // The fishing iframe has an opaque origin. Only the host can remember a
 // completed viewing. The old prototype's separate "preview" flag is ignored.
-const seenKey = 'ithaca.shore-house.film.v1';
+const seenKey = voyageStorageKey('ithaca.shore-house.film.v1');
 let seen = false;
 let pending: Promise<Blob | undefined> | undefined;
 let selected: ReturnType<typeof openingFile> | undefined;

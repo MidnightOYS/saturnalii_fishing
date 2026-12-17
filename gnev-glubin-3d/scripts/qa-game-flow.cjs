@@ -688,6 +688,11 @@ async function fishing(page, location, checkpoint) {
     assert.equal(await stage.getAttribute('data-sky'), 'night');
     await page.waitForFunction(({ key, time }) => JSON.parse(localStorage.getItem(key)).checkpoint.time > time,
       { key: saveKey, time: before.checkpoint.time });
+    const restart = dialog.locator('.abyss-restart:enabled');
+    await restart.waitFor({ state: 'visible', timeout });
+    assert.equal(await restart.innerText(), 'Новая игра');
+    assert.equal(await frame.count(), 0);
+    await restart.click();
     await dialog.waitFor({ state: 'hidden', timeout });
     await clouds(page).waitFor({ state: 'hidden', timeout });
     const after = await readSave(page);
@@ -708,7 +713,7 @@ async function fishing(page, location, checkpoint) {
     assert.equal(await page.locator('#game-intro').isVisible(), false);
     await musicTime(page, 'harbour');
     assert.equal((await readSave(page)).checkpoint.time, 0);
-    console.log('PASS shipwreck routing, natural death, new voyage at dawn with nine worms and harbour music');
+    console.log('PASS shipwreck routing, natural death, restart button, new voyage at dawn with nine worms and harbour music');
   } else {
     assert.equal(await stage.getAttribute('data-sky'), 'evening');
     await stage.press('KeyP');
