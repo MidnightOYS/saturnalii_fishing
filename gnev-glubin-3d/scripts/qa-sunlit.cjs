@@ -147,7 +147,7 @@ async function run() {
     for (const args of [
       ['normal',1920,1080,1080], ['hold',2560,1440,1080],
       ['skip',1440,900,1080], ['error',1440,900,1080], ['reduced',1440,900,0],
-      ['muted',2560,1440,1440], ['muted',3840,2160,2160],
+      ['muted',2560,1440,1080], ['muted',3840,2160,1080],
     ]) await check(browser, server.resolvedUrls.local[0], ...args);
   } finally { await browser.close(); await server.close(); }
 }

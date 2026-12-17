@@ -68,7 +68,11 @@ export function mountGameMenu(options: GameMenuOptions): GameMenu {
       }
     }
     const hasSave = typeof options.hasSave === 'function' ? options.hasSave() : options.hasSave;
-    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, damaged: options.saveDamaged?.(), graphics: pageGraphics() }, location.origin);
+    // Older cached menu frames also understand these hints. Keep the poster on
+    // every return instead of starting another download behind the player's back.
+    const profile = pageGraphics();
+    const graphics = { ...profile, height: 1080, posterOnly: profile.posterOnly || !!staged?.dataset.posterOnly };
+    frame.contentWindow?.postMessage({ channel: 'ithaca-menu', type: visible ? 'show' : 'hide', hasSave, damaged: options.saveDamaged?.(), graphics }, location.origin);
   }
   function onMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.channel !== 'ithaca-menu') return;

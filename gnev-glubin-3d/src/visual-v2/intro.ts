@@ -9,20 +9,6 @@ const COVER_START = 2.64;
 const SLOW_LOAD_MS = 20000;
 type Phase = 'film' | 'logo' | 'loading' | 'reveal';
 
-// Check the decoder before assigning a URL. Never download a second profile.
-async function logoHeight() {
-  const { height } = pageGraphics();
-  if (height === 1080 || !navigator.mediaCapabilities?.decodingInfo) return height;
-  const uhd = height === 2160;
-  try {
-    const info = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: {
-      contentType: uhd ? 'video/mp4; codecs="avc1.640034"' : 'video/mp4; codecs="avc1.640033"',
-      height, width: uhd ? 3840 : 2560, bitrate: uhd ? 22000000 : 10000000, framerate: 60,
-    } });
-    return info.supported && info.smooth ? height : 1080;
-  } catch { return height; }
-}
-
 export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transition: SceneTransition,
   volume: () => number, onFinish: () => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#game-intro')!;
@@ -35,14 +21,12 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   let phase: Phase = 'film';
   let rendered = false;
   let slowLoadTimer = 0;
-  let sequence = 0;
-  let preparing: Promise<void> | undefined;
   let stopWatching = () => {};
   let retryPlayback = () => {};
   const still = () => reducedMotion.matches || pageGraphics().posterOnly;
   const source = (name: string) => new URL('intro/' + name, assetRoot).href;
 
-  const hold = mountIntroHold(dialog, assetRoot, reducedMotion, volume, () => { void enterLogo(); });
+  const hold = mountIntroHold(dialog, assetRoot, reducedMotion, volume, enterLogo);
 
   function show(next: Phase) {
     phase = next;
@@ -72,13 +56,9 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
   }
 
   function prepareLogo() {
-    if (still()) return;
-    const run = sequence;
-    return preparing ??= logoHeight().then(height => {
-      if (run !== sequence || !dialog.open || still() || (phase !== 'film' && phase !== 'logo')) return;
-      logo.preload = 'auto';
-      logo.src = source('sunlit-' + height + '.mp4');
-    });
+    if (still() || !dialog.open || logo.hasAttribute('src') || (phase !== 'film' && phase !== 'logo')) return;
+    logo.preload = 'auto';
+    logo.src = source('sunlit-1080.mp4');
   }
 
   function finish() {
@@ -205,22 +185,20 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     else retryPlayback();
   }
 
-  async function enterLogo() {
+  function enterLogo() {
     if (phase !== 'film' || !dialog.open) return;
     stopWatching();
     film.pause();
     show('logo');
     if (still()) return finishLogo();
-    const run = sequence;
-    await prepareLogo();
-    if (run !== sequence || !dialog.open || dialog.dataset.phase !== 'logo') return;
+    prepareLogo();
     if (still() || !logo.hasAttribute('src')) return finishLogo();
     watch(logo, finishLogo, 14000);
   }
 
   reload.addEventListener('click', () => location.reload());
   play.addEventListener('click', () => retryPlayback());
-  film.addEventListener('playing', () => { void prepareLogo(); });
+  film.addEventListener('playing', prepareLogo);
   logo.addEventListener('loadeddata', () => { logo.dataset.ready = 'true'; });
   logo.addEventListener('playing', () => {
     film.hidden = true;
@@ -244,8 +222,6 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
 
   function begin() {
     if (dialog.open) return;
-    sequence++;
-    preparing = undefined;
     rendered = false;
     film.hidden = false;
     film.style.opacity = '';
@@ -253,11 +229,13 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     syncSound();
     show('film');
     dialog.showModal();
+    // Do not request the same broken film again on every New Game.
+    if (film.dataset.unavailable) return enterLogo();
     film.preload = 'auto';
     if (!film.hasAttribute('src')) {
       film.src = film.dataset.prepared ?? openingFile(prologuePath(preferredPrologue())).path;
     }
-    watch(film, () => { void enterLogo(); }, 25000);
+    watch(film, enterLogo, 25000);
   }
 
   return {
@@ -274,7 +252,6 @@ export function mountIntro(assetRoot: URL, reducedMotion: MediaQueryList, transi
     },
     failed() {
       if (!dialog.open) return;
-      sequence++;
       hold.close();
       window.clearTimeout(slowLoadTimer);
       stopWatching();

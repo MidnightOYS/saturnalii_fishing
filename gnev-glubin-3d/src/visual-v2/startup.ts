@@ -1,7 +1,8 @@
 import { prepareShoreFilm } from './fishing/shore-film';
 import { pageGraphics } from './graphics';
 import { primeMarket } from './ithaca-shop/market-art';
-import { prologuePath, selectPrologue, smallerPrologue } from './prologue';
+import { preferredPrologue, prologuePath } from './prologue';
+import { transferWatch } from './opening-transfer';
 import { createMenuFrame } from './menu';
 import { openingFile, savedMovie, storeMovie, forgetMovie } from './opening-cache';
 
@@ -18,7 +19,6 @@ addEventListener('pagehide', event => {
 
 type Movie = ReturnType<typeof openingFile> & {
   total: number; loaded: number;
-  blob?: Blob; fromCache?: boolean; ready?: boolean; retry?: boolean;
 };
 
 function movie(path: string): Movie {
@@ -26,49 +26,39 @@ function movie(path: string): Movie {
   return { ...file, loaded: 0, total: file.bytes };
 }
 
-async function background() {
-  if (reduced.matches || profile.posterOnly) return;
-  let uhd = profile.height === 2160;
-  if (uhd && navigator.mediaCapabilities?.decodingInfo) {
-    try {
-      const result = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: {
-        contentType: 'video/mp4; codecs="avc1.640034"', width: 3840, height: 2160,
-        bitrate: 13700000, framerate: 60,
-      }});
-      uhd = result.supported && result.smooth;
-    } catch { uhd = false; }
-  }
-  return movie(uhd ? 'ithaca-menu/tide-4k.mp4' : 'ithaca-menu/tide-1080.mp4');
-}
+class MovieError extends Error {}
+class SlowTransfer extends MovieError {}
 
-function fetchMovie(item: Movie, progress: () => void) {
+function fetchMovie(item: Movie, progress: () => void, retry: boolean) {
   return new Promise<Blob>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    let timer: number;
-    const touch = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => xhr.abort(), 22000);
-    };
-    const fail = () => {
-      clearTimeout(timer);
-      item.retry = true;
-      reject(new Error('Не удалось загрузить видео.'));
-    };
+    const check = transferWatch();
+    let started: number, timer: number;
+    let problem: 'slow' | 'stalled' | undefined;
+    function fail() {
+      clearInterval(timer);
+      reject(problem ? new SlowTransfer(problem) : new MovieError('Не удалось загрузить видео.'));
+    }
     xhr.open('GET', item.path);
     xhr.responseType = 'blob';
-    if (item.retry) xhr.setRequestHeader('Cache-Control', 'no-cache');
-    xhr.onloadstart = touch;
+    if (retry) xhr.setRequestHeader('Cache-Control', 'no-cache');
+    xhr.onloadstart = () => {
+      started = performance.now();
+      timer = window.setInterval(() => {
+        problem = check(performance.now() - started, item.loaded, item.total);
+        if (!problem) return;
+        xhr.abort();
+      }, 1000);
+    };
     xhr.onprogress = event => {
-      touch();
-      if (event.lengthComputable && event.total) item.total = event.total;
       item.loaded = event.loaded;
       progress();
     };
     xhr.onerror = xhr.onabort = xhr.ontimeout = fail;
     xhr.onload = () => {
-      clearTimeout(timer);
-      if (xhr.status !== 200 || !xhr.response?.size || xhr.response.size !== item.total) return fail();
-      item.loaded = xhr.response.size;
+      clearInterval(timer);
+      if (xhr.status !== 200 || xhr.response?.size !== item.bytes) return fail();
+      item.loaded = item.total;
       progress();
       resolve(xhr.response);
     };
@@ -76,13 +66,11 @@ function fetchMovie(item: Movie, progress: () => void) {
   });
 }
 
-class FrameError extends Error {}
-
-function firstFrame(blob: Blob, target?: HTMLVideoElement) {
+function firstFrame(source: Blob | string, target?: HTMLVideoElement) {
   const video = target ?? document.createElement('video');
   return new Promise<void>((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const timer = window.setTimeout(() => finish(false), 20000);
+    const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+    const timer = window.setTimeout(() => finish(false), 8000);
     const events = new AbortController();
     function finish(ok: boolean) {
       events.abort();
@@ -90,14 +78,14 @@ function firstFrame(blob: Blob, target?: HTMLVideoElement) {
       const decoded = ok && video.readyState >= 2;
       if (decoded && target) {
         video.dataset.prepared = url;
-        urls.add(url);
+        if (typeof source !== 'string') urls.add(url);
         resolve();
       } else {
         video.removeAttribute('src');
         video.load();
-        URL.revokeObjectURL(url);
-        if (decoded) resolve(); // Validate the cove, but keep no idle decoder.
-        else reject(new FrameError('Не удалось открыть видео.'));
+        if (typeof source !== 'string') URL.revokeObjectURL(url);
+        if (decoded) resolve(); // Validate the cove without retaining another decoder.
+        else reject(new MovieError('Не удалось открыть видео.'));
       }
     }
     video.addEventListener('loadeddata', () => finish(true), { signal: events.signal });
@@ -108,37 +96,43 @@ function firstFrame(blob: Blob, target?: HTMLVideoElement) {
   });
 }
 
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 async function prepareMovie(item: Movie, progress: () => void, target?: () => Promise<HTMLVideoElement>) {
-  if (item.ready) return;
-  if (!item.blob && !item.retry) {
-    item.blob = await savedMovie(item);
-    if (item.blob) {
-      item.fromCache = true;
-      item.loaded = item.blob.size;
-      progress();
-    }
-  }
-  // A failed iframe can be retried without losing downloaded video data.
-  for (;;) {
-    const blob = item.blob ??= await fetchMovie(item, progress);
-    const video = await target?.();
-    try {
-      await firstFrame(blob, video);
-      if (target) item.blob = undefined;
-      item.ready = true;
-      if (!item.fromCache) void storeMovie(item, blob);
-      return;
-    } catch (error) {
-      item.blob = undefined;
+  const cached = await savedMovie(item);
+  let blob = cached;
+  if (blob) {
+    item.loaded = blob.size;
+    progress();
+  } else {
+    let retry = false;
+    while (!blob) {
       item.loaded = 0;
-      item.retry = true;
-      // Even a full-size local copy can be corrupt. Only that case gets one
-      // automatic network attempt. Network failures use the batch backoff.
-      if (!item.fromCache) throw error;
-      item.fromCache = false;
-      void forgetMovie(item);
+      try {
+        blob = await fetchMovie(item, progress, retry);
+      } catch (error) {
+        if (!navigator.onLine) { await waitForConnection(); continue; }
+        // A stalled or trickling transfer calls for a smaller movie or a poster.
+        if (retry || error instanceof SlowTransfer) throw error;
+        retry = true;
+        await delay(700);
+      }
     }
   }
+  const video = await target?.();
+  try {
+    await firstFrame(blob, video);
+  } catch (error) {
+    if (cached) void forgetMovie(item);
+    // Some decoders accept the original MP4 but reject a Blob URL. Use the
+    // same versioned address and HTTP cache, only after an actual frame error.
+    if (!video) throw new MovieError('Не удалось открыть фон команды.', { cause: error });
+    // The menu player lives inside an iframe with its own relative base.
+    await firstFrame(new URL(item.path, document.baseURI).href, video);
+    return;
+  }
+  if (!cached) void storeMovie(item, blob);
+  if (!target) return blob;
 }
 
 function prepareMenu() {
@@ -191,6 +185,19 @@ async function waitForConnection() {
   notice.hidden = true;
 }
 
+async function menuWithRetry() {
+  const backoff = [700, 2500];
+  let failures = 0;
+  for (;;) {
+    try { return await prepareMenu(); }
+    catch (error) {
+      if (!navigator.onLine) { await waitForConnection(); failures = 0; continue; }
+      if (failures === backoff.length) throw error;
+      await delay(backoff[failures++]);
+    }
+  }
+}
+
 async function start() {
   const fonts = document.querySelector<HTMLLinkElement>('#game-fonts')!;
   // Phones keep the original streaming launch.
@@ -201,16 +208,12 @@ async function start() {
     return;
   }
   void prepareShoreFilm();
-  const [tide, selected] = await Promise.all([background(), selectPrologue()]);
-  let filmHeight = selected;
-  let film = movie(prologuePath(filmHeight));
-  // One profile for both silent backgrounds. Save-Data and reduced motion
-  // use the poster instead of downloading either video.
-  const cove = tide && movie(tide.path.includes('tide-4k.') ?
-    'ithaca-menu/team/team-cove-4k.mp4' : 'ithaca-menu/team/team-cove-1080.mp4');
+  const menu = menuWithRetry();
+  const tide = !reduced.matches && !profile.posterOnly ? movie('ithaca-menu/tide-1080.mp4') : undefined;
+  const cove = tide && movie('ithaca-menu/team/team-cove-1080.mp4');
+  const filmHeight = preferredPrologue();
+  const film = movie(prologuePath(filmHeight));
   const items = tide && cove ? [tide, film, cove] : [film];
-  let coveFailures = 0;
-  let frame: HTMLIFrameElement | undefined;
   let shown = 0;
   function fill(fraction: number) {
     shown = Math.max(shown, Math.min(1, fraction));
@@ -219,65 +222,45 @@ async function start() {
   }
   let primed = false;
   window.addEventListener('ithaca:prime-art', () => { void primeMarket().catch(() => {}); }, { once: true });
+  let degraded = false;
   function progress() {
+    const total = items.reduce((sum, item) => sum + item.total, 0);
     const loaded = items.reduce((sum, item) => sum + Math.min(item.total, item.loaded), 0);
-    const fraction = loaded / items.reduce((sum, item) => sum + item.total, 0);
+    const fraction = total ? loaded / total : 0;
     fill(.925 * fraction);
-    // Speculative transfers are deliberately outside the menu readiness barrier.
-    if (!primed && fraction >= 1 && !profile.slow && !document.hidden && import.meta.env.VITE_STUDIO !== '1') {
+    if (!primed && !degraded && fraction >= 1 && !profile.slow && !document.hidden && import.meta.env.VITE_STUDIO !== '1') {
       primed = true;
       window.dispatchEvent(new Event('ithaca:prime-art'));
     }
   }
-  const backoff = [700, 2500];
-  let failures = 0;
-  for (;;) {
-    const menu = frame ? Promise.resolve(frame) : prepareMenu().then(value => frame = value);
-    const results = await Promise.allSettled([menu, ...items.map(async item => {
-      if (item === cove) {
-        try { await prepareMovie(item, progress); }
-        catch (error) {
-          // A broken optional background must not lock players out of the game.
-          if (!navigator.onLine || ++coveFailures < 2) throw error;
-          item.ready = true;
-          item.loaded = item.total;
-          progress();
-        }
-        return;
+
+  // Each transfer can retry or step down without waiting for the others.
+  // Never confuse an unavailable movie with a broken menu document.
+  async function prepare(item: Movie, target?: () => Promise<HTMLVideoElement>): Promise<Blob | undefined> {
+    try { return await prepareMovie(item, progress, target); }
+    catch (error) {
+      if (!(error instanceof MovieError)) throw error;
+      degraded = true;
+      if (item === film && filmHeight === 1080) {
+        const smaller = movie(prologuePath(720));
+        items[items.indexOf(film)] = smaller;
+        return prepare(smaller, target);
       }
-      return prepareMovie(item, progress, async () => {
-        const doc = item === film ? document : (await menu).contentDocument!;
-        return doc.querySelector<HTMLVideoElement>(item === film ? '#intro-film' : '#tide')!;
-      });
-    })]);
-    // Retry a transient transfer fault once at the same resolution. A failed
-    // decoder cannot use another copy of the same file. Keep all other movies.
-    const filmIndex = items.indexOf(film);
-    const result = results[filmIndex + 1];
-    const smaller = smallerPrologue(filmHeight);
-    if (result.status === 'rejected' && smaller && navigator.onLine &&
-        (result.reason instanceof FrameError || (film.retry && failures > 0))) {
-      filmHeight = smaller;
-      film = items[filmIndex] = movie(prologuePath(filmHeight));
-      failures = 0;
-      continue;
+      item.loaded = item.total = 0;
+      progress();
+      if (item === tide) (await menu).dataset.posterOnly = 'true';
+      else if (target) (await target()).dataset.unavailable = 'true';
+      return undefined;
     }
-    const failed = results.find(result => result.status === 'rejected');
-    if (failed) {
-      if (!navigator.onLine) {
-        failures = 0;
-        await waitForConnection();
-        continue;
-      }
-      if (failures === backoff.length) throw failed.reason;
-      await new Promise(resolve => setTimeout(resolve, backoff[failures++]));
-      continue;
-    }
-    break;
   }
-  if (cove?.blob) {
-    frame!.contentWindow!.postMessage({ channel: 'ithaca-menu', type: 'teamVideo', blob: cove.blob }, location.origin);
-    cove.blob = undefined;
+  const [frame, teamVideo] = await Promise.all([
+    menu,
+    cove && prepare(cove),
+    prepare(film, async () => document.querySelector<HTMLVideoElement>('#intro-film')!),
+    tide && prepare(tide, async () => (await menu).contentDocument!.querySelector<HTMLVideoElement>('#tide')!),
+  ]);
+  if (teamVideo) {
+    frame.contentWindow!.postMessage({ channel: 'ithaca-menu', type: 'teamVideo', blob: teamVideo }, location.origin);
   }
   performance.mark('ithaca:opening-ready');
   fonts.media = 'all';
@@ -287,7 +270,7 @@ async function start() {
   cover.classList.add('full');
   fill(1);
   if (!reduced.matches) await new Promise(resolve => setTimeout(resolve, 590));
-  frame!.dispatchEvent(new Event('ithaca:open-menu'));
+  frame.dispatchEvent(new Event('ithaca:open-menu'));
 }
 
 function loadError(error: unknown) {

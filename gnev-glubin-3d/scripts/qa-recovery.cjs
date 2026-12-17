@@ -45,6 +45,54 @@ async function checkOpeningCache(browser) {
   console.log('PASS warm launch and individual movie recovery');
 }
 
+async function checkOpeningFallback(browser) {
+  const page = await browser.newPage({viewport: {width: 1536, height: 864}, deviceScaleFactor: 2});
+  const movies = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'connection', {value: {effectiveType:'4g', downlink:30}});
+    Object.defineProperty(navigator, 'deviceMemory', {value: 8});
+    Object.defineProperty(navigator, 'hardwareConcurrency', {value: 8});
+  });
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('.mp4')) movies.push(path.split('/').pop());
+  });
+  await page.route(/\/(tide-1080|prologue)\.mp4\?/, r => r.abort());
+  await page.goto(url, {waitUntil:'domcontentloaded'});
+  const menu = page.frameLocator('iframe[title="Главное меню"]');
+  await menu.locator('#new-game').waitFor();
+  assert.equal(await menu.locator('#tide').getAttribute('src'), null);
+  assert.equal(await page.locator('#intro-film').evaluate(v => v.videoHeight), 720);
+  assert(!movies.some(f => /4k|1440|2160/.test(f)));
+  assert.equal(movies.filter(f => f === 'prologue-720.mp4').length, 1);
+  assert.equal(movies.filter(f => f === 'team-cove-1080.mp4').length, 1);
+  assert.equal(movies.filter(f => f === 'tide-1080.mp4').length, 2);
+  await menu.locator('#new-game').press('Enter');
+  await page.waitForFunction(() => document.querySelector('#intro-film').currentTime > .1);
+  await page.close();
+  console.log('PASS failed backdrop uses poster, failed prologue steps down on a high-density display');
+}
+
+async function checkDirectPlayback(browser) {
+  const page = await browser.newPage({viewport: options.viewport});
+  await page.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = source => create(source instanceof Blob && source.type === 'video/mp4'
+      ? new Blob(['invalid'], {type: 'video/mp4'}) : source);
+  });
+  await page.goto(url, {waitUntil:'domcontentloaded'});
+  const menu = page.frameLocator('iframe[title="Главное меню"]');
+  await menu.locator('#new-game').waitFor();
+  const tide = menu.locator('#tide');
+  assert.equal(await tide.evaluate(v => new URL(v.src).pathname), '/ithaca-menu/tide-1080.mp4');
+  assert(await tide.evaluate(v => v.readyState >= 2 && v.videoWidth === 1920));
+  const film = page.locator('#intro-film');
+  assert(await film.evaluate(v => v.readyState >= 2 && v.paused && v.currentTime === 0 &&
+    new URL(v.src).pathname.startsWith('/visual-v2/intro/prologue')));
+  await page.close();
+  console.log('PASS direct MP4 fallback for the parent and embedded menu');
+}
+
 async function checkMenu(browser) {
   const page = await browser.newPage(options);
   const damaged = '{"version":1,"items":[';
@@ -176,6 +224,8 @@ async function checkShop(browser) {
     args:['--use-angle='+(process.env.GG_QA_ANGLE || 'swiftshader'),'--enable-unsafe-swiftshader']});
   try {
     await checkOpeningCache(browser);
+    await checkOpeningFallback(browser);
+    await checkDirectPlayback(browser);
     await checkMenu(browser);
     await checkMap(browser,'evening',140,'/evening/(tiles/)?0-0[.]webp');
     await checkMap(browser,'night',187,'/night/(tiles/)?0-1[.]webp');
